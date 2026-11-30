@@ -1,0 +1,17 @@
+# Rust
+/target
+/dist
+
+# Lokale Belege aus der Beobachtung: Bildschirmfotos, Testaufnahmen, Rohdaten.
+# Ins Repository gehört nur die Belegliste in Textform (docs/project/evidence-ledger.md).
+/evidence/
+/beobachtung/
+
+# Geheimnisse und lokale Daten
+.env
+*.db
+*.sqlite
+*.sqlite3
+.claude/settings.local.json
+
+.DS_Store
