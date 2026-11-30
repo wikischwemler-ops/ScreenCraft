@@ -89,3 +89,21 @@ Stand: 2026-11-30. Unbekanntes bleibt hier offen und wird nicht als Anforderung 
 - **OQ-15:** Windows-Besonderheiten (Fenster mit erhöhten Rechten, Bildschirmskalierung, mehrere Monitore) sind kaum dokumentiert und brauchen Beobachtung oder eigene Tests.
 - **OQ-16:** Die FREE/PRO-Vergleichsseite des Herstellers wurde nicht gefunden. PRO-Angaben stammen aus Preisseite und Handbuch.
 - **OQ-17:** Die normale Einstellungsoberfläche und die Menüs sind nur teilweise dokumentiert. Die Abbildungen des Handbuchs wurden nicht ausgewertet.
+
+## Entscheidungen vom 2026-11-30
+
+Der Nutzer hat am 2026-11-30 verlangt, ohne weitere Rückfragen bis zum fertigen Release weiterzuarbeiten. Die folgenden Punkte wurden deshalb im Rahmen dieser Vorgabe entschieden. Sie lassen sich in späteren Versionen ändern.
+
+| Frage | Entscheidung | Begründung |
+|---|---|---|
+| OQ-02 | Vorerst privat. Das GitHub-Repository bleibt privat. | Veröffentlichung nur auf ausdrücklichen Wunsch |
+| OQ-03 | Version 0.1.0 umfasst P0 und ausgewählte P1-Funktionen, siehe [specification.md](specification.md). Alles Weitere folgt in späteren Versionen. | Lieferbar in einem Durchgang |
+| OQ-05 | Imgur bleibt ausgeschlossen. | Plattform mit Community-Funktionen, Nähe zu Social Media |
+| OQ-06 | Keine Cloud-Ziele in 0.1.0, also keine Testkonten nötig. | — |
+| OQ-08 | Nur x64. | Testrechner ist x64 |
+| OQ-09 | Referenz ist die installierte Version 2.2.13.0 plus Dokumentation. | Kein Update nötig |
+| OQ-12 | Auslieferung als einzelne EXE in einem ZIP, ohne Installation. | Einfachste Verteilung |
+| OQ-13 | Keine Online-KI und keine Übersetzung in 0.1.0. | Datenschutz, kein Anbieter gewählt |
+| OQ-14 | Eigene Standardkürzel mit Strg+Alt statt der Druck-Taste, damit ScreenCraft neben dem Referenzprodukt läuft. | Kein Konflikt |
+| OQ-18 | Eigene minimale Konfiguration als Textdatei `%APPDATA%\ScreenCraft\config.toml`, ohne Dialog. Fehlt sie, gelten Standardwerte, und ScreenCraft legt sie mit Kommentaren an. Administratorrichtlinien entfallen. | Einstellungsdialog ist ausgeschlossen, Grundwerte bleiben trotzdem anpassbar |
+| OQ-19 | Das Menü im Infobereich enthält nur „Hauptfenster öffnen“ und „Beenden“, keine Aufnahmearten. Aufnahmen laufen über Tastenkürzel und die Schaltflächen im Hauptfenster. | Quick-Capture-Menü ist ausgeschlossen |
