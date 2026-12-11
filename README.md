@@ -1,27 +1,76 @@
-# ScreenCraft
+<p align="center">
+  <img src="docs/images/editor.png" alt="ScreenCraft editor with arrow, step markers, highlight and speech bubble" width="900">
+</p>
 
-Fast screen captures for Windows 11, written in Rust: capture a region, a window or the full screen, annotate it in the editor, organize it and share it. Runs quietly in the background with an icon in the notification area (tray). Available as an installer or ZIP, makes no network connections, user interface in English.
+<h1 align="center">ScreenCraft</h1>
 
-ScreenCraft is a clean-room rebuild based on the visible behavior and official documentation of a reference product. It contains no third-party code, graphics or text from the reference product.
+<p align="center">
+  <b>Press PrintScreen. Mark what matters. Share it.</b><br>
+  A fast, free screenshot tool for Windows 11, written in Rust.
+</p>
 
-## Features
+<p align="center">
+  <a href="https://github.com/wikischwemler-ops/ScreenCraft/releases/latest"><b>⬇ Download the latest version</b></a>
+  &nbsp;·&nbsp; Installer or ZIP &nbsp;·&nbsp; no administrator rights &nbsp;·&nbsp; no account, no cloud, no ads
+</p>
 
-- **Capture:** drag a region, click a window or screen, full screen, last region, delayed capture. Includes a magnifier with coordinates and color value, mouse pointer on/off (M) and a color picker (C).
-- **Library:** gallery grouped by day, newest on top, search, multi-select and a floating action bar. Save as PNG, JPEG, BMP, TIFF or WebP. Also rename, move to recycle bin, preview with paging (← →), read QR codes, combine images, generate an HTML guide, and import images via drag & drop or from the clipboard.
-- **Editor:** arrow, line, rectangle, ellipse, text, step numbers, highlight, obfuscate, freehand and crop. Undo/redo, zoom, save and copy with Ctrl+S. Objects stay editable when an image is reopened.
-- **Responsive:** starts in about 0.2–0.4 s, 61–77 ms from hotkey to selection frame. Saving and copying run in the background. Measurements: [docs/project/performance.md](docs/project/performance.md).
+---
 
-Not included, by design: social media, video, settings dialog and quick-capture menu.
+## Why ScreenCraft?
 
-## Usage
+- **One key, no fuss.** PrintScreen freezes all monitors, a frame shows the window, screen or region under the mouse. Click and it is saved and on the clipboard.
+- **Explain anything in seconds.** Arrows, numbered steps, highlights, speech bubbles, blur and crop, with ready-made designs one click away.
+- **Nothing is final.** Every arrow, marker and text stays editable, even after you close and reopen the image.
+- **Fast and light.** Starts in well under half a second; 61 to 77 ms from key press to selection frame. Lives quietly in the tray.
+- **Private by design.** Makes no network connections. Your captures stay in your folder.
+- **Everything is free.** No trial, no pro tier, no watermark.
 
-- **PrintScreen key:** starts capture mode on all monitors. A red frame shows what will be captured: the window or screen under the mouse, or the dragged region (which may span several monitors). Click or release to capture, Esc or right-click to cancel.
-- The capture is saved as `SC_YYYY-MM-DD_hh-mm-ss.png` in the capture folder and copied to the clipboard. No window pops up.
-- **Icon in the notification area (tray):** left-click opens the main window at the bottom right, above the taskbar. Right-click: capture folder, configuration, start with Windows, exit.
-- Further hotkeys (full screen, last region, main window) are off by default and can be assigned in the configuration.
-- If another capture tool is running, it intercepts the PrintScreen key. In that case, close the other tool or turn off its PrintScreen key handling.
+## Annotate like a pro
 
-Hotkeys are defined in `%APPDATA%\ScreenCraft\config.toml`. ScreenCraft creates this file with explanations on first start. It also lets you set the capture folder, mouse pointer, automatic cleanup, JPEG quality and delay.
+<p align="center">
+  <img src="docs/images/drawing-options.png" alt="Drawing options next to a selected step marker" width="900">
+</p>
+
+Select any object and its options open right next to it:
+
+- **Step markers** count 1, 2, 3 or A, B, C or i, ii, iii, come as circle, square, pointer or pin, and renumber themselves.
+- **Tapered arrows** with a thin tail and a bold head, plus classic, double, open and dot-start arrows.
+- **Highlight** areas with see-through colour, or with a classic marker.
+- **Speech bubbles, text, rectangles, ellipses, lines and freehand**, each with colour, stroke, opacity, dashes and shadow.
+- **Blur, pixelate, spotlight and magnifier** to hide details or draw attention.
+- **Design presets** for every tool: click a tool twice (or right-click it) and pick a look.
+- **Crop, undo and redo, zoom.** Ctrl+S saves and copies.
+
+## Your library, light or dark
+
+<p align="center">
+  <img src="docs/images/library-light.png" alt="Library in the light look" width="440">
+  &nbsp;
+  <img src="docs/images/library-dark.png" alt="Library in the dark look" width="440">
+</p>
+
+- All captures in one gallery, grouped by day, newest first, with search (wildcards supported).
+- Multi-select with a floating action bar: copy, save as PNG, JPEG, BMP, TIFF or WebP, rename, put images side by side or stack them, read QR codes, build an HTML guide.
+- Drag & drop or paste images from the clipboard to add them.
+- Light or dark look, switchable in the settings.
+
+## How it works
+
+1. **Install** with the installer (or unpack the ZIP). ScreenCraft starts in the tray.
+2. **Press PrintScreen.** A red frame shows what will be captured: the window or screen under the mouse, or the region you drag, even across monitors. Esc or right-click cancels.
+3. The capture is saved as `SC_YYYY-MM-DD_hh-mm-ss.png` and copied to the clipboard. Click the tray icon to open the library and the editor.
+
+In capture mode, **M** toggles the mouse pointer, **C** copies the colour under it and **H** shows a short key overview.
+
+If another capture tool is running, it may grab the PrintScreen key first. Close it or turn off its PrintScreen handling.
+
+## Settings
+
+Open **Settings** in the main window or the tray menu to assign shortcuts for full screen, last region and the main window, choose the folders, the capture delay, JPEG quality, automatic clean-up, the look and more. Settings can be exported and imported as JSON. They are stored in `%APPDATA%\ScreenCraft\config.toml`.
+
+## About this project
+
+ScreenCraft is a clean-room rebuild based on the visible behaviour and public documentation of an existing screenshot tool. It contains no third-party code, graphics or text from that product.
 
 ## Building
 
