@@ -18,6 +18,17 @@ use tiny_skia::{
 /// Edge length of the blocks when pixelating.
 pub const BLUR_BLOCK: u32 = 12;
 
+/// Pixel block size of a pixelated area; the "width" of the object is its strength
+/// (default width 4 gives [`BLUR_BLOCK`]).
+pub fn blur_block(width: f32) -> u32 {
+    (width * 3.0).clamp(4.0, 48.0) as u32
+}
+
+/// Radius of a soft blur for a given strength.
+pub fn soft_blur_radius(width: f32) -> u32 {
+    (width * 2.5).clamp(3.0, 40.0) as u32
+}
+
 /// Renders the image, all objects and the image effects.
 pub fn render(project: &Project) -> RgbaImage {
     let pm = render_pixmap(project.base.as_ref(), &project.annotations.items);
@@ -233,11 +244,10 @@ fn draw_item(pm: &mut Pixmap, item: &Item, ts: Transform) {
                 pm.fill_path(&PathBuilder::from_rect(r), &p, FillRule::Winding, ts, None);
             }
         }
-        Shape::Blur { a, b } => pixelate(pm, *a, *b, BLUR_BLOCK),
+        Shape::Blur { a, b } => pixelate(pm, *a, *b, blur_block(item.width)),
         Shape::SoftBlur { a, b } => {
             let (x0, y0, x1, y1) = clamp_box(pm, *a, *b);
-            let r = (item.width * 1.5).clamp(3.0, 24.0) as u32;
-            box_blur(pm, x0, y0, x1, y1, r);
+            box_blur(pm, x0, y0, x1, y1, soft_blur_radius(item.width));
         }
         Shape::Freehand { points } => {
             if let Some(path) = poly_path(points) {
@@ -1170,7 +1180,7 @@ mod tests {
                 b: Pt::new(96.0, 48.0),
             },
             Color::RED,
-            1.0,
+            4.0,
         );
         let img = render(&p);
         for by in 0..4u32 {

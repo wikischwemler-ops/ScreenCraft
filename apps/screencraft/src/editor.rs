@@ -70,19 +70,188 @@ const TOOLS: [(Tool, &str, egui::Key); 17] = [
 /// Drawing options used for new objects ("Set as default"); kept while the app runs.
 static DEFAULT_STYLE: Mutex<Option<(Color, f32, Style)>> = Mutex::new(None);
 
-/// Ready-made designs for arrows and lines: name, arrow (else line), heads, line type, width.
-const LINE_DESIGNS: [(&str, bool, Heads, Dash, Option<f32>); 10] = [
-    ("Arrow", true, Heads::End, Dash::Solid, None),
-    ("Bold arrow", true, Heads::End, Dash::Solid, Some(8.0)),
-    ("Open arrow", true, Heads::Open, Dash::Solid, None),
-    ("Double arrow", true, Heads::Both, Dash::Solid, None),
-    ("Pointer with dot", true, Heads::Dot, Dash::Solid, None),
-    ("Dashed arrow", true, Heads::End, Dash::Dashed, None),
-    ("Dotted arrow", true, Heads::End, Dash::Dotted, None),
-    ("Line", false, Heads::End, Dash::Solid, None),
-    ("Dashed line", false, Heads::End, Dash::Dashed, None),
-    ("Dotted line", false, Heads::End, Dash::Dotted, None),
-];
+/// Tools that share one set of designs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Group {
+    #[default]
+    Line,
+    Box,
+    Ellipse,
+    Text,
+    Number,
+    Highlight,
+    Pen,
+}
+
+fn group_of_tool(t: Tool) -> Option<Group> {
+    Some(match t {
+        Tool::Arrow | Tool::Line => Group::Line,
+        Tool::Rect | Tool::RoundRect => Group::Box,
+        Tool::Ellipse => Group::Ellipse,
+        Tool::Text | Tool::Callout => Group::Text,
+        Tool::Step => Group::Number,
+        Tool::Highlight | Tool::Marker => Group::Highlight,
+        Tool::Freehand => Group::Pen,
+        _ => return None,
+    })
+}
+
+fn group_of_shape(s: &Shape) -> Option<Group> {
+    Some(match s {
+        Shape::Arrow { .. } | Shape::Line { .. } => Group::Line,
+        Shape::Rect { .. } | Shape::RoundRect { .. } => Group::Box,
+        Shape::Ellipse { .. } => Group::Ellipse,
+        Shape::Text { .. } | Shape::Callout { .. } => Group::Text,
+        Shape::Step { .. } => Group::Number,
+        Shape::Highlight { .. } | Shape::Marker { .. } => Group::Highlight,
+        Shape::Freehand { .. } => Group::Pen,
+        _ => return None,
+    })
+}
+
+/// A saved design: colour, width and style in one click (keys 1-9).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Design {
+    #[serde(default)]
+    pub group: Group,
+    /// Line group: arrow (else plain line).
+    #[serde(default = "yes")]
+    pub arrow: bool,
+    pub color: Color,
+    pub width: f32,
+    #[serde(default)]
+    pub style: Style,
+    /// Text group: background in the text colour.
+    #[serde(default)]
+    pub text_bg: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+const MAX_DESIGNS: usize = 12;
+
+fn default_designs() -> Vec<Design> {
+    let st = |f: &dyn Fn(&mut Style)| {
+        let mut s = Style::default();
+        f(&mut s);
+        s
+    };
+    let base = |group, color, width, style| Design {
+        group,
+        arrow: true,
+        color,
+        width,
+        style,
+        text_bg: false,
+    };
+    let red = Color::RED;
+    let pink = Color::rgb(236, 72, 153);
+    let green = Color::rgb(132, 204, 22);
+    let blue = Color::rgb(14, 165, 233);
+    let dark = Color::rgb(40, 40, 44);
+    let white = Color::WHITE;
+    let mut v = vec![
+        base(Group::Line, red, 4.0, Style::default()),
+        base(Group::Line, pink, 4.0, Style::default()),
+        base(Group::Line, green, 4.0, Style::default()),
+        base(Group::Line, blue, 4.0, Style::default()),
+        base(Group::Line, red, 2.5, Style::default()),
+        base(Group::Line, red, 3.0, st(&|s| s.heads = Heads::Both)),
+        Design {
+            arrow: false,
+            ..base(
+                Group::Line,
+                Color::rgb(120, 120, 120),
+                3.0,
+                Style::default(),
+            )
+        },
+        base(Group::Line, red, 9.0, st(&|s| s.shadow = true)),
+    ];
+    // text and speech bubbles: text colour on a fill
+    for (fg, fill, f) in [
+        (white, red, 0u8),
+        (dark, white, 0),
+        (blue, white, 1),
+        (white, green, 2),
+        (white, pink, 0),
+        (white, Color::rgb(2, 132, 199), 0),
+    ] {
+        v.push(base(
+            Group::Text,
+            fg,
+            3.0,
+            st(&|s| {
+                s.fill = Some(fill);
+                s.outline = f == 1;
+                if f == 2 {
+                    s.font = FontFace::Hand;
+                    s.italic = true;
+                }
+            }),
+        ));
+    }
+    for c in [red, pink, green, blue, dark] {
+        v.push(base(Group::Number, c, 3.0, Style::default()));
+    }
+    for c in [Color::YELLOW, pink, green, Color::rgb(125, 211, 252)] {
+        v.push(base(Group::Highlight, c, 18.0, Style::default()));
+    }
+    for g in [Group::Ellipse, Group::Box] {
+        for c in [red, pink, green, blue] {
+            v.push(base(g, c, 4.0, Style::default()));
+        }
+        v.push(base(
+            g,
+            Color::rgb(70, 70, 76),
+            2.0,
+            st(&|s| s.fill = Some(dark)),
+        ));
+    }
+    for c in [red, blue, green, dark] {
+        v.push(base(Group::Pen, c, 4.0, Style::default()));
+    }
+    v
+}
+
+/// File with the saved designs (set by the app, next to the configuration).
+static DESIGNS_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
+static DESIGNS: Mutex<Option<Vec<Design>>> = Mutex::new(None);
+
+pub fn set_designs_file(path: PathBuf) {
+    if let Ok(mut g) = DESIGNS_FILE.lock() {
+        *g = Some(path);
+    }
+}
+
+fn designs() -> Vec<Design> {
+    let mut g = match DESIGNS.lock() {
+        Ok(g) => g,
+        Err(_) => return default_designs(),
+    };
+    if g.is_none() {
+        let file = DESIGNS_FILE.lock().ok().and_then(|f| f.clone());
+        let loaded = file
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| serde_json::from_str::<Vec<Design>>(&t).ok());
+        *g = Some(loaded.unwrap_or_else(default_designs));
+    }
+    g.clone().unwrap_or_default()
+}
+
+fn store_designs(list: Vec<Design>) {
+    if let Some(f) = DESIGNS_FILE.lock().ok().and_then(|f| f.clone()) {
+        if let Ok(t) = serde_json::to_string_pretty(&list) {
+            let _ = std::fs::write(f, t);
+        }
+    }
+    if let Ok(mut g) = DESIGNS.lock() {
+        *g = Some(list);
+    }
+}
 
 const PALETTE: [Color; 8] = [
     Color::RED,
@@ -107,6 +276,12 @@ pub struct Editor {
     width: f32,
     text_size: f32,
     text_bg: bool,
+    /// Number for the next step circle, set by the user (else the next free one).
+    step_next: Option<u32>,
+    /// Stroke width while a blur tool is active, blur strength otherwise.
+    other_width: f32,
+    /// Double-click on a step circle: put the cursor into its number field.
+    focus_number: bool,
     selected: Option<u64>,
     drag_from: Option<Pt>,
     drag_to: Option<Pt>,
@@ -198,6 +373,9 @@ impl Editor {
             width: 4.0,
             text_size: 22.0,
             text_bg: false,
+            step_next: None,
+            other_width: 4.0,
+            focus_number: false,
             selected: None,
             drag_from: None,
             drag_to: None,
@@ -641,11 +819,12 @@ impl Editor {
         let is = |t: Tool, f: &dyn Fn(&Shape) -> bool| {
             self.tool == t || sel_shape.as_ref().is_some_and(f)
         };
-        let arrow = is(Tool::Arrow, &|s| matches!(s, Shape::Arrow { .. }));
         let rounded = is(Tool::RoundRect, &|s| matches!(s, Shape::RoundRect { .. }));
         let lens = is(Tool::Magnify, &|s| matches!(s, Shape::Magnify { .. }));
         let spot = is(Tool::Spotlight, &|s| matches!(s, Shape::Spotlight { .. }));
-        let line_like = arrow || is(Tool::Line, &|s| matches!(s, Shape::Line { .. }));
+        // For pixelate and blur the width is the strength of the effect.
+        let blurring = is(Tool::Blur, &|s| matches!(s, Shape::Blur { .. }))
+            || is(Tool::SoftBlur, &|s| matches!(s, Shape::SoftBlur { .. }));
         let texty = is(Tool::Text, &|s| matches!(s, Shape::Text { .. }))
             || is(Tool::Callout, &|s| matches!(s, Shape::Callout { .. }));
         let fillable = texty
@@ -655,21 +834,29 @@ impl Editor {
 
         heading(ui, "COLOUR");
         ui.horizontal_wrapped(|ui| self.colour_swatches(ctx, ui, 4));
-        heading(ui, "STROKE");
-        let r = ui.add(
-            egui::Slider::new(&mut self.width, 1.0..=16.0)
-                .step_by(1.0)
-                .suffix(" px"),
-        );
+        heading(ui, if blurring { "STRENGTH" } else { "STROKE" });
+        let r = if blurring {
+            ui.add(egui::Slider::new(&mut self.width, 1.0..=16.0).step_by(1.0))
+                .on_hover_text("How strongly the area is pixelated or blurred")
+        } else {
+            ui.add(
+                egui::Slider::new(&mut self.width, 1.0..=16.0)
+                    .step_by(1.0)
+                    .suffix(" px"),
+            )
+        };
         let mut apply = fin(&r);
-        let (pr, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
-        ui.painter().line_segment(
-            [
-                pr.left_center() + Vec2::new(6.0, 0.0),
-                pr.right_center() - Vec2::new(6.0, 0.0),
-            ],
-            Stroke::new(self.width, c32(self.color)),
-        );
+        if !blurring {
+            let (pr, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
+            ui.painter().line_segment(
+                [
+                    pr.left_center() + Vec2::new(6.0, 0.0),
+                    pr.right_center() - Vec2::new(6.0, 0.0),
+                ],
+                Stroke::new(self.width, c32(self.color)),
+            );
+        }
 
         heading(ui, "STYLE");
         ui.label(RichText::new("Opacity").color(theme::TEXT));
@@ -703,9 +890,10 @@ impl Editor {
                 }
             });
         }
-        if line_like {
+        self.number_section(ctx, ui);
+        if let Some(g) = self.design_group() {
             ui.label(RichText::new("Design").color(theme::TEXT));
-            self.design_gallery(ctx, ui);
+            self.design_gallery(ctx, ui, g);
         }
         if rounded {
             ui.label(RichText::new("Corners").color(theme::TEXT));
@@ -962,6 +1150,11 @@ impl Editor {
     }
 
     fn set_tool(&mut self, tool: Tool) {
+        let blur = |t: Tool| matches!(t, Tool::Blur | Tool::SoftBlur);
+        if blur(tool) != blur(self.tool) {
+            // blur strength and stroke width are kept apart
+            std::mem::swap(&mut self.width, &mut self.other_width);
+        }
         self.tool = tool;
         if tool != Tool::Crop {
             self.crop = None;
@@ -1088,6 +1281,7 @@ impl Editor {
                         painter.galley(r.min + Vec2::new(14.0, 7.0), g, theme::TEXT);
                     }
                     self.paint_overlays(&painter, view);
+                    self.crop_buttons(ctx, view);
                     self.text_input(ctx, view);
 
                     // zoom with Ctrl+mouse wheel
@@ -1192,8 +1386,55 @@ impl Editor {
         self.request_render(ctx);
     }
 
+    /// Crop and Cancel below a finished crop frame.
+    fn crop_buttons(&mut self, ctx: &egui::Context, view: View) {
+        let Some((a, b)) = self.crop else { return };
+        if ctx.input(|i| i.pointer.any_down()) {
+            return;
+        }
+        let r = ERect::from_two_pos(view.to_screen(a), view.to_screen(b));
+        if r.width() < 6.0 || r.height() < 6.0 {
+            return;
+        }
+        let mut apply = false;
+        let mut cancel = false;
+        egui::Area::new(self.id.0.with("crop-buttons"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(Pos2::new(r.center().x - 80.0, r.max.y + 8.0))
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(theme::PANEL)
+                    .stroke(Stroke::new(1.0_f32, theme::BORDER))
+                    .corner_radius(8.0)
+                    .inner_margin(6.0)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            apply = ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("✂ Crop").color(Color32::WHITE),
+                                    )
+                                    .fill(theme::ACCENT),
+                                )
+                                .on_hover_text("Cut the image to the frame (Enter)")
+                                .clicked();
+                            cancel = ui.button("Cancel").on_hover_text("Esc").clicked();
+                        });
+                    });
+            });
+        if apply {
+            self.apply_crop(ctx);
+        } else if cancel {
+            self.crop = None;
+        }
+    }
+
     fn interact(&mut self, ctx: &egui::Context, resp: &egui::Response, view: View) {
         let pos = resp.interact_pointer_pos().map(|p| view.to_img(p));
+        if resp.double_clicked() && self.crop.is_some() {
+            self.apply_crop(ctx);
+            return;
+        }
         if self.text_edit.is_some() && resp.clicked() {
             self.commit_text(ctx);
             return;
@@ -1203,6 +1444,16 @@ impl Editor {
                 if let Some(id) = self.project.annotations.hit_test(p) {
                     if self.selected_is_text_id(id) {
                         self.edit_text(ctx, id);
+                        return;
+                    }
+                    let step = self
+                        .project
+                        .annotations
+                        .get(id)
+                        .is_some_and(|i| matches!(i.shape, Shape::Step { .. }));
+                    if step {
+                        self.select(Some(id));
+                        self.focus_number = true;
                         return;
                     }
                 }
@@ -1329,15 +1580,21 @@ impl Editor {
                     Tool::Step => {
                         let (c, w) = (self.color, self.width);
                         let mut new_id = 0;
+                        let chosen = self.step_next;
+                        if let Some(n) = chosen {
+                            self.step_next = Some(n + 1);
+                        }
+                        let style = self.new_style();
                         self.change(ctx, |pr| {
-                            let n = pr.annotations.next_step_number();
-                            new_id = pr.annotations.add(
+                            let n = chosen.unwrap_or_else(|| pr.annotations.next_step_number());
+                            new_id = pr.annotations.add_styled(
                                 Shape::Step {
                                     center: p,
                                     number: n,
                                 },
                                 c,
                                 w,
+                                style,
                             );
                         });
                         self.selected = Some(new_id);
@@ -1428,16 +1685,17 @@ impl Editor {
             }
             ui.close_menu();
         }
-        let is_line = self
+        let sel_group = self
             .selected
             .and_then(|id| self.project.annotations.get(id))
-            .is_some_and(|i| matches!(i.shape, Shape::Arrow { .. } | Shape::Line { .. }));
-        if is_line {
+            .and_then(|i| group_of_shape(&i.shape));
+        if let Some(g) = sel_group {
             ui.separator();
             ui.menu_button("Design", |ui| {
-                for (i, (name, ..)) in LINE_DESIGNS.iter().enumerate() {
-                    if ui.button(*name).clicked() {
-                        self.apply_design(ctx, i);
+                let n = Self::group_designs(&designs(), g).len();
+                for k in 0..n {
+                    if ui.button(format!("Design {}", k + 1)).clicked() {
+                        self.apply_design(ctx, g, k);
                         ui.close_menu();
                     }
                 }
@@ -1454,141 +1712,479 @@ impl Editor {
         }
     }
 
-    /// Applies a line/arrow design to the tool and to a selected line or arrow
-    /// (turns a line into an arrow and back).
-    fn apply_design(&mut self, ctx: &egui::Context, i: usize) {
-        let (_, arrow, heads, dash, width) = LINE_DESIGNS[i];
-        self.style.heads = heads;
-        self.style.dash = dash;
-        if let Some(w) = width {
-            self.width = w;
-        } else if self.width >= 8.0 {
-            self.width = 4.0;
+    /// Cuts the image to the crop frame (Enter, double-click or the Crop button).
+    fn apply_crop(&mut self, ctx: &egui::Context) {
+        let Some((a, b)) = self.crop.take() else {
+            return;
+        };
+        let r = Rect::from_points(
+            (a.x.round() as i32, a.y.round() as i32),
+            (b.x.round() as i32, b.y.round() as i32),
+        );
+        let before = self.project.clone();
+        let mut p = self.project.clone();
+        if p.crop(r) {
+            self.history.record(before);
+            self.project = p;
+            self.dirty = true;
+            self.selected = None;
+            self.tex = None;
+            self.request_render(ctx);
+            self.status = Some(("Image cropped (Ctrl+Z undoes it)".into(), false));
+        } else {
+            self.status = Some(("Drag a larger frame to crop".into(), true));
         }
-        if matches!(self.tool, Tool::Arrow | Tool::Line) {
-            self.tool = if arrow { Tool::Arrow } else { Tool::Line };
+    }
+
+    /// Step circles: change the number of the selected one, choose the next number,
+    /// renumber all in the order they were placed.
+    fn number_section(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        let sel = self.selected.and_then(|id| {
+            self.project
+                .annotations
+                .get(id)
+                .and_then(|i| match i.shape {
+                    Shape::Step { number, .. } => Some((id, number)),
+                    _ => None,
+                })
+        });
+        if sel.is_none() && self.tool != Tool::Step {
+            return;
+        }
+        ui.label(RichText::new("Number").color(theme::TEXT));
+        ui.horizontal(|ui| {
+            if let Some((id, number)) = sel {
+                let mut n = number;
+                let r = ui.add(egui::DragValue::new(&mut n).range(0..=999).speed(0.1));
+                if std::mem::take(&mut self.focus_number) {
+                    r.request_focus();
+                }
+                let r = r.on_hover_text("Number of this circle (type or drag)");
+                if r.changed() && n != number {
+                    if let Some(mut item) = self.project.annotations.get(id).cloned() {
+                        if let Shape::Step { number, .. } = &mut item.shape {
+                            *number = n;
+                        }
+                        self.change(ctx, |p| p.annotations.replace(item));
+                    }
+                }
+                ui.label(RichText::new("this circle").color(theme::MUTED));
+            } else {
+                let auto = self.project.annotations.next_step_number();
+                let mut n = self.step_next.unwrap_or(auto);
+                let r = ui
+                    .add(egui::DragValue::new(&mut n).range(0..=999).speed(0.1))
+                    .on_hover_text("Number of the next circle you place");
+                if r.changed() {
+                    self.step_next = Some(n);
+                }
+                ui.label(RichText::new("next").color(theme::MUTED));
+                if self.step_next.is_some()
+                    && ui
+                        .small_button("Auto")
+                        .on_hover_text("Continue after the highest number")
+                        .clicked()
+                {
+                    self.step_next = None;
+                }
+            }
+        });
+        let count = self
+            .project
+            .annotations
+            .items
+            .iter()
+            .filter(|i| matches!(i.shape, Shape::Step { .. }))
+            .count();
+        if count > 1
+            && ui
+                .button("Renumber 1, 2, 3 …")
+                .on_hover_text("Number all circles again in the order they were placed")
+                .clicked()
+        {
+            self.change(ctx, |p| {
+                let mut steps: Vec<Item> = p
+                    .annotations
+                    .items
+                    .iter()
+                    .filter(|i| matches!(i.shape, Shape::Step { .. }))
+                    .cloned()
+                    .collect();
+                steps.sort_by_key(|i| i.id);
+                for (k, mut it) in steps.into_iter().enumerate() {
+                    if let Shape::Step { number, .. } = &mut it.shape {
+                        *number = k as u32 + 1;
+                    }
+                    p.annotations.replace(it);
+                }
+            });
+            self.step_next = None;
+        }
+    }
+
+    /// Design group of the selection, or else of the current tool.
+    fn design_group(&self) -> Option<Group> {
+        let sel = self
+            .selected
+            .and_then(|id| self.project.annotations.get(id))
+            .and_then(|i| group_of_shape(&i.shape));
+        let tool = group_of_tool(self.tool);
+        // another drawing tool chosen: its designs, not those of the selection
+        match (tool, sel) {
+            (Some(t), Some(s)) if t != s => Some(t),
+            (t, s) => s.or(t),
+        }
+    }
+
+    /// Indices (in the stored list) of the designs of one group.
+    fn group_designs(list: &[Design], g: Group) -> Vec<usize> {
+        list.iter()
+            .enumerate()
+            .filter(|(_, d)| d.group == g)
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Applies design `n` (1-based position within the group) to the tool settings
+    /// and to a selected object of that group.
+    fn apply_design(&mut self, ctx: &egui::Context, g: Group, n: usize) {
+        let list = designs();
+        let Some(d) = Self::group_designs(&list, g)
+            .get(n)
+            .and_then(|&i| list.get(i))
+            .cloned()
+        else {
+            return;
+        };
+        self.color = d.color;
+        self.width = d.width;
+        self.style = Style {
+            rotation: 0.0,
+            ..d.style.clone()
+        };
+        if g == Group::Text {
+            self.text_bg = d.text_bg;
+        }
+        if g == Group::Line && matches!(self.tool, Tool::Arrow | Tool::Line) {
+            self.tool = if d.arrow { Tool::Arrow } else { Tool::Line };
         }
         let Some(id) = self.selected else { return };
         let Some(item) = self.project.annotations.get(id).cloned() else {
             return;
         };
-        let (from, to) = match item.shape {
-            Shape::Arrow { from, to } | Shape::Line { from, to } => (from, to),
-            _ => return,
-        };
+        if group_of_shape(&item.shape) != Some(g) {
+            return;
+        }
         let mut new = item.clone();
-        new.shape = if arrow {
-            Shape::Arrow { from, to }
-        } else {
-            Shape::Line { from, to }
+        if let Shape::Arrow { from, to } | Shape::Line { from, to } = item.shape {
+            new.shape = if d.arrow {
+                Shape::Arrow { from, to }
+            } else {
+                Shape::Line { from, to }
+            };
+        }
+        if let Shape::Text { background, .. } = &mut new.shape {
+            *background = d.text_bg;
+        }
+        new.color = d.color;
+        new.width = d.width;
+        new.style = Style {
+            rotation: item.style.rotation,
+            ..d.style.clone()
         };
-        new.style.heads = heads;
-        new.style.dash = dash;
-        new.width = self.width;
-        new.color = self.color;
         if new != item {
             self.change(ctx, |p| p.annotations.replace(new));
         }
     }
 
-    /// Index of the design that matches the selection or the tool.
-    fn current_design(&self) -> Option<usize> {
-        let (arrow, heads, dash, w) = match self
+    /// The design of the selected object, or else of the current tool settings.
+    fn design_now(&self, g: Group) -> Design {
+        let sel = self
             .selected
             .and_then(|id| self.project.annotations.get(id))
-        {
-            Some(Item {
-                shape: Shape::Arrow { .. },
-                style,
-                width,
-                ..
-            }) => (true, style.heads, style.dash, *width),
-            Some(Item {
-                shape: Shape::Line { .. },
-                style,
-                width,
-                ..
-            }) => (false, Heads::End, style.dash, *width),
-            _ => (
-                self.tool == Tool::Arrow,
-                self.style.heads,
-                self.style.dash,
-                self.width,
-            ),
-        };
-        LINE_DESIGNS.iter().position(|(_, a, h, d, wd)| {
-            *a == arrow
-                && (!arrow || *h == heads)
-                && *d == dash
-                && wd.is_some_and(|x| x == w) == (w >= 8.0)
-        })
+            .filter(|i| group_of_shape(&i.shape) == Some(g));
+        match sel {
+            Some(i) => Design {
+                group: g,
+                arrow: !matches!(i.shape, Shape::Line { .. }),
+                color: i.color,
+                width: i.width,
+                style: Style {
+                    rotation: 0.0,
+                    ..i.style.clone()
+                },
+                text_bg: matches!(
+                    i.shape,
+                    Shape::Text {
+                        background: true,
+                        ..
+                    }
+                ),
+            },
+            None => Design {
+                group: g,
+                arrow: self.tool != Tool::Line,
+                color: self.color,
+                width: self.width,
+                style: self.new_style(),
+                text_bg: g == Group::Text && self.text_bg,
+            },
+        }
     }
 
-    /// Gallery of line and arrow designs.
-    fn design_gallery(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        let current = self.current_design();
+    /// Fields that matter for a group (text size, rotation etc. never do).
+    fn same_design(a: &Design, b: &Design) -> bool {
+        let w = !matches!(a.group, Group::Text | Group::Highlight);
+        a.group == b.group
+            && a.color == b.color
+            && (!w || (a.width - b.width).abs() < 0.05)
+            && (a.group != Group::Line || a.arrow == b.arrow)
+            && (a.group != Group::Line || !a.arrow || a.style.heads == b.style.heads)
+            && a.style.dash == b.style.dash
+            && a.style.opacity == b.style.opacity
+            && a.style.shadow == b.style.shadow
+            && a.style.fill == b.style.fill
+            && (a.group != Group::Text
+                || (a.style.font == b.style.font
+                    && a.style.bold == b.style.bold
+                    && a.style.italic == b.style.italic
+                    && a.style.outline == b.style.outline
+                    && a.text_bg == b.text_bg))
+    }
+
+    /// Preview of a design inside a tile.
+    fn paint_design(p: &egui::Painter, r: ERect, d: &Design) {
+        let pt = |x: f32, y: f32| Pt::new(x, y);
+        let (l, t, rr, b) = (
+            r.left() + 7.0,
+            r.top() + 7.0,
+            r.right() - 14.0,
+            r.bottom() - 7.0,
+        );
+        let cy = r.center().y;
+        let w = d.width.clamp(1.5, 7.0);
+        let shape = match d.group {
+            Group::Line => {
+                if d.arrow {
+                    Shape::Arrow {
+                        from: pt(l, cy + 2.0),
+                        to: pt(rr - 2.0, cy - 2.0),
+                    }
+                } else {
+                    Shape::Line {
+                        from: pt(l, cy + 2.0),
+                        to: pt(rr - 2.0, cy - 2.0),
+                    }
+                }
+            }
+            Group::Box => Shape::Rect {
+                a: pt(l + 2.0, t + 2.0),
+                b: pt(rr, b - 2.0),
+            },
+            Group::Ellipse => Shape::Ellipse {
+                a: pt(l + 2.0, t + 2.0),
+                b: pt(rr, b - 2.0),
+            },
+            Group::Highlight => Shape::Highlight {
+                a: pt(l + 2.0, t + 3.0),
+                b: pt(rr, b - 3.0),
+            },
+            Group::Pen => Shape::Freehand {
+                points: (0..=12)
+                    .map(|k| {
+                        let f = k as f32 / 12.0;
+                        pt(l + f * (rr - l), cy + (f * 9.0).sin() * 5.0)
+                    })
+                    .collect(),
+            },
+            Group::Number => Shape::Step {
+                center: pt(r.center().x - 4.0, cy),
+                number: 1,
+            },
+            Group::Text => {
+                if let Some(fill) = d.style.fill {
+                    let br =
+                        ERect::from_min_max(Pos2::new(l, t + 1.0), Pos2::new(rr + 4.0, b - 1.0));
+                    p.rect_filled(br, 5.0, c32(fill));
+                    if d.style.outline {
+                        p.rect_stroke(
+                            br,
+                            5.0,
+                            Stroke::new(1.5_f32, c32(d.color)),
+                            StrokeKind::Inside,
+                        );
+                    }
+                }
+                let font = if d.style.font == FontFace::Mono {
+                    egui::FontId::monospace(12.0)
+                } else {
+                    egui::FontId::proportional(12.0)
+                };
+                let mut job = egui::text::LayoutJob::single_section(
+                    "AaBb".into(),
+                    egui::TextFormat {
+                        font_id: font,
+                        color: c32(d.color),
+                        italics: d.style.italic,
+                        ..Default::default()
+                    },
+                );
+                job.halign = egui::Align::Center;
+                let g = p.layout_job(job);
+                p.galley(
+                    Pos2::new(r.center().x - 3.0, cy - g.size().y / 2.0),
+                    g,
+                    c32(d.color),
+                );
+                return;
+            }
+        };
+        let width = if d.group == Group::Number { 0.0 } else { w };
+        let item = Item {
+            id: 0,
+            shape,
+            color: d.color,
+            width,
+            style: Style {
+                rotation: 0.0,
+                shadow: false,
+                ..d.style.clone()
+            },
+        };
+        paint_item(
+            p,
+            View {
+                origin: Pos2::ZERO,
+                scale: 1.0,
+            },
+            &item,
+            Vec2::ZERO,
+        );
+    }
+
+    /// Numbered design tiles of a group: click applies, x removes, + saves the current style.
+    fn design_gallery(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, g: Group) {
+        let list = designs();
+        let idx = Self::group_designs(&list, g);
+        let now = self.design_now(g);
+        let current = idx.iter().position(|&i| Self::same_design(&list[i], &now));
         let mut picked = None;
+        let mut removed = None;
+        let mut add = false;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-            for (i, (name, arrow, heads, dash, width)) in LINE_DESIGNS.iter().enumerate() {
-                let (r, resp) = ui.allocate_exact_size(Vec2::new(52.0, 30.0), Sense::click());
-                let on = current == Some(i);
+            for (n, &i) in idx.iter().enumerate() {
+                let d = &list[i];
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(52.0, 32.0), Sense::click());
+                let on = current == Some(n);
+                let hovered = ui.rect_contains_pointer(r);
                 let bg = if on {
-                    theme::ACCENT.gamma_multiply(0.35)
-                } else if resp.hovered() {
+                    theme::ACCENT.gamma_multiply(0.30)
+                } else if hovered {
                     theme::SURFACE_HI
                 } else {
                     theme::SURFACE
                 };
-                ui.painter().rect_filled(r, 6.0, bg);
-                if on {
-                    ui.painter().rect_stroke(
-                        r,
-                        6.0,
-                        Stroke::new(1.5_f32, theme::ACCENT_2),
-                        StrokeKind::Inside,
-                    );
-                }
-                let w = width.unwrap_or(3.0).min(6.0);
-                let a = Pos2::new(r.left() + 10.0, r.bottom() - 10.0);
-                let b = Pos2::new(r.right() - 10.0, r.top() + 10.0);
-                let item = Item {
-                    id: 0,
-                    shape: if *arrow {
-                        Shape::Arrow {
-                            from: Pt::new(a.x, a.y),
-                            to: Pt::new(b.x, b.y),
-                        }
+                let p = ui.painter().with_clip_rect(r.expand(7.0));
+                p.rect_filled(r, 6.0, bg);
+                Self::paint_design(&p, r, d);
+                p.rect_stroke(
+                    r,
+                    6.0,
+                    if on {
+                        Stroke::new(1.5_f32, theme::ACCENT_2)
                     } else {
-                        Shape::Line {
-                            from: Pt::new(a.x, a.y),
-                            to: Pt::new(b.x, b.y),
-                        }
+                        Stroke::new(1.0_f32, theme::BORDER)
                     },
-                    color: self.color,
-                    width: w,
-                    style: Style {
-                        heads: *heads,
-                        dash: *dash,
-                        ..Style::default()
-                    },
-                };
-                paint_item(
-                    ui.painter(),
-                    View {
-                        origin: Pos2::ZERO,
-                        scale: 1.0,
-                    },
-                    &item,
-                    Vec2::ZERO,
+                    StrokeKind::Inside,
                 );
-                if resp.on_hover_text(*name).clicked() {
-                    picked = Some(i);
+                p.text(
+                    r.right_bottom() - Vec2::new(4.0, 2.0),
+                    egui::Align2::RIGHT_BOTTOM,
+                    format!("{}", n + 1),
+                    egui::FontId::proportional(10.0),
+                    theme::MUTED,
+                );
+                let x = ERect::from_center_size(
+                    r.right_top() + Vec2::new(-6.0, 6.0),
+                    Vec2::splat(12.0),
+                );
+                let mut on_x = false;
+                if hovered && idx.len() > 1 {
+                    let xr = ui.interact(x, ui.id().with(("design-x", g as u8, n)), Sense::click());
+                    on_x = xr.hovered();
+                    p.circle_filled(
+                        x.center(),
+                        6.0,
+                        if on_x { theme::DANGER } else { theme::BG },
+                    );
+                    p.circle_stroke(x.center(), 6.0, Stroke::new(1.0_f32, theme::MUTED));
+                    let c = x.center();
+                    let k = 2.5;
+                    let st = Stroke::new(1.2_f32, Color32::WHITE);
+                    p.line_segment([c + Vec2::new(-k, -k), c + Vec2::new(k, k)], st);
+                    p.line_segment([c + Vec2::new(-k, k), c + Vec2::new(k, -k)], st);
+                    if xr.on_hover_text("Remove this design").clicked() {
+                        removed = Some(i);
+                    }
+                }
+                let tip = if n < 9 {
+                    format!("Design {} (key {})", n + 1, n + 1)
+                } else {
+                    format!("Design {}", n + 1)
+                };
+                if resp.on_hover_text(tip).clicked() && !on_x {
+                    picked = Some(n);
+                }
+            }
+            if idx.len() < MAX_DESIGNS {
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(52.0, 32.0), Sense::click());
+                let hovered = resp.hovered();
+                let p = ui.painter();
+                p.rect_stroke(
+                    r,
+                    6.0,
+                    Stroke::new(
+                        1.0_f32,
+                        if hovered {
+                            theme::ACCENT_2
+                        } else {
+                            theme::BORDER
+                        },
+                    ),
+                    StrokeKind::Inside,
+                );
+                p.text(
+                    r.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "+",
+                    egui::FontId::proportional(20.0),
+                    if hovered {
+                        theme::ACCENT_2
+                    } else {
+                        theme::MUTED
+                    },
+                );
+                if resp
+                    .on_hover_text("Save the current colour, width and style as a new design")
+                    .clicked()
+                {
+                    add = true;
                 }
             }
         });
-        if let Some(i) = picked {
-            self.apply_design(ctx, i);
+        if let Some(i) = removed {
+            let mut l = list.clone();
+            l.remove(i);
+            store_designs(l);
+        } else if add {
+            if current.is_none() {
+                let mut l = list.clone();
+                l.push(now);
+                store_designs(l);
+            }
+        } else if let Some(n) = picked {
+            self.apply_design(ctx, g, n);
         }
     }
 
@@ -1831,6 +2427,9 @@ impl Editor {
                     }
                     if esc {
                         cancel = true;
+                    } else if r.lost_focus() {
+                        // a click anywhere else applies the text
+                        commit = true;
                     }
                 });
             });
@@ -1945,7 +2544,7 @@ impl Editor {
         if let Some((a, b)) = self.crop {
             let r = ERect::from_two_pos(view.to_screen(a), view.to_screen(b));
             let full = painter.clip_rect();
-            let shade = Color32::from_black_alpha(110);
+            let shade = Color32::from_black_alpha(160);
             painter.rect_filled(
                 ERect::from_min_max(full.min, Pos2::new(full.max.x, r.min.y)),
                 0.0,
@@ -1979,7 +2578,11 @@ impl Editor {
         if self.text_edit.is_some() || self.confirm_close {
             return;
         }
-        let typing = ctx.memory(|m| m.focused().is_some());
+        // Only a focused text field takes the keys; a slider that kept the focus after
+        // dragging blocked the tool keys before.
+        let typing = ctx
+            .memory(|m| m.focused())
+            .is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some());
         let input = ctx.input(|i| {
             (
                 i.modifiers.command,
@@ -2033,25 +2636,27 @@ impl Editor {
             } else {
                 self.selected = None;
             }
-        } else if enter {
-            if let Some((a, b)) = self.crop.take() {
-                let r = Rect::from_points(
-                    (a.x.round() as i32, a.y.round() as i32),
-                    (b.x.round() as i32, b.y.round() as i32),
-                );
-                let before = self.project.clone();
-                let mut p = self.project.clone();
-                if p.crop(r) {
-                    self.history.record(before);
-                    self.project = p;
-                    self.dirty = true;
-                    self.selected = None;
-                    self.tex = None;
-                    self.request_render(ctx);
-                }
-            }
+        } else if enter && self.crop.is_some() {
+            self.apply_crop(ctx);
         } else if let (Some(t), false, false) = (tool_key, cmd, typing) {
             self.set_tool(t);
+        } else if !cmd && !typing {
+            const NUMS: [egui::Key; 9] = [
+                egui::Key::Num1,
+                egui::Key::Num2,
+                egui::Key::Num3,
+                egui::Key::Num4,
+                egui::Key::Num5,
+                egui::Key::Num6,
+                egui::Key::Num7,
+                egui::Key::Num8,
+                egui::Key::Num9,
+            ];
+            if let Some(g) = self.design_group() {
+                if let Some(n) = ctx.input(|i| NUMS.iter().position(|k| i.key_pressed(*k))) {
+                    self.apply_design(ctx, g, n);
+                }
+            }
         }
         let _ = result;
     }
