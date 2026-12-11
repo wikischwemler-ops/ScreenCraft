@@ -16,6 +16,10 @@ if (-not (Test-Path target\installer\screencraft.ico)) { throw 'Icon was not cre
 & target\release\exe-stamp.exe target\release\ScreenCraft.exe target\installer\screencraft.ico $version
 if ($LASTEXITCODE -ne 0) { throw 'exe-stamp failed' }
 
+# Animation frames for the "How ScreenCraft works" page (needs Python 3 with Pillow)
+python tools\make_howto_frames.py
+if ($LASTEXITCODE -ne 0) { throw 'make_howto_frames.py failed (Python 3 with Pillow required)' }
+
 $iscc = @($env:ISCC, "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") |
     Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found; specify the path in $env:ISCC' }
