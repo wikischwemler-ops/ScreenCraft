@@ -127,19 +127,26 @@ def new():
     return img, d
 
 
+SLOW = 2  # frames per original step: smoother, calmer motion
+
+
 def scenes():
     frames = []
+    ends = []
     # 1: press PrintScreen
-    for i in range(10):
+    for i in range(10 * SLOW):
+        i = i / SLOW
         img, d = new()
         img = dim(img)
         d = ImageDraw.Draw(img)
         key(d, pressed=3 <= i <= 6)
         caption(d, 1, "Press the PrintScreen key - anywhere, any time")
         frames.append(img)
+    ends.append(len(frames) - 1)
     # 2: red frame follows the window under the mouse
     path = [(120, 100), (130, 95), (300, 110), (340, 120)]
-    for i in range(14):
+    for i in range(14 * SLOW):
+        i = i / SLOW
         t = ease(i / 13)
         x = lerp(path[0][0], path[-1][0], t)
         y = lerp(path[0][1], path[-1][1], t)
@@ -151,22 +158,26 @@ def scenes():
         cursor(d, x, y)
         caption(d, 2, "The red frame shows the window under the mouse")
         frames.append(img)
+    ends.append(len(frames) - 1)
     # 3: drag a region
     start, end = (70, 45), (300, 160)
-    for i in range(14):
+    for i in range(14 * SLOW):
+        i = i / SLOW
         t = ease(i / 11)
         x, y = lerp(start[0], end[0], t), lerp(start[1], end[1], t)
         img, d = new()
         box = (start[0], start[1], x, y)
         img = dim(img, keep=box if i else None)
         d = ImageDraw.Draw(img)
-        if i:
+        if i > 0:
             frame_box(d, box, dashed=True)
         cursor(d, x, y, down=0 < i < 13)
         caption(d, 3, "Click to take it - or drag to select a region")
         frames.append(img)
+    ends.append(len(frames) - 1)
     # 4: saved and copied
-    for i in range(12):
+    for i in range(12 * SLOW):
+        i = i / SLOW
         img, d = new()
         if i < 2:
             d.rectangle([start[0], start[1], end[0], end[1]], fill=(255, 255, 255))
@@ -181,8 +192,10 @@ def scenes():
                 d.rectangle([x, y, x + w, y + h], fill=(245, 246, 248), outline=RED, width=2)
         caption(d, 4, "Saved as SC_<timestamp>.png, copied to clipboard")
         frames.append(img)
+    ends.append(len(frames) - 1)
     # 5: open the library from the tray
-    for i in range(16):
+    for i in range(16 * SLOW):
+        i = i / SLOW
         img, d = new()
         t = ease(i / 6)
         cx, cy = lerp(300, TRAY[0] - 3, t), lerp(110, TRAY[1] + 2, t)
@@ -200,18 +213,23 @@ def scenes():
                         d.rounded_rectangle([x0 + 8, ty, x0 + 58, ty + 32], radius=3, fill=(shade - 60, shade - 30, shade + 40))
                         d.text((x0 + 64, ty + 4), f"SC_...10-1{5 - r}-00", font=F_TINY, fill=(40, 45, 60))
                         d.text((x0 + 64, ty + 17), ["just now", "2 min ago", "5 min ago"][r], font=F_TINY, fill=(120, 125, 140))
-        cursor(d, cx, cy, down=i in (6, 7))
+        cursor(d, cx, cy, down=6 <= i < 8)
         caption(d, 5, "Click the tray icon to open your captures")
         frames.append(img)
-    return frames
+    ends.append(len(frames) - 1)
+    return frames, ends
 
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for old in OUT.glob("frame-*.bmp"):
+    for old in OUT.glob("frame-*"):
         old.unlink()
-    fr = scenes()
+    fr, ends = scenes()
     for n, img in enumerate(fr):
-        img.save(OUT / f"frame-{n:02d}.bmp")
-    # contact sheet preview for review (not shipped)
-    print(len(fr))
+        img.save(OUT / f"frame-{n:03d}.bmp")
+    # read by packaging/screencraft.iss: frame count and the last frame of every step
+    (OUT / "frames.iss").write_text(
+        f'#define FrameCount {len(fr)}\n#define StepEnds "{",".join(map(str, ends))}"\n',
+        encoding="ascii",
+    )
+    print(len(fr), ends)
