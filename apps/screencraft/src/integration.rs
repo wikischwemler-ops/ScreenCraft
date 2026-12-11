@@ -117,6 +117,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
         sc_platform::autostart::is_enabled(),
         None,
     );
+    let about = MenuItem::new("About ScreenCraft", true, None);
     let quit = MenuItem::new("Quit ScreenCraft", true, None);
     menu.append(&show)?;
     menu.append(&folder)?;
@@ -124,6 +125,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
     menu.append(&config)?;
     menu.append(&autostart)?;
     menu.append(&PredefinedMenuItem::separator())?;
+    menu.append(&about)?;
     menu.append(&quit)?;
     let ids = (
         show.id().clone(),
@@ -131,6 +133,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
         config.id().clone(),
         autostart.id().clone(),
         quit.id().clone(),
+        about.id().clone(),
     );
 
     let size = 32;
@@ -157,6 +160,8 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
                 Some(Event::ToggleAutostart)
             } else if e.id == ids.4 {
                 Some(Event::Quit)
+            } else if e.id == ids.5 {
+                Some(Event::About)
             } else {
                 None
             };
