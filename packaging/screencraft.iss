@@ -6,6 +6,8 @@
   #define AppVersion "0.2.2"
 #endif
 #define AppName "ScreenCraft"
+; FrameCount and StepEnds, written by tools/make_howto_frames.py
+#include "howto\frames.iss"
 #define AppExe "ScreenCraft.exe"
 
 [Setup]
@@ -58,8 +60,8 @@ en.FinishedLabel=Setup has finished installing [name] on your computer.%n%nPress
 de.FinishedLabel=[name] wurde auf Ihrem Computer installiert.%n%nDrücken Sie jederzeit die Druck-Taste für eine Aufnahme. Das ScreenCraft-Symbol finden Sie im Infobereich der Taskleiste.
 
 [Tasks]
-Name: "autostart"; Description: "Start ScreenCraft with Windows (runs in the background, tray icon)"; GroupDescription: "Options:"; Flags: checkedonce
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "autostart"; Description: "Start ScreenCraft with Windows (runs in the background, tray icon)"; GroupDescription: "Options:"
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [CustomMessages]
 en.HowTitle=How ScreenCraft works
@@ -90,15 +92,26 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM {#AppExe}"; Flags: runhidden
 
 [Code]
 const
-  FrameCount = 66;
-  FrameMs = 140;
+  FrameCount = {#FrameCount};
+  StepEnds = ',{#StepEnds},';
+  FrameMs = 90;        { calm, even motion }
+  HoldTicks = 28;      { last frame of every step stays ~2.5 s so the caption can be read }
 
 var
   HowPage: TWizardPage;
   HowImage: TBitmapImage;
   Frame: Integer;
+  Hold: Integer;
   TimerId: LongWord;
 
+const
+  GWL_EXSTYLE = -20;
+  WS_EX_COMPOSITED = $02000000;
+
+function GetWindowLong(hWnd: HWND; nIndex: Integer): LongInt;
+  external 'GetWindowLongW@user32.dll stdcall';
+function SetWindowLong(hWnd: HWND; nIndex: Integer; dwNewLong: LongInt): LongInt;
+  external 'SetWindowLongW@user32.dll stdcall';
 function SetTimer(hWnd, nIDEvent, uElapse, lpTimerFunc: LongWord): LongWord;
   external 'SetTimer@user32.dll stdcall';
 function KillTimer(hWnd, nIDEvent: LongWord): BOOL;
@@ -106,7 +119,7 @@ function KillTimer(hWnd, nIDEvent: LongWord): BOOL;
 
 function FrameFile(N: Integer): String;
 begin
-  Result := Format('frame-%.2d.bmp', [N]);
+  Result := Format('frame-%.3d.bmp', [N]);
 end;
 
 procedure ShowFrame;
@@ -114,8 +127,19 @@ begin
   HowImage.Bitmap.LoadFromFile(ExpandConstant('{tmp}\') + FrameFile(Frame));
 end;
 
+function IsStepEnd(N: Integer): Boolean;
+begin
+  Result := Pos(',' + IntToStr(N) + ',', StepEnds) > 0;
+end;
+
 procedure OnTick(Wnd, Msg, IdEvent, Time: LongWord);
 begin
+  if IsStepEnd(Frame) and (Hold < HoldTicks) then
+  begin
+    Hold := Hold + 1;
+    Exit;
+  end;
+  Hold := 0;
   Frame := (Frame + 1) mod FrameCount;
   ShowFrame;
 end;
@@ -136,6 +160,9 @@ begin
   for I := 0 to FrameCount - 1 do
     ExtractTemporaryFile(FrameFile(I));
   HowPage := CreateCustomPage(wpWelcome, CustomMessage('HowTitle'), CustomMessage('HowSub'));
+  { paint off-screen first: swapping frames must not flicker }
+  SetWindowLong(HowPage.Surface.Handle, GWL_EXSTYLE,
+    GetWindowLong(HowPage.Surface.Handle, GWL_EXSTYLE) or WS_EX_COMPOSITED);
   HowImage := TBitmapImage.Create(HowPage);
   HowImage.Parent := HowPage.Surface;
   { keep the 480 x 250 aspect ratio and fit the page }
@@ -157,6 +184,7 @@ begin
   if CurPageID = HowPage.ID then
   begin
     Frame := 0;
+    Hold := 0;
     ShowFrame;
     if TimerId = 0 then
       TimerId := SetTimer(0, 0, FrameMs, CreateCallback(@OnTick));
