@@ -1572,12 +1572,6 @@ impl Editor {
             .map(|(h, _)| h)
     }
 
-    /// Tools whose click selects an existing object instead of creating a new one
-    /// (like the reference: only numbering and text place something on a click).
-    fn click_selects(&self) -> bool {
-        !matches!(self.tool, Tool::Step | Tool::Text | Tool::Crop)
-    }
-
     /// Snaps a moved object to the image edges and centre and to other objects;
     /// remembers the guide lines to draw.
     fn snap_move(&mut self, id: u64, start: Pt, p: Pt, view: View) -> Pt {
@@ -1754,7 +1748,8 @@ impl Editor {
                     None
                 } else if handle.is_some() {
                     self.selected
-                } else if self.tool == Tool::Select || self.click_selects() {
+                } else if self.tool != Tool::Crop {
+                    // dragging always moves the object under the pointer, with any tool
                     self.project.annotations.hit_test(p)
                 } else {
                     None
@@ -1856,7 +1851,17 @@ impl Editor {
         }
         if resp.clicked() {
             if let Some(p) = pos {
+                let on_step = self.project.annotations.hit_test(p).filter(|id| {
+                    self.project
+                        .annotations
+                        .get(*id)
+                        .is_some_and(|i| matches!(i.shape, Shape::Step { .. }))
+                });
                 match self.tool {
+                    // a click on an existing marker selects it (options open next to it)
+                    Tool::Step if on_step.is_some() => {
+                        self.select(on_step);
+                    }
                     Tool::Step => {
                         let (c, w) = (self.color, self.width);
                         let mut new_id = 0;

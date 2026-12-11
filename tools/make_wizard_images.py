@@ -20,7 +20,7 @@ def font(name, size):
 
 
 def icon(size):
-    """Same motif as the program icon: blue rounded square, white viewfinder."""
+    """Same motif as the program icon: orange rounded square, white viewfinder."""
     k = 4  # supersampling
     s = size * k
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
@@ -28,7 +28,7 @@ def icon(size):
     gd = ImageDraw.Draw(grad)
     for y in range(s):
         t = y / s
-        gd.line([(0, y), (s, y)], fill=(int(37 + 30 * t), int(99 - 20 * t), int(235 - 40 * t), 255))
+        gd.line([(0, y), (s, y)], fill=(int(247 - 21 * t), int(146 - 64 * t), int(62 - 46 * t), 255))
     mask = Image.new("L", (s, s), 0)
     ImageDraw.Draw(mask).rounded_rectangle([0, 0, s - 1, s - 1], radius=int(s * 0.22), fill=255)
     img.paste(grad, (0, 0), mask)
@@ -65,12 +65,12 @@ def large(scale):
     d = ImageDraw.Draw(img)
     for y in range(h):
         t = y / h
-        d.line([(0, y), (w, y)], fill=(int(15 + 15 * t), int(23 + 35 * t), int(60 + 80 * t)))
+        d.line([(0, y), (w, y)], fill=(int(28 + 14 * t), int(28 + 12 * t), int(31 + 12 * t)))
     # stylised "screens" in the background
     for i, (x, y, cw, ch) in enumerate([(18, 150, 70, 46), (76, 172, 72, 48), (30, 206, 60, 40)]):
         box = [x * scale, y * scale, (x + cw) * scale, (y + ch) * scale]
-        d.rounded_rectangle(box, radius=4 * scale, fill=(40 + 8 * i, 62 + 8 * i, 120 + 10 * i),
-                            outline=(90, 120, 190), width=max(1, scale))
+        d.rounded_rectangle(box, radius=4 * scale, fill=(62 + 10 * i, 62 + 10 * i, 68 + 10 * i),
+                            outline=(120, 120, 130), width=max(1, scale))
     # red capture frame across the screens
     dashed_rect(d, [56 * scale, 162 * scale, 128 * scale, 232 * scale], RED, 2 * scale, 7 * scale, 4 * scale)
     for cx, cy in [(56, 162), (128, 162), (56, 232), (128, 232)]:
@@ -81,7 +81,7 @@ def large(scale):
     title = font("segoeuib.ttf", 19 * scale)
     sub = font("segoeui.ttf", 10 * scale)
     for text, f, y, col in [("ScreenCraft", title, 254, (255, 255, 255)),
-                            ("PrintScreen · frame · done", sub, 282, (190, 205, 235))]:
+                            ("PrintScreen · frame · done", sub, 282, (210, 210, 216))]:
         tw = d.textlength(text, font=f)
         d.text(((w - tw) / 2, y * scale), text, font=f, fill=col)
     img.save(OUT / f"wizard-large-{scale * 100}.bmp")

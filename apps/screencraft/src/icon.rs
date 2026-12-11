@@ -1,6 +1,6 @@
 //! Own program icon, generated in code (no third-party graphics).
 
-/// RGBA pixels of a square icon: blue rounded square with white viewfinder corners.
+/// RGBA pixels of a square icon: warm orange rounded square with white viewfinder corners.
 pub fn rgba(size: u32) -> Vec<u8> {
     let s = size as f32;
     let r = s * 0.22;
@@ -15,10 +15,11 @@ pub fn rgba(size: u32) -> Vec<u8> {
                 (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
             let alpha = (0.5 - outside).clamp(0.0, 1.0);
             let t = fy / s;
+            // orange gradient, the accent of the UI
             let mut c = [
-                (37.0 + 30.0 * t) as u8,
-                (99.0 - 20.0 * t) as u8,
-                (235.0 - 40.0 * t) as u8,
+                (247.0 - 21.0 * t) as u8,
+                (146.0 - 64.0 * t) as u8,
+                (62.0 - 46.0 * t) as u8,
             ];
             if corner(fx / s, fy / s) {
                 c = [255, 255, 255];
