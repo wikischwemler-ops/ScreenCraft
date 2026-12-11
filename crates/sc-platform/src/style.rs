@@ -1,17 +1,32 @@
-//! Window frames in ScreenCraft style on Windows 11: dark title bar in the
-//! color of the UI and rounded corners.
+//! Window frames in ScreenCraft style on Windows 11: title bar in the colour
+//! of the UI (light or dark) and rounded corners.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static DARK: AtomicBool = AtomicBool::new(false);
+
+/// Title prefix of the capture overlay windows; they get no frame and no rounding.
+pub const OVERLAY_TITLE: &str = "ScreenCraft – Capture";
+
+/// DWM value for "no border colour".
+#[cfg(windows)]
+const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
 
 /// Applies the style to all visible windows of this process. Cheap, may run often.
 #[cfg(windows)]
-pub fn style_own_windows() {
+pub fn style_own_windows(dark: bool) {
+    DARK.store(dark, Ordering::Relaxed);
     use windows::Win32::{
         Foundation::{BOOL, HWND, LPARAM, TRUE},
         Graphics::Dwm::{
             DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
-            DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+            DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE,
+            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
         },
         System::Threading::GetCurrentProcessId,
-        UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible},
+        UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+        },
     };
 
     unsafe extern "system" fn cb(hwnd: HWND, own: LPARAM) -> BOOL {
@@ -25,11 +40,30 @@ pub fn style_own_windows() {
             let set = |attr, v: u32| {
                 let _ = DwmSetWindowAttribute(hwnd, attr, (&v as *const u32).cast(), 4);
             };
-            set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
-            // COLORREF is 0x00BBGGRR; color of the sidebar
-            set(DWMWA_CAPTION_COLOR, 0x001D_1613);
-            set(DWMWA_BORDER_COLOR, 0x003E_302A);
-            set(DWMWA_TEXT_COLOR, 0x00F2_EBE8);
+            // no fade animation: a hidden window must be gone at once, or it shows up
+            // half transparent in the capture
+            set(DWMWA_TRANSITIONS_FORCEDISABLED, 1);
+            let mut buf = [0u16; 64];
+            let n = GetWindowTextW(hwnd, &mut buf).max(0) as usize;
+            if String::from_utf16_lossy(&buf[..n]).starts_with(OVERLAY_TITLE) {
+                // the capture overlay must cover the monitor edge to edge: square
+                // corners and no frame line
+                set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0 as u32);
+                set(DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
+                return TRUE;
+            }
+            // COLORREF is 0x00BBGGRR; colour of the side panel
+            if DARK.load(Ordering::Relaxed) {
+                set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
+                set(DWMWA_CAPTION_COLOR, 0x0021_1E1E);
+                set(DWMWA_BORDER_COLOR, 0x0042_3C3C);
+                set(DWMWA_TEXT_COLOR, 0x00EE_ECEC);
+            } else {
+                set(DWMWA_USE_IMMERSIVE_DARK_MODE, 0);
+                set(DWMWA_CAPTION_COLOR, 0x00FA_F8F8);
+                set(DWMWA_BORDER_COLOR, 0x00E4_DEDC);
+                set(DWMWA_TEXT_COLOR, 0x0024_201E);
+            }
             set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0 as u32);
         }
         TRUE
@@ -42,4 +76,6 @@ pub fn style_own_windows() {
 }
 
 #[cfg(not(windows))]
-pub fn style_own_windows() {}
+pub fn style_own_windows(dark: bool) {
+    DARK.store(dark, Ordering::Relaxed);
+}

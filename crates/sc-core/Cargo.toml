@@ -17,6 +17,7 @@ tiny-skia.workspace = true
 ab_glyph.workspace = true
 rqrr.workspace = true
 chrono.workspace = true
+regex-lite.workspace = true
 dirs.workspace = true
 trash.workspace = true
 

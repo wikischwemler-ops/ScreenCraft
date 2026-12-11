@@ -35,18 +35,18 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, enabled: bool, active: bo
             p,
             rect,
             theme::R_MD as f32,
-            theme::ACCENT,
-            theme::ACCENT_2.gamma_multiply(0.9),
+            theme::accent(),
+            theme::accent_2().gamma_multiply(0.9),
         );
     } else if hover > 0.0 {
-        p.rect_filled(rect, theme::R_MD, theme::SURFACE_HI.gamma_multiply(hover));
+        p.rect_filled(rect, theme::R_MD, theme::surface_hi().gamma_multiply(hover));
     }
     let color = if !enabled {
-        theme::FAINT.gamma_multiply(0.6)
+        theme::faint().gamma_multiply(0.6)
     } else if active {
         Color32::WHITE
     } else {
-        theme::lerp_color(theme::MUTED, theme::TEXT, hover)
+        theme::lerp_color(theme::muted(), theme::text(), hover)
     };
     icons::paint_at(p, rect.center(), 20.0, icon, color);
     resp.on_hover_text(tip)
@@ -61,7 +61,7 @@ pub fn button(ui: &mut Ui, icon: Option<Icon>, text: &str, kind: Kind, enabled: 
     };
     let galley = ui
         .painter()
-        .layout_no_wrap(text.to_owned(), font, theme::TEXT);
+        .layout_no_wrap(text.to_owned(), font, theme::text());
     let icon_w = if icon.is_some() { 24.0 } else { 0.0 };
     let size = Vec2::new(galley.size().x + icon_w + 28.0, 36.0);
     let (rect, resp) = ui.allocate_exact_size(
@@ -82,50 +82,53 @@ pub fn button(ui: &mut Ui, icon: Option<Icon>, text: &str, kind: Kind, enabled: 
     let (fg, alpha) = if enabled {
         (Color32::WHITE, 1.0)
     } else {
-        (theme::FAINT, 0.45)
+        (theme::faint(), 0.45)
     };
     match kind {
         Kind::Primary => {
             if enabled {
                 theme::shadow(p, r, theme::R_MD, 0.2 + hover * 0.5);
             }
-            let a = theme::lerp_color(theme::ACCENT, Color32::from_rgb(129, 132, 255), hover)
+            // one calm accent colour, a little lighter on hover
+            let fill = theme::lerp_color(theme::accent(), theme::accent_2(), hover * 0.6)
                 .gamma_multiply(alpha);
-            let b = theme::lerp_color(Color32::from_rgb(56, 189, 248), theme::ACCENT_2, hover)
-                .gamma_multiply(alpha);
-            theme::gradient_rect(p, r, radius, a, b);
+            p.rect_filled(r, radius, fill);
         }
         Kind::Secondary => {
-            let fill = theme::lerp_color(theme::SURFACE_HI, Color32::from_rgb(46, 53, 70), hover);
+            let fill = theme::lerp_color(theme::surface_hi(), theme::border(), hover * 0.7);
             p.rect(
                 r,
                 radius,
                 fill,
-                Stroke::new(1.0_f32, theme::BORDER),
+                Stroke::new(1.0_f32, theme::border()),
                 StrokeKind::Inside,
             );
         }
         Kind::Ghost => {
             if hover > 0.0 {
-                p.rect_filled(r, radius, theme::SURFACE_HI.gamma_multiply(hover));
+                p.rect_filled(r, radius, theme::surface_hi().gamma_multiply(hover));
             }
         }
         Kind::Danger => {
-            let fill = theme::lerp_color(theme::SURFACE_HI, Color32::from_rgb(90, 36, 42), hover);
+            let fill = theme::lerp_color(
+                theme::surface_hi(),
+                theme::danger().gamma_multiply(0.25),
+                hover,
+            );
             p.rect(
                 r,
                 radius,
                 fill,
-                Stroke::new(1.0_f32, theme::DANGER.gamma_multiply(0.4)),
+                Stroke::new(1.0_f32, theme::danger().gamma_multiply(0.4)),
                 StrokeKind::Inside,
             );
         }
     }
     let text_color = match kind {
         Kind::Primary => fg,
-        Kind::Danger if enabled => theme::DANGER,
-        _ if enabled => theme::lerp_color(theme::TEXT.gamma_multiply(0.9), theme::TEXT, hover),
-        _ => theme::FAINT,
+        Kind::Danger if enabled => theme::danger(),
+        _ if enabled => theme::lerp_color(theme::text().gamma_multiply(0.9), theme::text(), hover),
+        _ => theme::faint(),
     };
     let mut x = r.left() + 14.0;
     if let Some(i) = icon {
@@ -157,18 +160,22 @@ pub fn capture_tile(
     let r = rect.translate(Vec2::new(0.0, -2.0 * hover));
     if primary {
         theme::shadow(p, r, theme::R_LG, 0.35 + 0.4 * hover);
-        theme::gradient_rect(p, r, theme::R_LG as f32, theme::ACCENT, theme::ACCENT_2);
+        theme::gradient_rect(p, r, theme::R_LG as f32, theme::accent(), theme::accent_2());
     } else {
-        let fill = theme::lerp_color(theme::SURFACE, theme::SURFACE_HI, hover);
+        let fill = theme::lerp_color(theme::surface(), theme::surface_hi(), hover);
         p.rect(
             r,
             theme::R_LG,
             fill,
-            Stroke::new(1.0_f32, theme::BORDER),
+            Stroke::new(1.0_f32, theme::border()),
             StrokeKind::Inside,
         );
     }
-    let fg = if primary { Color32::WHITE } else { theme::TEXT };
+    let fg = if primary {
+        Color32::WHITE
+    } else {
+        theme::text()
+    };
     if compact {
         icons::paint_at(p, r.center(), 22.0, icon, fg);
         return resp.on_hover_text(format!("{title}   {shortcut}"));
@@ -180,7 +187,7 @@ pub fn capture_tile(
         if primary {
             Color32::from_white_alpha(38)
         } else {
-            theme::BG
+            theme::bg()
         },
     );
     icons::paint_at(p, chip.center(), 20.0, icon, fg);
@@ -222,8 +229,8 @@ pub fn search_field(ui: &mut Ui, text: &mut String, width: f32) -> Response {
     p.rect(
         rect,
         theme::R_MD,
-        theme::BG,
-        Stroke::new(1.0_f32, theme::BORDER),
+        theme::bg(),
+        Stroke::new(1.0_f32, theme::border()),
         StrokeKind::Inside,
     );
     icons::paint_at(
@@ -231,7 +238,7 @@ pub fn search_field(ui: &mut Ui, text: &mut String, width: f32) -> Response {
         Pos2::new(rect.left() + 18.0, rect.center().y),
         16.0,
         Icon::Search,
-        theme::MUTED,
+        theme::muted(),
     );
     let inner = Rect::from_min_max(
         Pos2::new(rect.left() + 34.0, rect.top() + 4.0),
@@ -241,14 +248,18 @@ pub fn search_field(ui: &mut Ui, text: &mut String, width: f32) -> Response {
         inner,
         egui::TextEdit::singleline(text)
             .frame(false)
-            .hint_text(egui::RichText::new("Search captures …").color(theme::FAINT))
+            .hint_text(egui::RichText::new("Search captures …").color(theme::faint()))
             .vertical_align(egui::Align::Center),
+    );
+    let resp = resp.on_hover_text(
+        "Plain text, wildcards (* any text, ? one character, e.g. *11_11*11-15*)\n\
+         or a regular expression, e.g. /^SC_2026-12-\\d+/",
     );
     if resp.has_focus() {
         p.rect_stroke(
             rect,
             theme::R_MD,
-            Stroke::new(1.5_f32, theme::ACCENT),
+            Stroke::new(1.5_f32, theme::accent()),
             StrokeKind::Inside,
         );
     }
@@ -308,7 +319,7 @@ impl Toasts {
             let galley = painter.layout(
                 t.text.clone(),
                 theme::font(13.5),
-                theme::TEXT.gamma_multiply(a),
+                theme::text().gamma_multiply(a),
                 380.0,
             );
             let size = galley.size() + Vec2::new(58.0, 24.0);
@@ -321,14 +332,14 @@ impl Toasts {
             painter.rect(
                 r,
                 theme::R_LG,
-                theme::SURFACE.gamma_multiply(a.max(0.01)),
-                Stroke::new(1.0_f32, theme::BORDER.gamma_multiply(a)),
+                theme::surface().gamma_multiply(a.max(0.01)),
+                Stroke::new(1.0_f32, theme::border().gamma_multiply(a)),
                 StrokeKind::Inside,
             );
             let (icon, color) = match t.kind {
-                ToastKind::Success => (Icon::Check, theme::SUCCESS),
-                ToastKind::Error => (Icon::Close, theme::DANGER),
-                ToastKind::Info => (Icon::Spark, theme::ACCENT_2),
+                ToastKind::Success => (Icon::Check, theme::success()),
+                ToastKind::Error => (Icon::Close, theme::danger()),
+                ToastKind::Info => (Icon::Spark, theme::accent_2()),
             };
             let dot = Pos2::new(r.left() + 24.0, r.center().y);
             painter.circle_filled(dot, 12.0, color.gamma_multiply(0.18 * a));
@@ -336,10 +347,43 @@ impl Toasts {
             painter.galley(
                 Pos2::new(r.left() + 44.0, r.top() + 12.0),
                 galley,
-                theme::TEXT,
+                theme::text(),
             );
             y -= size.y + 10.0;
         }
         ctx.request_repaint();
     }
+}
+
+/// Slide switch with a label (on/off setting).
+pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    let size = egui::vec2(36.0, 20.0);
+    let font = theme::font(13.0);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, theme::text());
+    let total = egui::vec2(size.x + 10.0 + galley.size().x, size.y.max(galley.size().y));
+    let (rect, mut resp) = ui.allocate_exact_size(total, egui::Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let t = ui.ctx().animate_bool(resp.id, *on);
+    let track =
+        egui::Rect::from_min_size(rect.min + egui::vec2(0.0, (total.y - size.y) / 2.0), size);
+    let off_c = theme::surface_hi();
+    let fill = theme::lerp_color(off_c, theme::accent(), t);
+    ui.painter().rect_filled(track, size.y / 2.0, fill);
+    let x = egui::lerp(track.left() + 10.0..=track.right() - 10.0, t);
+    ui.painter()
+        .circle_filled(egui::pos2(x, track.center().y), 7.5, egui::Color32::WHITE);
+    ui.painter().galley(
+        egui::pos2(
+            track.right() + 10.0,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        theme::text(),
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
