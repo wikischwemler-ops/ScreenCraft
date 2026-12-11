@@ -19,7 +19,8 @@ AppPublisher=ScreenCraft contributors
 AppPublisherURL=https://github.com/wikischwemler-ops/ScreenCraft
 DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
-AllowNoIcons=yes
+; Every option starts checked, also on updates (no "don't create a Start Menu folder" box)
+UsePreviousTasks=no
 ; Show every wizard page, also when updating an existing installation
 DisableWelcomePage=no
 DisableDirPage=no
