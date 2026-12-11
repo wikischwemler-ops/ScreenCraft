@@ -394,6 +394,8 @@ pub struct Editor {
     render_tx: Sender<(u64, Project)>,
     render_rx: Receiver<(u64, egui::ColorImage)>,
     dirty: bool,
+    /// Result of opening the print dialog.
+    print_rx: Option<Receiver<Result<(), String>>>,
     /// Browse to the previous or next image once the save has finished.
     nav_after_save: Option<i32>,
     /// State at open or last save: undo back to it means nothing is left to save.
@@ -495,6 +497,7 @@ impl Editor {
             focus: true,
             frame_log: Vec::new(),
             nav_after_save: None,
+            print_rx: None,
         };
         if let Some((c, w, st)) = DEFAULT_STYLE.lock().ok().and_then(|g| g.clone()) {
             ed.color = c;
@@ -621,6 +624,17 @@ impl Editor {
                 if let Some(t) = &mut self.tex {
                     t.set(img, egui::TextureOptions::LINEAR);
                 }
+            }
+        }
+        if let Some(rx) = &self.print_rx {
+            if let Ok(r) = rx.try_recv() {
+                self.print_rx = None;
+                self.status = Some(match r {
+                    Ok(()) => ("Print dialog opened".into(), false),
+                    Err(e) => (format!("Printing failed: {e}"), true),
+                });
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
         }
         if let Some(rx) = &self.save_rx {
@@ -853,6 +867,17 @@ impl Editor {
                             {
                                 self.save_as();
                             }
+                            if widgets::icon_button(
+                                ui,
+                                Icon::Print,
+                                "Print … (Ctrl+P)",
+                                true,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                self.print();
+                            }
                             if widgets::icon_button(ui, Icon::Save, "Save", !busy, false).clicked()
                             {
                                 self.save(ctx, false);
@@ -868,6 +893,17 @@ impl Editor {
                                 .clicked()
                             {
                                 self.save_as();
+                            }
+                            if widgets::icon_button(
+                                ui,
+                                Icon::Print,
+                                "Print … (Ctrl+P)",
+                                true,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                self.print();
                             }
                             if widgets::icon_button(
                                 ui,
@@ -3100,6 +3136,7 @@ impl Editor {
                 i.key_pressed(egui::Key::Y),
                 i.key_pressed(egui::Key::S),
                 i.key_pressed(egui::Key::C),
+                i.key_pressed(egui::Key::P),
                 i.key_pressed(egui::Key::Delete),
                 i.key_pressed(egui::Key::Escape),
                 i.key_pressed(egui::Key::Enter),
@@ -3109,7 +3146,7 @@ impl Editor {
                     .map(|t| t.0),
             )
         });
-        let (cmd, shift, z, y, s, c, del, esc, enter, tool_key) = input;
+        let (cmd, shift, z, y, s, c, p, del, esc, enter, tool_key) = input;
         let browse = ctx.input(|i| {
             if !i.modifiers.alt {
                 None
@@ -3148,6 +3185,8 @@ impl Editor {
             self.redo(ctx);
         } else if cmd && s {
             self.save(ctx, true);
+        } else if cmd && p {
+            self.print();
         } else if cmd && c && self.selected.is_some() && !typing {
             self.copy_object();
         } else if cmd && c {
@@ -3282,6 +3321,33 @@ impl Editor {
             let _ = jobs::copy_image(&img);
         });
         self.status = Some(("Copied to the clipboard".into(), false));
+    }
+
+    /// Prints the image as it looks now (with all objects) via the Windows print
+    /// dialog. The file is not saved; a temporary copy is printed.
+    fn print(&mut self) {
+        let project = self.project.clone();
+        let stem = self
+            .path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "ScreenCraft".into());
+        let (tx, rx) = channel();
+        self.print_rx = Some(rx);
+        std::thread::spawn(move || {
+            let r = (|| -> anyhow::Result<()> {
+                let dir = std::env::temp_dir().join("ScreenCraft-print");
+                // earlier print copies are no longer needed
+                let _ = std::fs::remove_dir_all(&dir);
+                std::fs::create_dir_all(&dir)?;
+                let file = dir.join(format!("{stem}.png"));
+                let img = sc_core::render::render(&project);
+                sc_core::export::save(&img, &file, 95)?;
+                sc_platform::print::print_file(&file)
+            })();
+            let _ = tx.send(r.map_err(|e| format!("{e:#}")));
+        });
+        self.status = Some(("Opening the print dialog …".into(), false));
     }
 
     fn save_as(&mut self) {
