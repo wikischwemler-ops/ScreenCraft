@@ -372,12 +372,6 @@ impl SettingsUi {
             &mut d.capture_folder,
             config::default_capture_dir(),
         );
-        folder_row(
-            ui,
-            "Videos (for screen recording, coming later)",
-            &mut d.video_folder,
-            config::default_video_dir(),
-        );
 
         ui.add_space(14.0);
         heading(ui, "APPEARANCE");

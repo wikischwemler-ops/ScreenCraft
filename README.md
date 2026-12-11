@@ -24,6 +24,7 @@
 - **Fast and light.** Starts in well under half a second; 61 to 77 ms from key press to selection frame. Lives quietly in the tray.
 - **Private by design.** Makes no network connections. Your captures stay in your folder.
 - **Everything is free.** No trial, no pro tier, no watermark.
+- **Screenshots only.** ScreenCraft makes still images. It has **no video or screen recording** function, on purpose.
 
 ## Annotate like a pro
 
@@ -51,8 +52,13 @@ Select any object and its options open right next to it:
 
 - All captures in one gallery, grouped by day, newest first, with search (wildcards supported).
 - Multi-select with a floating action bar: copy, save as PNG, JPEG, BMP, TIFF or WebP, rename, put images side by side or stack them, read QR codes, build an HTML guide.
-- Drag & drop or paste images from the clipboard to add them.
+- **Drag images out** into a folder, the desktop, a mail or a web page (for example an image search). It is always a copy: the original stays in the library.
+- Drag & drop or paste images from the clipboard to add them; right-click a capture for more, such as *Show in Explorer*.
 - Light or dark look, switchable in the settings.
+
+<p align="center">
+  <img src="docs/images/library-selection.png" alt="Library with several captures selected and the action bar" width="900">
+</p>
 
 ## How it works
 
@@ -67,6 +73,10 @@ If another capture tool is running, it may grab the PrintScreen key first. Close
 ## Settings
 
 Open **Settings** in the main window or the tray menu to assign shortcuts for full screen, last region and the main window, choose the folders, the capture delay, JPEG quality, automatic clean-up, the look and more. Settings can be exported and imported as JSON. They are stored in `%APPDATA%\ScreenCraft\config.toml`.
+
+## Version and help
+
+Right-click the tray icon and choose **About ScreenCraft** (or click **About** in the side bar of the main window) to see the version, the folders and links to this page and the latest release. **Copy info** puts the version details on the clipboard for a bug report.
 
 ## About this project
 
