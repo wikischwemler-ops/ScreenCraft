@@ -12,7 +12,7 @@ use crate::theme;
 use crate::widgets::{self, Kind, ToastKind, Toasts};
 use sc_core::document::{
     rotate_pt, step_radius, Annotations, Color, Corner, Dash, Effects, FontFace, Handle, Heads,
-    Item, Numbering, Project, Pt, Shape, StepKind, Style, Torn,
+    Item, Numbering, Project, Pt, Shape, Sides, StepKind, Style, Torn,
 };
 use sc_core::geometry::Rect;
 use sc_core::history::History;
@@ -241,6 +241,21 @@ fn default_designs() -> Vec<Design> {
             Color::rgb(70, 70, 76),
             2.0,
             st(&|s| s.fill = Some(dark)),
+        ));
+    }
+    // frames open on one side, red with a fill that fades out
+    for sides in [Sides::Left, Sides::Right, Sides::Top, Sides::Bottom] {
+        v.push(base(
+            Group::Box,
+            red,
+            2.0,
+            st(&|s| {
+                s.sides = sides;
+                s.fill = Some(Color { a: 70, ..red });
+                s.fill_fade = true;
+                s.shadow = true;
+                s.shadow_strength = 40;
+            }),
         ));
     }
     for c in [red, blue, green, dark] {
@@ -1048,6 +1063,7 @@ impl Editor {
             self.tool == t || sel_shape.as_ref().is_some_and(f)
         };
         let rounded = is(Tool::RoundRect, &|s| matches!(s, Shape::RoundRect { .. }));
+        let boxy = rounded || is(Tool::Rect, &|s| matches!(s, Shape::Rect { .. }));
         let tintable = is(Tool::Highlight, &|s| matches!(s, Shape::Highlight { .. }));
         let stepping = is(Tool::Step, &|s| matches!(s, Shape::Step { .. }));
         let lens = is(Tool::Magnify, &|s| matches!(s, Shape::Magnify { .. }));
@@ -1137,6 +1153,14 @@ impl Editor {
             }
         });
         apply |= ui.checkbox(&mut self.style.shadow, "Drop shadow").changed();
+        if self.style.shadow {
+            let r = ui.add(
+                egui::Slider::new(&mut self.style.shadow_strength, 10..=100)
+                    .suffix(" %")
+                    .text("Shadow"),
+            );
+            apply |= fin(&r);
+        }
         if fillable {
             ui.horizontal(|ui| {
                 let mut on = self.style.fill.is_some();
@@ -1147,11 +1171,54 @@ impl Editor {
                 if let Some(f) = self.style.fill {
                     let mut rgb = [f.r, f.g, f.b];
                     if ui.color_edit_button_srgb(&mut rgb).changed() {
-                        self.style.fill = Some(Color::rgb(rgb[0], rgb[1], rgb[2]));
+                        self.style.fill = Some(Color {
+                            a: f.a,
+                            ..Color::rgb(rgb[0], rgb[1], rgb[2])
+                        });
                         apply = true;
                     }
                 }
             });
+        }
+        if boxy {
+            ui.label(RichText::new("Sides").color(theme::text()));
+            ui.horizontal(|ui| {
+                for (s, label, tip) in [
+                    (Sides::All, "▢", "All four sides"),
+                    (Sides::Left, "[", "Open on the right"),
+                    (Sides::Right, "]", "Open on the left"),
+                    (Sides::Top, "⊓", "Open at the bottom"),
+                    (Sides::Bottom, "⊔", "Open at the top"),
+                ] {
+                    apply |= ui
+                        .selectable_value(&mut self.style.sides, s, label)
+                        .on_hover_text(tip)
+                        .changed();
+                }
+            });
+            if let Some(f) = self.style.fill {
+                let mut pct = (u32::from(f.a) * 100 / 255) as u8;
+                let r = ui.add(
+                    egui::Slider::new(&mut pct, 5..=100)
+                        .suffix(" %")
+                        .text("Filling"),
+                );
+                if r.changed() {
+                    self.style.fill = Some(Color {
+                        a: (u32::from(pct) * 255 / 100) as u8,
+                        ..f
+                    });
+                }
+                apply |= fin(&r);
+            }
+            if self.style.sides != Sides::All && self.style.fill.is_some() {
+                apply |= ui
+                    .checkbox(
+                        &mut self.style.fill_fade,
+                        "Fill fades towards the open side",
+                    )
+                    .changed();
+            }
         }
         if rounded {
             ui.label(RichText::new("Corners").color(theme::text()));
@@ -2284,6 +2351,8 @@ impl Editor {
             && a.style.opacity == b.style.opacity
             && a.style.shadow == b.style.shadow
             && a.style.fill == b.style.fill
+            && (a.group != Group::Box
+                || (a.style.sides == b.style.sides && a.style.fill_fade == b.style.fill_fade))
             && (a.group != Group::Text
                 || (a.style.font == b.style.font
                     && a.style.bold == b.style.bold
@@ -3132,6 +3201,80 @@ fn c32(c: Color) -> Color32 {
 }
 
 /// Lightweight preview of an object using egui.
+/// Points of a three-sided box (bracket), from one open end to the other.
+fn bracket_points(r: ERect, rad: f32, sides: Sides) -> Vec<Pos2> {
+    let (l, t, rr, b) = (r.left(), r.top(), r.right(), r.bottom());
+    let p = Pos2::new;
+    let [p0, c1, c2, p3] = match sides {
+        Sides::Left | Sides::All => [p(rr, t), p(l, t), p(l, b), p(rr, b)],
+        Sides::Right => [p(l, t), p(rr, t), p(rr, b), p(l, b)],
+        Sides::Top => [p(l, b), p(l, t), p(rr, t), p(rr, b)],
+        Sides::Bottom => [p(l, t), p(l, b), p(rr, b), p(rr, t)],
+    };
+    let rad = rad.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
+    let mut pts = vec![p0];
+    for (prev, c, next) in [(p0, c1, c2), (c1, c2, p3)] {
+        let s = c + (prev - c).normalized() * rad;
+        let e = c + (next - c).normalized() * rad;
+        // quadratic curve through the corner
+        for k in 0..=8 {
+            let u = k as f32 / 8.0;
+            let q = s.to_vec2() * (1.0 - u) * (1.0 - u)
+                + c.to_vec2() * 2.0 * u * (1.0 - u)
+                + e.to_vec2() * u * u;
+            pts.push(q.to_pos2());
+        }
+    }
+    pts.push(p3);
+    pts
+}
+
+/// Bracket box: fill (fading towards the open side if wanted) and the three sides.
+fn paint_bracket(
+    painter: &egui::Painter,
+    r: ERect,
+    rad: f32,
+    item: &Item,
+    alpha: f32,
+    stroke: Stroke,
+) {
+    let st = &item.style;
+    let pts = bracket_points(r, rad, st.sides);
+    if let Some(f) = st.fill {
+        let full = c32(f).gamma_multiply(alpha);
+        // 0 at the closed side, 1 at the open side
+        let fade = |q: Pos2| -> f32 {
+            let v = match st.sides {
+                Sides::Left | Sides::All => (q.x - r.left()) / r.width(),
+                Sides::Right => (r.right() - q.x) / r.width(),
+                Sides::Top => (q.y - r.top()) / r.height(),
+                Sides::Bottom => (r.bottom() - q.y) / r.height(),
+            };
+            v.clamp(0.0, 1.0)
+        };
+        let col = |q: Pos2| {
+            if st.fill_fade {
+                full.gamma_multiply(1.0 - fade(q))
+            } else {
+                full
+            }
+        };
+        let mut mesh = egui::Mesh::default();
+        let c = r.center();
+        mesh.colored_vertex(c, col(c));
+        for q in &pts {
+            mesh.colored_vertex(*q, col(*q));
+        }
+        let n = pts.len() as u32;
+        for i in 1..=n {
+            let j = if i == n { 1 } else { i + 1 };
+            mesh.add_triangle(0, i, j);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+    }
+    painter.add(egui::Shape::line(pts, stroke));
+}
+
 fn paint_item(painter: &egui::Painter, view: View, item: &Item, offset: Vec2) {
     let s = |p: Pt| view.to_screen(Pt::new(p.x + offset.x, p.y + offset.y));
     let alpha = f32::from(item.style.opacity.clamp(10, 100)) / 100.0;
@@ -3153,6 +3296,17 @@ fn paint_item(painter: &egui::Painter, view: View, item: &Item, offset: Vec2) {
     }
     let box_of = |a: &Pt, b: &Pt| ERect::from_two_pos(s(*a), s(*b));
     let thin = Stroke::new(1.0_f32, Color32::WHITE);
+    if item.style.sides != Sides::All {
+        let bracket = match &item.shape {
+            Shape::Rect { a, b } => Some((box_of(a, b), 0.0)),
+            Shape::RoundRect { a, b, radius } => Some((box_of(a, b), radius * view.scale)),
+            _ => None,
+        };
+        if let Some((r, rad)) = bracket {
+            paint_bracket(painter, r, rad, item, alpha, stroke);
+            return;
+        }
+    }
     match &item.shape {
         Shape::RoundRect { a, b, radius } => {
             let r = box_of(a, b);

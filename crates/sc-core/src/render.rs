@@ -4,15 +4,16 @@
 
 use crate::document::{
     step_label, step_outline, step_radius, Color, Corner, Dash, Effects, FontFace, Heads, Item,
-    Project, Pt, Shape, Torn, SHADOW_MARGIN,
+    Project, Pt, Shape, Sides, Torn, SHADOW_MARGIN,
 };
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
 use image::RgbaImage;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use tiny_skia::{
-    BlendMode, FillRule, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint,
-    PremultipliedColorU8, Stroke, StrokeDash, Transform,
+    BlendMode, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path,
+    PathBuilder, Pixmap, PixmapPaint, PremultipliedColorU8, SpreadMode, Stroke, StrokeDash,
+    Transform,
 };
 
 /// Edge length of the blocks when pixelating.
@@ -124,6 +125,101 @@ fn round_rect_path(r: tiny_skia::Rect, radius: f32) -> Option<Path> {
     pb.finish()
 }
 
+/// Three sides of a box like a bracket, rounded at the two closed corners. With
+/// `close` the open side is closed by a straight line (for the fill).
+fn bracket_path(r: tiny_skia::Rect, radius: f32, sides: Sides, close: bool) -> Option<Path> {
+    let (l, t, rr, b) = (r.left(), r.top(), r.right(), r.bottom());
+    // start, two closed corners, end
+    let [p0, c1, c2, p3] = match sides {
+        Sides::All => return None,
+        Sides::Left => [(rr, t), (l, t), (l, b), (rr, b)],
+        Sides::Right => [(l, t), (rr, t), (rr, b), (l, b)],
+        Sides::Top => [(l, b), (l, t), (rr, t), (rr, b)],
+        Sides::Bottom => [(l, t), (l, b), (rr, b), (rr, t)],
+    };
+    let rad = radius.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
+    let toward = |a: (f32, f32), z: (f32, f32), d: f32| {
+        let (dx, dy) = (z.0 - a.0, z.1 - a.1);
+        let len = (dx * dx + dy * dy).sqrt().max(1e-3);
+        (a.0 + dx / len * d, a.1 + dy / len * d)
+    };
+    let mut pb = PathBuilder::new();
+    pb.move_to(p0.0, p0.1);
+    for (prev, c, next) in [(p0, c1, c2), (c1, c2, p3)] {
+        if rad < 0.5 {
+            pb.line_to(c.0, c.1);
+            continue;
+        }
+        let s = toward(c, prev, rad);
+        let e = toward(c, next, rad);
+        let k = 0.552_284_8;
+        pb.line_to(s.0, s.1);
+        pb.cubic_to(
+            s.0 + (c.0 - s.0) * k,
+            s.1 + (c.1 - s.1) * k,
+            e.0 + (c.0 - e.0) * k,
+            e.1 + (c.1 - e.1) * k,
+            e.0,
+            e.1,
+        );
+    }
+    pb.line_to(p3.0, p3.1);
+    if close {
+        pb.close();
+    }
+    pb.finish()
+}
+
+/// Box frame with fill: all four sides, or three like a bracket. A bracket fill can
+/// fade out towards the open side.
+fn draw_box(pm: &mut Pixmap, item: &Item, r: tiny_skia::Rect, radius: f32, ts: Transform) {
+    let st = &item.style;
+    let bracket = st.sides != Sides::All;
+    let (outline, area) = if bracket {
+        (
+            bracket_path(r, radius, st.sides, false),
+            bracket_path(r, radius, st.sides, true),
+        )
+    } else {
+        let p = round_rect_path(r, radius);
+        (p.clone(), p)
+    };
+    if let (Some(f), Some(area)) = (st.fill, area.as_ref()) {
+        let mut p = paint(f);
+        if bracket && st.fill_fade {
+            let (cx, cy) = ((r.left() + r.right()) / 2.0, (r.top() + r.bottom()) / 2.0);
+            let (from, to) = match st.sides {
+                Sides::Left => ((r.left(), cy), (r.right(), cy)),
+                Sides::Right => ((r.right(), cy), (r.left(), cy)),
+                Sides::Top => ((cx, r.top()), (cx, r.bottom())),
+                _ => ((cx, r.bottom()), (cx, r.top())),
+            };
+            let c = tiny_skia::Color::from_rgba8(f.r, f.g, f.b, f.a);
+            let clear = tiny_skia::Color::from_rgba8(f.r, f.g, f.b, 0);
+            if let Some(shader) = LinearGradient::new(
+                tiny_skia::Point::from_xy(from.0, from.1),
+                tiny_skia::Point::from_xy(to.0, to.1),
+                vec![GradientStop::new(0.0, c), GradientStop::new(1.0, clear)],
+                SpreadMode::Pad,
+                Transform::identity(),
+            ) {
+                p.shader = shader;
+            }
+        }
+        pm.fill_path(area, &p, FillRule::Winding, ts, None);
+    }
+    if let Some(path) = outline {
+        let mut s = styled_stroke(item.width, st.dash);
+        if radius < 0.5 {
+            s.line_join = LineJoin::Miter;
+        }
+        if bracket {
+            s.line_cap = LineCap::Butt;
+        }
+        pm.stroke_path(&path, &paint(item.color), &s, ts, None);
+    }
+}
+
 /// Shapes that read the image below them; they are drawn directly.
 fn reads_image(shape: &Shape) -> bool {
     matches!(
@@ -161,12 +257,13 @@ fn draw_styled(pm: &mut Pixmap, item: &Item) {
     draw_item(&mut layer, item, Transform::identity());
     if st.shadow {
         let mut sh = layer.clone();
+        let k = f32::from(st.shadow_strength.min(100)) / 100.0;
         for p in sh.pixels_mut() {
-            let a = (f32::from(p.alpha()) * 0.5) as u8;
+            let a = (f32::from(p.alpha()) * k) as u8;
             *p = PremultipliedColorU8::from_rgba(0, 0, 0, a).unwrap_or(*p);
         }
         let (w, h) = (sh.width(), sh.height());
-        box_blur(&mut sh, 0, 0, w, h, 3);
+        box_blur(&mut sh, 0, 0, w, h, 1 + (k * 4.0) as u32);
         let off = (item.width * 0.6 + 3.0).min(10.0);
         // the offset is applied after the rotation so the shadow falls down-right
         pm.draw_pixmap(
@@ -210,22 +307,12 @@ fn draw_item(pm: &mut Pixmap, item: &Item, ts: Transform) {
         Shape::Arrow { from, to } => draw_arrow(pm, item, *from, *to),
         Shape::Rect { a, b } => {
             if let Some(r) = rect_of(*a, *b) {
-                let path = PathBuilder::from_rect(r);
-                if let Some(f) = st.fill {
-                    pm.fill_path(&path, &paint(f), FillRule::Winding, ts, None);
-                }
-                let mut s = styled_stroke(item.width, st.dash);
-                s.line_join = LineJoin::Miter;
-                pm.stroke_path(&path, &paint(item.color), &s, ts, None);
+                draw_box(pm, item, r, 0.0, ts);
             }
         }
         Shape::RoundRect { a, b, radius } => {
-            if let Some(path) = rect_of(*a, *b).and_then(|r| round_rect_path(r, *radius)) {
-                if let Some(f) = st.fill {
-                    pm.fill_path(&path, &paint(f), FillRule::Winding, ts, None);
-                }
-                let s = styled_stroke(item.width, st.dash);
-                pm.stroke_path(&path, &paint(item.color), &s, ts, None);
+            if let Some(r) = rect_of(*a, *b) {
+                draw_box(pm, item, r, *radius, ts);
             }
         }
         Shape::Ellipse { a, b } => {
@@ -1073,6 +1160,30 @@ mod tests {
 
     fn changed_pixels(img: &RgbaImage) -> usize {
         img.pixels().filter(|p| p.0 != [200, 200, 200, 255]).count()
+    }
+
+    #[test]
+    fn bracket_box_is_open_and_its_fill_fades() {
+        let mut p = Project::new(gray());
+        let shape = Shape::RoundRect {
+            a: Pt::new(20.0, 20.0),
+            b: Pt::new(100.0, 60.0),
+            radius: 8.0,
+        };
+        let id = p.annotations.add(shape, Color::RED, 3.0);
+        let it = p.annotations.get_mut(id).unwrap();
+        it.style.sides = Sides::Left;
+        it.style.fill = Some(Color::RED);
+        it.style.fill_fade = true;
+        let img = render(&p);
+        let red =
+            |x: u32, y: u32| img.get_pixel(x, y).0[0] as i32 - img.get_pixel(x, y).0[1] as i32;
+        // the left side is drawn, the right side is open
+        assert!(red(20, 40) > 150);
+        assert!(red(100, 40) < 30);
+        // the fill is strong near the closed side and fades towards the open side
+        assert!(red(30, 40) > red(60, 40));
+        assert!(red(60, 40) > red(95, 40));
     }
 
     #[test]
