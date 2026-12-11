@@ -3,8 +3,8 @@
 //! The same renderer produces the editor display and the saved file.
 
 use crate::document::{
-    step_radius, Color, Corner, Dash, Effects, FontFace, Heads, Item, Project, Pt, Shape, Torn,
-    SHADOW_MARGIN,
+    step_label, step_outline, step_radius, Color, Corner, Dash, Effects, FontFace, Heads, Item,
+    Project, Pt, Shape, Torn, SHADOW_MARGIN,
 };
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
 use image::RgbaImage;
@@ -240,7 +240,9 @@ fn draw_item(pm: &mut Pixmap, item: &Item, ts: Transform) {
         Shape::Highlight { a, b } => {
             if let Some(r) = rect_of(*a, *b) {
                 let mut p = paint(item.color);
-                p.blend_mode = BlendMode::Multiply;
+                if !item.style.tint {
+                    p.blend_mode = BlendMode::Multiply;
+                }
                 pm.fill_path(&PathBuilder::from_rect(r), &p, FillRule::Winding, ts, None);
             }
         }
@@ -280,15 +282,26 @@ fn draw_item(pm: &mut Pixmap, item: &Item, ts: Transform) {
         }
         Shape::Step { center, number } => {
             let r = step_radius(item.width);
-            if let Some(path) = PathBuilder::from_circle(center.x, center.y, r) {
+            let pts = step_outline(*center, r, item.style.step_kind);
+            let mut pb = PathBuilder::new();
+            pb.move_to(pts[0].x, pts[0].y);
+            for p in &pts[1..] {
+                pb.line_to(p.x, p.y);
+            }
+            pb.close();
+            if let Some(path) = pb.finish() {
                 pm.fill_path(&path, &paint(item.color), FillRule::Winding, ts, None);
                 let mut ring = stroke(2.0);
-                ring.line_cap = LineCap::Butt;
+                ring.line_join = tiny_skia::LineJoin::Round;
                 pm.stroke_path(&path, &paint(Color::WHITE), &ring, ts, None);
             }
-            let fg = contrast(item.color);
-            let text = number.to_string();
-            let size = r * 1.15;
+            let fg = item
+                .style
+                .text_color
+                .unwrap_or_else(|| contrast(item.color));
+            let text = step_label(*number, item.style.numbering);
+            let chars = text.chars().count() as f32;
+            let size = r * if chars > 2.0 { 2.3 / chars } else { 1.15 };
             let f = TextFont::default();
             if let Some((tw, th)) = measure_with(&text, size, f) {
                 draw_text_with(
@@ -431,6 +444,45 @@ fn arrow_head(pm: &mut Pixmap, tip: Pt, dir: (f32, f32), head: f32, item: &Item,
     }
 }
 
+/// Outline of a tapered arrow: thin tail, shaft widening towards a wide head.
+/// Points in order; shared with the editor preview.
+pub fn taper_points(from: Pt, to: Pt, width: f32) -> Option<Vec<Pt>> {
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 1.0 {
+        return None;
+    }
+    let (ux, uy) = (dx / len, dy / len);
+    let (nx, ny) = (-uy, ux);
+    // bold like a brush stroke: thin tail, broad neck, big head
+    let head = (width * 6.0).max(20.0).min(len * 0.45);
+    let tail = (width * 0.2).max(0.8);
+    let neck = (width * 1.1).max(2.5);
+    let half = (head * 0.5).max(neck * 2.2);
+    let base = Pt::new(to.x - ux * head, to.y - uy * head);
+    let at = |p: Pt, d: f32| Pt::new(p.x + nx * d, p.y + ny * d);
+    Some(vec![
+        at(from, tail),
+        at(base, neck),
+        at(base, half),
+        to,
+        at(base, -half),
+        at(base, -neck),
+        at(from, -tail),
+    ])
+}
+
+fn taper_path(from: Pt, to: Pt, width: f32) -> Option<tiny_skia::Path> {
+    let pts = taper_points(from, to, width)?;
+    let mut pb = PathBuilder::new();
+    pb.move_to(pts[0].x, pts[0].y);
+    for p in &pts[1..] {
+        pb.line_to(p.x, p.y);
+    }
+    pb.close();
+    pb.finish()
+}
+
 fn draw_arrow(pm: &mut Pixmap, item: &Item, from: Pt, to: Pt) {
     let width = item.width;
     let (dx, dy) = (to.x - from.x, to.y - from.y);
@@ -441,6 +493,18 @@ fn draw_arrow(pm: &mut Pixmap, item: &Item, from: Pt, to: Pt) {
     let (ux, uy) = (dx / len, dy / len);
     let head = (width * 4.0).max(12.0).min(len * 0.6);
     let heads = item.style.heads;
+    if heads == Heads::Taper {
+        if let Some(path) = taper_path(from, to, width) {
+            pm.fill_path(
+                &path,
+                &paint(item.color),
+                FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
+        }
+        return;
+    }
     let open = heads == Heads::Open;
     // the shaft stops where a filled head begins
     let end_cut = if open { 0.0 } else { head - 1.0 };
@@ -1143,6 +1207,61 @@ mod tests {
         );
         let p = img.get_pixel(97, 40).0;
         assert!(p[0] > 180 && p[1] < 100, "{p:?}");
+    }
+
+    #[test]
+    fn tint_colours_a_dark_area_see_through() {
+        let img = RgbaImage::from_pixel(40, 40, image::Rgba([20, 20, 20, 255]));
+        let mut project = Project::new(img);
+        let id = project.annotations.add(
+            Shape::Highlight {
+                a: Pt::new(0.0, 0.0),
+                b: Pt::new(40.0, 40.0),
+            },
+            Color::RED,
+            1.0,
+        );
+        let item = project.annotations.get_mut(id).unwrap();
+        item.style.tint = true;
+        item.style.opacity = 50;
+        let p = render(&project).get_pixel(20, 20).0;
+        assert!(p[0] > 100 && p[0] < 200 && p[1] < 40, "{p:?}");
+    }
+
+    #[test]
+    fn step_labels_and_forms() {
+        use crate::document::{Numbering, StepKind};
+        assert_eq!(step_label(3, Numbering::Letters), "C");
+        assert_eq!(step_label(28, Numbering::Letters), "AB");
+        assert_eq!(step_label(4, Numbering::Roman), "iv");
+        assert_eq!(step_label(14, Numbering::Roman), "xiv");
+        let c = Pt::new(50.0, 50.0);
+        let pin = step_outline(c, 10.0, StepKind::Pin);
+        let low = pin.iter().map(|p| p.y).fold(0.0, f32::max);
+        assert!((low - 71.0).abs() < 0.5, "pin tip {low}");
+        for kind in [StepKind::Circle, StepKind::Square, StepKind::Pointer] {
+            let mut p = Project::new(gray());
+            let id = p.annotations.add(
+                Shape::Step {
+                    center: c,
+                    number: 2,
+                },
+                Color::RED,
+                4.0,
+            );
+            p.annotations.get_mut(id).unwrap().style.step_kind = kind;
+            assert!(changed_pixels(&render(&p)) > 200, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn tapered_arrow_is_thin_at_the_tail_and_wide_at_the_head() {
+        let pts = taper_points(Pt::new(0.0, 0.0), Pt::new(200.0, 0.0), 8.0).unwrap();
+        let tail = pts[0].y - pts[6].y;
+        let neck = pts[1].y - pts[5].y;
+        let head = pts[2].y - pts[4].y;
+        assert!(tail < neck && neck < head, "{tail} {neck} {head}");
+        assert_eq!(pts[3], Pt::new(200.0, 0.0));
     }
 
     #[test]

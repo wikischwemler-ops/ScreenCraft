@@ -139,14 +139,132 @@ pub enum Dash {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Heads {
     /// Filled head at the end.
-    #[default]
     End,
+    /// Shaft that grows from a thin tail to a wide filled head.
+    #[default]
+    Taper,
     /// Filled heads at both ends.
     Both,
     /// Open head (two strokes) at the end.
     Open,
     /// Round dot at the start, filled head at the end.
     Dot,
+}
+
+/// Form of a step marker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum StepKind {
+    #[default]
+    Circle,
+    Square,
+    /// Circle with a pointed tail to the bottom right.
+    Pointer,
+    /// Map pin: circle with a point below.
+    Pin,
+}
+
+/// How step markers count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Numbering {
+    #[default]
+    Arabic,
+    Letters,
+    Roman,
+}
+
+/// Label of a step marker: 3 → "3", "C" or "iii".
+pub fn step_label(n: u32, numbering: Numbering) -> String {
+    match numbering {
+        Numbering::Arabic => n.to_string(),
+        Numbering::Letters => {
+            if n == 0 {
+                return "0".into();
+            }
+            let mut n = n;
+            let mut s = Vec::new();
+            while n > 0 {
+                n -= 1;
+                s.push(b'A' + (n % 26) as u8);
+                n /= 26;
+            }
+            s.reverse();
+            String::from_utf8(s).unwrap_or_default()
+        }
+        Numbering::Roman => {
+            if n == 0 || n > 3999 {
+                return n.to_string();
+            }
+            let table = [
+                (1000, "m"),
+                (900, "cm"),
+                (500, "d"),
+                (400, "cd"),
+                (100, "c"),
+                (90, "xc"),
+                (50, "l"),
+                (40, "xl"),
+                (10, "x"),
+                (9, "ix"),
+                (5, "v"),
+                (4, "iv"),
+                (1, "i"),
+            ];
+            let mut n = n;
+            let mut s = String::new();
+            for (v, r) in table {
+                while n >= v {
+                    s.push_str(r);
+                    n -= v;
+                }
+            }
+            s
+        }
+    }
+}
+
+/// Convex outline of a step marker with radius `r` around `c`.
+pub fn step_outline(c: Pt, r: f32, kind: StepKind) -> Vec<Pt> {
+    let circle = |from: f32, to: f32, n: usize| -> Vec<Pt> {
+        (0..=n)
+            .map(|i| {
+                let t = from + (to - from) * i as f32 / n as f32;
+                Pt::new(c.x + r * t.cos(), c.y + r * t.sin())
+            })
+            .collect()
+    };
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
+    match kind {
+        StepKind::Circle => circle(0.0, TAU * 47.0 / 48.0, 47),
+        StepKind::Square => {
+            let k = r * 0.3;
+            let mut out = Vec::new();
+            for (cx, cy, a) in [
+                (c.x + r - k, c.y + r - k, 0.0),
+                (c.x - r + k, c.y + r - k, FRAC_PI_2),
+                (c.x - r + k, c.y - r + k, 2.0 * FRAC_PI_2),
+                (c.x + r - k, c.y - r + k, 3.0 * FRAC_PI_2),
+            ] {
+                for i in 0..=6 {
+                    let t = a + FRAC_PI_2 * i as f32 / 6.0;
+                    out.push(Pt::new(cx + k * t.cos(), cy + k * t.sin()));
+                }
+            }
+            out
+        }
+        StepKind::Pointer | StepKind::Pin => {
+            // tip at distance d, tail tangent to the circle
+            let (dir, d) = if kind == StepKind::Pin {
+                (FRAC_PI_2, r * 2.1)
+            } else {
+                (FRAC_PI_4, r * 1.75)
+            };
+            let half = (r / d).acos();
+            let tip = Pt::new(c.x + d * dir.cos(), c.y + d * dir.sin());
+            let mut out = circle(dir + half, dir - half + TAU, 44);
+            out.push(tip);
+            out
+        }
+    }
 }
 
 /// Font family of text objects.
@@ -177,6 +295,12 @@ pub struct Style {
     pub italic: bool,
     /// Frame around a text box.
     pub outline: bool,
+    /// Highlight area: plain see-through colour instead of a marker (multiply).
+    pub tint: bool,
+    /// Step markers: form, counting and label colour (None: black or white).
+    pub step_kind: StepKind,
+    pub numbering: Numbering,
+    pub text_color: Option<Color>,
 }
 
 impl Default for Style {
@@ -185,13 +309,17 @@ impl Default for Style {
             opacity: 100,
             dash: Dash::Solid,
             shadow: false,
-            heads: Heads::End,
+            heads: Heads::Taper,
             fill: None,
             rotation: 0.0,
             font: FontFace::Sans,
             bold: false,
             italic: false,
             outline: false,
+            tint: false,
+            step_kind: StepKind::Circle,
+            numbering: Numbering::Arabic,
+            text_color: None,
         }
     }
 }
@@ -332,10 +460,14 @@ impl Item {
             }
             Shape::Step { center, .. } => {
                 let r = step_radius(self.width);
-                (
-                    Pt::new(center.x - r, center.y - r),
-                    Pt::new(center.x + r, center.y + r),
-                )
+                let pts = step_outline(*center, r, self.style.step_kind);
+                let mut lo = Pt::new(center.x - r, center.y - r);
+                let mut hi = Pt::new(center.x + r, center.y + r);
+                for p in pts {
+                    lo = Pt::new(lo.x.min(p.x), lo.y.min(p.y));
+                    hi = Pt::new(hi.x.max(p.x), hi.y.max(p.y));
+                }
+                (lo, hi)
             }
             Shape::Freehand { points } | Shape::Marker { points } => {
                 let mut lo = Pt::new(f32::MAX, f32::MAX);
@@ -542,7 +674,23 @@ impl Item {
             Shape::Arrow { from, to } | Shape::Line { from, to } => {
                 vec![(Handle::End(0), *from), (Handle::End(1), *to)]
             }
-            Shape::Step { .. } => Vec::new(),
+            Shape::Step { center, .. } => {
+                // four corner grips around the circle part change the size
+                let r = step_radius(self.width);
+                [0u8, 2, 4, 6]
+                    .into_iter()
+                    .map(|i| {
+                        let (u, v) = box_unit(i);
+                        (
+                            Handle::Box(i),
+                            Pt::new(
+                                center.x + r * (u * 2.0 - 1.0),
+                                center.y + r * (v * 2.0 - 1.0),
+                            ),
+                        )
+                    })
+                    .collect()
+            }
             Shape::Text { .. } => {
                 let (_, hi) = self.grip_box();
                 vec![(Handle::Box(4), hi)]
@@ -583,6 +731,16 @@ impl Item {
             return out;
         }
         match (&mut out.shape, handle) {
+            (Shape::Step { center, .. }, Handle::Box(i)) => {
+                let r = step_radius(self.width);
+                let (u, v) = box_unit(i);
+                let p = Pt::new(
+                    center.x + r * (u * 2.0 - 1.0) + dx,
+                    center.y + r * (v * 2.0 - 1.0) + dy,
+                );
+                let nr = (p.x - center.x).abs().max((p.y - center.y).abs());
+                out.width = ((nr - 12.0) / 2.0).clamp(0.0, 60.0);
+            }
             (Shape::Callout { tail, .. }, Handle::End(0)) => {
                 tail.x += dx;
                 tail.y += dy;
