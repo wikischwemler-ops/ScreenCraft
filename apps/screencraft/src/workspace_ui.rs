@@ -48,6 +48,9 @@ pub enum UiAction {
     Document(Vec<PathBuf>, String),
     Import(Vec<PathBuf>),
     OpenSettings,
+    OpenAbout,
+    /// Drag these files out of the library (always as a copy).
+    DragOut(Vec<PathBuf>),
     SaveSettings(crate::settings_ui::Saved),
     /// Switch "open after capture" changed.
     SetAutoOpen(bool),
@@ -92,6 +95,7 @@ pub struct WorkspaceUi {
     filter: String,
     toasts: Toasts,
     pub settings: crate::settings_ui::SettingsUi,
+    pub about: crate::about_ui::AboutUi,
     pub config_path: PathBuf,
     pub notices: Vec<String>,
     /// Shortcuts for region, full screen, last region, main window.
@@ -183,6 +187,7 @@ impl WorkspaceUi {
             filter: String::new(),
             toasts: Toasts::default(),
             settings: Default::default(),
+            about: Default::default(),
             config_path: PathBuf::new(),
             notices: Vec::new(),
             shortcuts: Default::default(),
@@ -398,6 +403,7 @@ impl WorkspaceUi {
                 && self.had_focus
                 && settled
                 && !self.settings.open
+                && !self.about.open
                 && self.rename.is_none()
                 && self.doc_title.is_none()
                 // our own windows (editor, capture mode, helper window) do not count
@@ -505,10 +511,16 @@ impl WorkspaceUi {
                 .filter_map(|f| f.path.clone())
                 .collect()
         });
+        // files dragged out of the library and dropped back on it are not imported again
+        let dropped: Vec<PathBuf> = dropped
+            .into_iter()
+            .filter(|p| p.parent() != Some(self.dir.as_path()))
+            .collect();
         if !dropped.is_empty() {
             actions.push(UiAction::Import(dropped));
         }
         let dialog_open = self.settings.open
+            || self.about.open
             || self.rename.is_some()
             || self.doc_title.is_some()
             || self.large.is_some()
@@ -532,6 +544,7 @@ impl WorkspaceUi {
         if let Some(saved) = self.settings.show(ctx, &self.config_path) {
             actions.push(UiAction::SaveSettings(saved));
         }
+        self.about.show(ctx, &self.config_path, &self.dir);
         self.toasts.show(ctx);
 
         // keyboard (REQ-12, REQ-13)
@@ -768,6 +781,16 @@ impl WorkspaceUi {
                 {
                     actions.push(UiAction::OpenSettings);
                 }
+                if row(
+                    ui,
+                    Icon::Spark,
+                    "About",
+                    "Version, licence and project page",
+                )
+                .clicked()
+                {
+                    actions.push(UiAction::OpenAbout);
+                }
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                     if !compact {
@@ -921,7 +944,16 @@ impl WorkspaceUi {
 
     fn card(&mut self, ui: &mut egui::Ui, rect: Rect, e: &Entry, actions: &mut Vec<UiAction>) {
         let id = ui.id().with(("karte", &e.path));
-        let resp = ui.interact(rect, id, Sense::click());
+        let resp = ui.interact(rect, id, Sense::click_and_drag());
+        if resp.drag_started() {
+            // drag the whole selection when the card belongs to it, else this card
+            let paths = if self.selected.contains(&e.path) {
+                self.selected.clone()
+            } else {
+                vec![e.path.clone()]
+            };
+            actions.push(UiAction::DragOut(paths));
+        }
         if self.scroll_to.as_ref() == Some(&e.path) {
             ui.scroll_to_rect(rect, None);
             self.scroll_to = None;
