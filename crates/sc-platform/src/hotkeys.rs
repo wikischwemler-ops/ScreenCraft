@@ -27,10 +27,13 @@ mod imp {
         Foundation::{LPARAM, LRESULT, WPARAM},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
-            Input::KeyboardAndMouse::{keybd_event, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP},
+            Input::KeyboardAndMouse::{
+                keybd_event, GetAsyncKeyState, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
+            },
             WindowsAndMessaging::{
-                CallNextHookEx, SetWindowsHookExW, HHOOK, KBDLLHOOKSTRUCT, WH_KEYBOARD_LL,
-                WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+                CallNextHookEx, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK,
+                KBDLLHOOKSTRUCT, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+                WM_TIMER,
             },
         },
     };
@@ -40,57 +43,76 @@ mod imp {
     struct State {
         bindings: Vec<Binding>,
         callback: Callback,
-        /// Key currently held and swallowed by us (against key repeat).
-        held: Option<u32>,
-        /// Held modifier keys, tracked from the key events.
-        /// `GetAsyncKeyState` is not reliable inside the hook.
-        mods: Vec<u32>,
+        /// Key of the last matched shortcut and when it was last seen (auto-repeat filter).
+        held: Option<(u32, std::time::Instant)>,
+        log: Option<std::fs::File>,
     }
 
-    const CTRL: [u32; 3] = [0x11, 0xA2, 0xA3];
-    const ALT: [u32; 3] = [0x12, 0xA4, 0xA5];
-    const SHIFT: [u32; 3] = [0x10, 0xA0, 0xA1];
-    const WIN: [u32; 2] = [0x5B, 0x5C];
-
-    fn is_mod(vk: u32) -> bool {
-        CTRL.contains(&vk) || ALT.contains(&vk) || SHIFT.contains(&vk) || WIN.contains(&vk)
-    }
+    /// Auto-repeat sends key-down every ~30 ms; a longer gap means a new press, even when
+    /// the key-up of the previous press never reached the hook (elevated window, Win+L).
+    const REPEAT_GAP: std::time::Duration = std::time::Duration::from_millis(700);
 
     static STATE: Mutex<Option<State>> = Mutex::new(None);
 
+    /// Modifier state straight from Windows instead of tracking events: a key-up that the
+    /// hook never sees can no longer leave a modifier "stuck" and block the shortcut.
+    fn down(vk: i32) -> bool {
+        (unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000) != 0
+    }
+
+    fn log_line(st: &mut State, text: std::fmt::Arguments) {
+        if let Some(f) = st.log.as_mut() {
+            use std::io::Write;
+            let ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            let _ = writeln!(f, "{ms} {text}");
+        }
+    }
+
     unsafe extern "system" fn proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code >= 0 {
-            // SAFETY: with WH_KEYBOARD_LL, lparam points to a KBDLLHOOKSTRUCT.
             let kb = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
             let msg = wparam.0 as u32;
             if let Ok(mut guard) = STATE.lock() {
                 if let Some(st) = guard.as_mut() {
                     let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-                    if is_mod(kb.vkCode) {
-                        st.mods.retain(|&m| m != kb.vkCode);
-                        if is_down {
-                            st.mods.push(kb.vkCode);
+                    let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+                    let watched = st.bindings.iter().any(|b| u32::from(b.vk) == kb.vkCode);
+                    if watched && is_down {
+                        let now = std::time::Instant::now();
+                        if let Some((vk, last)) = st.held {
+                            if vk == kb.vkCode && now.duration_since(last) < REPEAT_GAP {
+                                st.held = Some((vk, now));
+                                return LRESULT(1);
+                            }
                         }
-                    } else if is_down {
-                        if st.held == Some(kb.vkCode) {
-                            return LRESULT(1);
-                        }
-                        let any = |set: &[u32]| st.mods.iter().any(|m| set.contains(m));
-                        let (ctrl, alt, shift, win) =
-                            (any(&CTRL), any(&ALT), any(&SHIFT), any(&WIN));
-                        let hit = st.bindings.iter().find(|b| {
-                            u32::from(b.vk) == kb.vkCode
-                                && b.ctrl == ctrl
-                                && b.alt == alt
-                                && b.shift == shift
-                                && b.win == win
-                        });
+                        let ctrl = down(0x11);
+                        let alt = down(0x12);
+                        let shift = down(0x10);
+                        let win = down(0x5B) || down(0x5C);
+                        let hit = st
+                            .bindings
+                            .iter()
+                            .find(|b| {
+                                u32::from(b.vk) == kb.vkCode
+                                    && b.ctrl == ctrl
+                                    && b.alt == alt
+                                    && b.shift == shift
+                                    && b.win == win
+                            })
+                            .copied();
+                        log_line(
+                            st,
+                            format_args!(
+                                "down vk={:#04x} scan={:#04x} flags={:#x} ctrl={ctrl} alt={alt} shift={shift} win={win} hit={:?}",
+                                kb.vkCode, kb.scanCode, kb.flags.0, hit.map(|b| b.id)
+                            ),
+                        );
                         if let Some(b) = hit {
-                            st.held = Some(kb.vkCode);
+                            st.held = Some((kb.vkCode, now));
                             if b.win {
-                                // Send an unassigned key so that releasing Win
-                                // does not open the Start menu.
-                                // SAFETY: simple Win32 call.
                                 unsafe {
                                     keybd_event(0xE8, 0, KEYBD_EVENT_FLAGS(0), 0);
                                     keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
@@ -99,22 +121,23 @@ mod imp {
                             (st.callback)(b.id);
                             return LRESULT(1);
                         }
-                    } else if (msg == WM_KEYUP || msg == WM_SYSKEYUP) && st.held == Some(kb.vkCode)
-                    {
-                        st.held = None;
-                        return LRESULT(1);
+                    } else if watched && is_up {
+                        log_line(st, format_args!("up   vk={:#04x}", kb.vkCode));
+                        if st.held.is_some_and(|(vk, _)| vk == kb.vkCode) {
+                            st.held = None;
+                            return LRESULT(1);
+                        }
                     }
                 }
             }
         }
-        // SAFETY: passing on to the next hook procedure.
         unsafe { CallNextHookEx(HHOOK::default(), code, wparam, lparam) }
     }
 
-    /// Installs the hook on its own thread with its own message loop.
-    /// Windows calls a low-level hook only while its thread pumps
-    /// messages; on the UI thread keys were lost while it
-    /// was starting or painting.
+    /// Windows silently removes a low-level hook that once answered too slowly
+    /// (LowLevelHooksTimeout). Re-installing it regularly keeps the shortcut alive.
+    const REHOOK_MS: u32 = 30_000;
+
     pub fn install(
         bindings: Vec<Binding>,
         callback: impl Fn(u32) + Send + 'static,
@@ -124,11 +147,19 @@ mod imp {
             let mut guard = STATE
                 .lock()
                 .map_err(|_| anyhow::anyhow!("hook state poisoned"))?;
+            // SCREENCRAFT_KEYLOG=<file> writes every press of a shortcut key (diagnosis).
+            let log = std::env::var_os("SCREENCRAFT_KEYLOG").and_then(|p| {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(p)
+                    .ok()
+            });
             *guard = Some(State {
                 bindings,
                 callback: Box::new(callback),
                 held: None,
-                mods: Vec::new(),
+                log,
             });
         }
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
@@ -136,23 +167,33 @@ mod imp {
             .name("screencraft-hotkeys".into())
             .spawn(move || {
                 // SAFETY: the hook procedure is a static function; module handle of the process.
-                let hook = unsafe {
+                let hook_now = || unsafe {
                     GetModuleHandleW(None)
                         .and_then(|m| SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), m, 0))
                 };
-                match hook {
-                    Ok(_) => {
+                let mut hook = match hook_now() {
+                    Ok(h) => {
                         let _ = ready_tx.send(Ok(()));
+                        h
                     }
                     Err(e) => {
                         let _ = ready_tx.send(Err(e.to_string()));
                         return;
                     }
-                }
+                };
                 let mut msg = MSG::default();
-                // SAFETY: simple message loop; the hook stays active until the process ends.
+                // SAFETY: simple message loop on the thread that owns the hook; the thread
+                // timer re-installs the hook (new one first, then the old one is removed).
                 unsafe {
+                    let _ = SetTimer(None, 0, REHOOK_MS, None);
                     while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                        if msg.message == WM_TIMER {
+                            if let Ok(h) = hook_now() {
+                                let _ = UnhookWindowsHookEx(hook);
+                                hook = h;
+                            }
+                            continue;
+                        }
                         DispatchMessageW(&msg);
                     }
                 }
