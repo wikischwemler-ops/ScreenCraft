@@ -1,6 +1,6 @@
 # ScreenCraft 0.3 Requirements (work since 0.2.1)
 
-As of: 2026-12-11. Branch `fix/printscreen-hook`, test builds 0.2.2 (not released).
+As of: 2026-12-11. Released as ScreenCraft 0.3.0.
 
 This document collects what was built after release 0.2.1 and states it as testable requirements. It continues the numbering of [specification.md](specification.md) (REQ-01 to REQ-22). The test cases are in [test-plan-0.3.md](test-plan-0.3.md).
 
