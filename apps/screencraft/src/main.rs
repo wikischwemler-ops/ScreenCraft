@@ -1,6 +1,7 @@
 //! ScreenCraft – capture, annotate and manage screenshots.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod about_ui;
 mod app;
 mod editor;
 mod icon;
