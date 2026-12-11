@@ -16,8 +16,21 @@ pub struct Binding {
     pub id: u32,
 }
 
+/// A key combination pressed while recording a new shortcut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Recorded {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub win: bool,
+    pub vk: u16,
+}
+
+/// Escape key: cancels recording.
+pub const VK_ESCAPE: u16 = 0x1B;
+
 #[cfg(windows)]
-pub use imp::install;
+pub use imp::{install, set_bindings, start_recording, stop_recording, take_recorded};
 
 #[cfg(windows)]
 mod imp {
@@ -46,6 +59,46 @@ mod imp {
         /// Key of the last matched shortcut and when it was last seen (auto-repeat filter).
         held: Option<(u32, std::time::Instant)>,
         log: Option<std::fs::File>,
+        /// Settings window waits for a new shortcut: the next key is reported, not matched.
+        recording: bool,
+        recorded: Option<super::Recorded>,
+    }
+
+    const MODIFIERS: [u32; 11] = [
+        0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C,
+    ];
+
+    /// Replaces the active shortcuts (Settings window, no restart needed).
+    pub fn set_bindings(bindings: Vec<Binding>) {
+        if let Ok(mut g) = STATE.lock() {
+            if let Some(st) = g.as_mut() {
+                st.bindings = bindings;
+                st.held = None;
+            }
+        }
+    }
+
+    /// The next key combination is captured for the Settings window instead of triggering.
+    pub fn start_recording() {
+        if let Ok(mut g) = STATE.lock() {
+            if let Some(st) = g.as_mut() {
+                st.recording = true;
+                st.recorded = None;
+            }
+        }
+    }
+
+    pub fn stop_recording() {
+        if let Ok(mut g) = STATE.lock() {
+            if let Some(st) = g.as_mut() {
+                st.recording = false;
+            }
+        }
+    }
+
+    /// The captured combination, once (Escape = cancelled).
+    pub fn take_recorded() -> Option<super::Recorded> {
+        STATE.lock().ok()?.as_mut()?.recorded.take()
     }
 
     /// Auto-repeat sends key-down every ~30 ms; a longer gap means a new press, even when
@@ -79,6 +132,18 @@ mod imp {
                 if let Some(st) = guard.as_mut() {
                     let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
                     let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+                    if st.recording && is_down && !MODIFIERS.contains(&kb.vkCode) {
+                        st.recording = false;
+                        st.recorded = Some(super::Recorded {
+                            ctrl: down(0x11),
+                            alt: down(0x12),
+                            shift: down(0x10),
+                            win: down(0x5B) || down(0x5C),
+                            vk: kb.vkCode as u16,
+                        });
+                        st.held = Some((kb.vkCode, std::time::Instant::now()));
+                        return LRESULT(1);
+                    }
                     let watched = st.bindings.iter().any(|b| u32::from(b.vk) == kb.vkCode);
                     if watched && is_down {
                         let now = std::time::Instant::now();
@@ -160,6 +225,8 @@ mod imp {
                 callback: Box::new(callback),
                 held: None,
                 log,
+                recording: false,
+                recorded: None,
             });
         }
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
@@ -207,6 +274,24 @@ mod imp {
 }
 
 /// Virtual key code for a key from the configuration.
+/// Key from a virtual key code (inverse of [`vk_for`]); `None` for unsupported keys.
+pub fn key_for_vk(vk: u16) -> Option<sc_core::config::Key> {
+    use sc_core::config::Key;
+    Some(match vk {
+        0x41..=0x5A => Key::Letter(vk as u8 as char),
+        0x30..=0x39 => Key::Digit((vk - 0x30) as u8),
+        0x70..=0x87 => Key::F((vk - 0x6F) as u8),
+        0x2C => Key::PrintScreen,
+        0x20 => Key::Space,
+        0x2D => Key::Insert,
+        0x24 => Key::Home,
+        0x23 => Key::End,
+        0x21 => Key::PageUp,
+        0x22 => Key::PageDown,
+        _ => return None,
+    })
+}
+
 pub fn vk_for(key: sc_core::config::Key) -> u16 {
     use sc_core::config::Key;
     match key {
@@ -235,5 +320,15 @@ mod tests {
         assert_eq!(vk_for(Key::F(1)), 0x70);
         assert_eq!(vk_for(Key::F(12)), 0x7B);
         assert_eq!(vk_for(Key::PrintScreen), 0x2C);
+        for k in [
+            Key::Letter('Q'),
+            Key::Digit(7),
+            Key::F(24),
+            Key::PrintScreen,
+            Key::PageDown,
+        ] {
+            assert_eq!(key_for_vk(vk_for(k)), Some(k));
+        }
+        assert_eq!(key_for_vk(0x1B), None);
     }
 }

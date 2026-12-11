@@ -45,6 +45,8 @@ pub enum UiAction {
     Qr(PathBuf),
     Document(Vec<PathBuf>, String),
     Import(Vec<PathBuf>),
+    OpenSettings,
+    SaveSettings(crate::settings_ui::Saved),
 }
 
 struct ThumbTex {
@@ -62,6 +64,8 @@ pub struct WorkspaceUi {
     selected: Vec<PathBuf>,
     filter: String,
     toasts: Toasts,
+    pub settings: crate::settings_ui::SettingsUi,
+    pub config_path: PathBuf,
     pub notices: Vec<String>,
     /// Shortcuts for region, full screen, last region, main window.
     pub shortcuts: [String; 4],
@@ -131,6 +135,8 @@ impl WorkspaceUi {
             selected: Vec::new(),
             filter: String::new(),
             toasts: Toasts::default(),
+            settings: Default::default(),
+            config_path: PathBuf::new(),
             notices: Vec::new(),
             shortcuts: Default::default(),
             delay_seconds: 3,
@@ -273,7 +279,8 @@ impl WorkspaceUi {
         if !dropped.is_empty() {
             actions.push(UiAction::Import(dropped));
         }
-        let dialog_open = self.rename.is_some()
+        let dialog_open = self.settings.open
+            || self.rename.is_some()
             || self.doc_title.is_some()
             || self.large.is_some()
             || self.qr.is_some();
@@ -286,6 +293,9 @@ impl WorkspaceUi {
         self.selection_bar(ctx, actions);
         self.drop_hint(ctx);
         self.dialogs(ctx, actions);
+        if let Some(saved) = self.settings.show(ctx, &self.config_path) {
+            actions.push(UiAction::SaveSettings(saved));
+        }
         self.toasts.show(ctx);
 
         // keyboard (REQ-12, REQ-13)
@@ -436,6 +446,16 @@ impl WorkspaceUi {
                 .clicked()
                 {
                     actions.push(UiAction::OpenFolder);
+                }
+                if row(
+                    ui,
+                    Icon::Gear,
+                    "Settings",
+                    "Shortcuts, folders, capture options, export and import",
+                )
+                .clicked()
+                {
+                    actions.push(UiAction::OpenSettings);
                 }
 
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {

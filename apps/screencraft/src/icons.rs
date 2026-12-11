@@ -46,6 +46,7 @@ pub enum Icon {
     ZoomOut,
     Images,
     Spark,
+    Gear,
 }
 
 /// Draws an icon in `rect`.
@@ -95,6 +96,18 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[(20.0, 12.0), (20.0, 15.0), (17.0, 18.0), (6.0, 18.0)]),
             line(&[(9.0, 15.0), (6.0, 18.0), (9.0, 21.0)]),
         ],
+        Icon::Gear => {
+            let mut v = vec![circle(12.0, 12.0, 6.0), circle(12.0, 12.0, 2.4)];
+            for k in 0..8 {
+                let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                let (c, sn) = (a.cos(), a.sin());
+                v.push(line(&[
+                    (12.0 + 6.0 * c, 12.0 + 6.0 * sn),
+                    (12.0 + 9.0 * c, 12.0 + 9.0 * sn),
+                ]));
+            }
+            v
+        }
         Icon::Timer => vec![
             circle(12.0, 13.0, 8.0),
             line(&[(12.0, 9.0), (12.0, 13.0), (15.0, 15.0)]),
