@@ -22,6 +22,51 @@ const ACTIONS: [Action; 4] = [
     Action::MainWindow,
 ];
 
+/// Shortcut texts of the configuration as hook bindings (invalid or empty ones are skipped).
+pub fn bindings(keys: &Hotkeys) -> Vec<Binding> {
+    let texts = [
+        &keys.region,
+        &keys.fullscreen,
+        &keys.last_region,
+        &keys.main_window,
+    ];
+    let mut out = Vec::new();
+    for (i, text) in texts.iter().enumerate() {
+        if text.is_empty() {
+            continue;
+        }
+        if let Ok(spec) = HotkeySpec::parse(text) {
+            out.push(Binding {
+                ctrl: spec.ctrl,
+                alt: spec.alt,
+                shift: spec.shift,
+                win: spec.win,
+                vk: hotkeys::vk_for(spec.key),
+                id: i as u32,
+            });
+        }
+    }
+    out
+}
+
+impl Integration {
+    /// Applies changed shortcuts at once (Settings window).
+    pub fn apply_hotkeys(&self, keys: &Hotkeys) {
+        hotkeys::set_bindings(bindings(keys));
+        if let Some(t) = &self._tray {
+            let _ = t.set_tooltip(Some(tooltip(keys)));
+        }
+    }
+}
+
+fn tooltip(keys: &Hotkeys) -> String {
+    if keys.region.is_empty() {
+        "ScreenCraft".to_string()
+    } else {
+        format!("ScreenCraft – press {} to capture", keys.region)
+    }
+}
+
 pub fn setup(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> Integration {
     let mut problems = Vec::new();
     let tray = match build_tray(tx, ctx, keys) {
@@ -32,28 +77,7 @@ pub fn setup(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> Integra
         }
     };
 
-    let texts = [
-        &keys.region,
-        &keys.fullscreen,
-        &keys.last_region,
-        &keys.main_window,
-    ];
-    let mut bindings = Vec::new();
-    for (i, text) in texts.iter().enumerate() {
-        if text.is_empty() {
-            continue;
-        }
-        if let Ok(spec) = HotkeySpec::parse(text) {
-            bindings.push(Binding {
-                ctrl: spec.ctrl,
-                alt: spec.alt,
-                shift: spec.shift,
-                win: spec.win,
-                vk: hotkeys::vk_for(spec.key),
-                id: i as u32,
-            });
-        }
-    }
+    let bindings = bindings(keys);
     let tx2 = tx.clone();
     let ctx2 = ctx.clone();
     if let Err(e) = hotkeys::install(bindings, move |id| {
@@ -86,7 +110,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
     let menu = Menu::new();
     let show = MenuItem::new("Open ScreenCraft", true, None);
     let folder = MenuItem::new("Open capture folder", true, None);
-    let config = MenuItem::new("Edit configuration …", true, None);
+    let config = MenuItem::new("Settings …", true, None);
     let autostart = CheckMenuItem::new(
         "Start with Windows",
         true,
@@ -111,11 +135,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
 
     let size = 32;
     let icon = Icon::from_rgba(crate::icon::rgba(size), size, size)?;
-    let tip = if keys.region.is_empty() {
-        "ScreenCraft".to_string()
-    } else {
-        format!("ScreenCraft – press {} to capture", keys.region)
-    };
+    let tip = tooltip(keys);
     let tray = TrayIconBuilder::new()
         .with_tooltip(tip)
         .with_icon(icon)
@@ -132,7 +152,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
             } else if e.id == ids.1 {
                 Some(Event::OpenFolder)
             } else if e.id == ids.2 {
-                Some(Event::EditConfig)
+                Some(Event::Settings)
             } else if e.id == ids.3 {
                 Some(Event::ToggleAutostart)
             } else if e.id == ids.4 {

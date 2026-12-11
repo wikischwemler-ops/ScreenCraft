@@ -9,6 +9,7 @@ mod integration;
 mod jobs;
 mod measure;
 mod overlay;
+mod settings_ui;
 mod theme;
 mod widgets;
 mod workspace_ui;
@@ -31,13 +32,16 @@ fn main() -> eframe::Result<()> {
     measure::init();
     sc_platform::enable_dpi_awareness();
 
-    let signal = match acquire("ScreenCraft") {
+    // SCREENCRAFT_INSTANCE lets a test build run next to the installed app.
+    let instance = std::env::var("SCREENCRAFT_INSTANCE").unwrap_or_else(|_| "ScreenCraft".into());
+    let signal = match acquire(&instance) {
         Instance::First(s) => s,
         Instance::AlreadyRunning => return Ok(()),
     };
     // Like the reference product, ScreenCraft runs in the background. The main window appears
     // only with --show or on the very first start (see App::new).
-    let start_hidden = !std::env::args().any(|a| a == "--show");
+    let open_settings = std::env::args().any(|a| a == "--settings");
+    let start_hidden = !open_settings && !std::env::args().any(|a| a == "--show");
 
     // The root is an invisible helper window. This keeps the event loop running
     // even when the main window and editors are closed (REQ-01).
@@ -48,6 +52,11 @@ fn main() -> eframe::Result<()> {
             .with_position([-32000.0, -32000.0])
             .with_decorations(false)
             .with_taskbar(false)
+            .with_icon(std::sync::Arc::new(egui::IconData {
+                rgba: icon::rgba(64),
+                width: 64,
+                height: 64,
+            }))
             .with_transparent(true)
             .with_resizable(false)
             .with_active(false),
@@ -56,6 +65,13 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "ScreenCraft",
         options,
-        Box::new(move |cc| Ok(Box::new(app::ScreenCraftApp::new(cc, signal, start_hidden)))),
+        Box::new(move |cc| {
+            Ok(Box::new(app::ScreenCraftApp::new(
+                cc,
+                signal,
+                start_hidden,
+                open_settings,
+            )))
+        }),
     )
 }

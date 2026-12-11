@@ -36,6 +36,31 @@ pub fn enable_dpi_awareness() {
     }
 }
 
+/// True while the left mouse button is held (also on the title bar of a window).
+#[cfg(windows)]
+pub fn left_button_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    // SAFETY: simple Win32 call without pointers.
+    (unsafe { GetAsyncKeyState(0x01) } as u16 & 0x8000) != 0
+}
+
+/// True when the active window belongs to another program (desktop, taskbar, other app).
+#[cfg(windows)]
+pub fn foreground_is_foreign() -> bool {
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    // SAFETY: plain Win32 queries; `pid` is a valid output buffer.
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        pid != 0 && pid != GetCurrentProcessId()
+    }
+}
+
 /// Position of the mouse pointer.
 #[cfg(windows)]
 pub fn cursor_pos() -> (i32, i32) {

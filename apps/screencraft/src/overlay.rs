@@ -67,7 +67,7 @@ impl Overlay {
             windows: Vec::new(),
             drag: None,
             cursor: None,
-            show_help: true,
+            show_help: false,
             t0: Instant::now(),
             logged: true,
         }
@@ -75,6 +75,17 @@ impl Overlay {
 
     pub fn is_active(&self) -> bool {
         self.active
+    }
+
+    /// How long the capture mode has been open.
+    pub fn active_for(&self) -> std::time::Duration {
+        self.t0.elapsed()
+    }
+
+    /// Ends a capture mode that got stuck.
+    pub fn cancel(&mut self) {
+        self.active = false;
+        self.drag = None;
     }
 
     /// Freezes all monitors and shows the capture mode.
@@ -137,13 +148,18 @@ impl Overlay {
                 _ => ([-30000.0, -30000.0], [64.0, 64.0]),
             };
             let builder = egui::ViewportBuilder::default()
-                .with_title("ScreenCraft – Capture")
+                .with_title(sc_platform::style::OVERLAY_TITLE)
                 .with_position(pos)
                 .with_inner_size(size)
                 .with_decorations(false)
                 .with_always_on_top()
                 .with_taskbar(false)
-                .with_resizable(false);
+                .with_resizable(false)
+                .with_icon(std::sync::Arc::new(egui::IconData {
+                    rgba: crate::icon::rgba(64),
+                    width: 64,
+                    height: 64,
+                }));
             let id = egui::ViewportId::from_hash_of(("screencraft-overlay", i));
             let r = ctx.show_viewport_immediate(id, builder, |ctx, _| {
                 if !self.active || m.is_none() {
@@ -151,6 +167,7 @@ impl Overlay {
                 }
                 if self.focus_pending && i == focus_on {
                     self.focus_pending = false;
+                    sc_platform::style::style_own_windows(crate::theme::is_dark());
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
                 self.ui(ctx, i)
@@ -512,7 +529,7 @@ fn help(painter: &egui::Painter, full: ERect) {
         r,
         12.0,
         Color32::from_rgba_unmultiplied(19, 22, 29, 230),
-        Stroke::new(1.0_f32, crate::theme::BORDER),
+        Stroke::new(1.0_f32, crate::theme::border()),
         StrokeKind::Inside,
     );
     for (i, l) in lines.iter().enumerate() {

@@ -30,7 +30,7 @@ pub enum Event {
     Hotkey(Action, Instant),
     ShowMain,
     OpenFolder,
-    EditConfig,
+    Settings,
     ToggleAutostart,
     Quit,
     Job(JobResult),
@@ -59,6 +59,9 @@ pub struct ScreenCraftApp {
     delayed_until: Option<Instant>,
     /// Capture that starts as soon as the main window is hidden.
     pending: Option<(Pending, Instant, Instant)>,
+    /// The capture was started from the open main window: show it again afterwards,
+    /// otherwise a click on a capture button looks like nothing happened.
+    reopen_main: bool,
     quit: bool,
     startup_logged: bool,
     /// From when the hidden selection window is prepared (after the first frame).
@@ -66,7 +69,12 @@ pub struct ScreenCraftApp {
 }
 
 impl ScreenCraftApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, signal: ShowSignal, start_hidden: bool) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        signal: ShowSignal,
+        start_hidden: bool,
+        open_settings: bool,
+    ) -> Self {
         let ctx = cc.egui_ctx.clone();
         crate::theme::install(&ctx);
         let (tx, rx) = channel();
@@ -76,6 +84,7 @@ impl ScreenCraftApp {
             .map(PathBuf::from)
             .unwrap_or_else(config::default_config_path);
         let loaded = config::load_or_create(&config_path);
+        crate::editor::set_designs_file(config_path.with_file_name("designs.json"));
         // On the very first start show the main window once so the user finds ScreenCraft.
         let config = loaded.config;
         let integration = integration::setup(&tx, &ctx, &config.hotkeys);
@@ -104,6 +113,12 @@ impl ScreenCraftApp {
             config.hotkeys.main_window.clone(),
         ];
         ws.delay_seconds = config.delay_seconds;
+        ws.config_path = config_path.clone();
+        ws.load_window_state();
+        ws.auto_open = config.show_main_window_after_capture;
+        if open_settings {
+            ws.settings.open_with(&config);
+        }
         ws.refresh();
 
         Self {
@@ -119,6 +134,7 @@ impl ScreenCraftApp {
             last_region: None,
             delayed_until: None,
             pending: None,
+            reopen_main: false,
             quit: false,
             startup_logged: start_hidden,
             warm_overlay_at: Instant::now()
@@ -129,6 +145,15 @@ impl ScreenCraftApp {
     fn drain_events(&mut self, ctx: &egui::Context) {
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
+                Event::Hotkey(a, _)
+                    if {
+                        sc_platform::hotkeys::diag(format_args!(
+                            "app got {a:?} (overlay active: {}, pending: {})",
+                            self.overlay.is_active(),
+                            self.pending.is_some()
+                        ));
+                        false
+                    } => {}
                 Event::Hotkey(Action::MainWindow, _) => self.toggle_main(),
                 Event::Hotkey(Action::Region, t0) => self.start(Pending::Region, t0),
                 Event::Hotkey(Action::Fullscreen, t0) => self.start(Pending::Fullscreen, t0),
@@ -136,14 +161,9 @@ impl ScreenCraftApp {
                 Event::ShowMain => self.show_main(),
                 Event::Quit => self.quit = true,
                 Event::OpenFolder => self.handle_ui(ctx, UiAction::OpenFolder),
-                Event::EditConfig => {
-                    if let Err(e) = open::that_detached(&self.config_path) {
-                        self.ws
-                            .set_status(format!("Cannot open configuration: {e}"), true);
-                    } else {
-                        self.ws
-                            .info("Changes apply after restarting ScreenCraft".into());
-                    }
+                Event::Settings => {
+                    self.show_main();
+                    self.ws.settings.open_with(&self.config);
                 }
                 Event::ToggleAutostart => {
                     let on = !sc_platform::autostart::is_enabled();
@@ -188,7 +208,47 @@ impl ScreenCraftApp {
         }
     }
 
+    /// Settings window closed with Save: write the file and apply everything at once.
+    fn apply_settings(&mut self, saved: crate::settings_ui::Saved) {
+        let cfg = saved.config;
+        if let Err(e) = config::save(&self.config_path, &cfg) {
+            self.ws.set_status(format!("Settings not saved: {e}"), true);
+            return;
+        }
+        self._integration.apply_hotkeys(&cfg.hotkeys);
+        let mut problems = Vec::new();
+        if saved.autostart != sc_platform::autostart::is_enabled() {
+            if let Err(e) = sc_platform::autostart::set_enabled(saved.autostart) {
+                problems.push(format!("Autostart: {e:#}"));
+            }
+        }
+        let new_dir = cfg.capture_dir();
+        if new_dir != self.ws.dir {
+            let _ = std::fs::create_dir_all(&new_dir);
+            self.ws.dir = new_dir;
+        }
+        self.ws.shortcuts = [
+            cfg.hotkeys.region.clone(),
+            cfg.hotkeys.fullscreen.clone(),
+            cfg.hotkeys.last_region.clone(),
+            cfg.hotkeys.main_window.clone(),
+        ];
+        self.ws.delay_seconds = cfg.delay_seconds;
+        self.ws.auto_open = cfg.show_main_window_after_capture;
+        self.config = cfg;
+        self.ws.refresh();
+        if problems.is_empty() {
+            self.ws.set_status("Settings saved".into(), false);
+        } else {
+            self.ws.set_status(problems.join(" · "), true);
+        }
+    }
+
     fn show_main(&mut self) {
+        sc_platform::hotkeys::diag(format_args!(
+            "show main (was visible: {})",
+            self.main_visible
+        ));
         self.main_visible = true;
         self.ws.request_focus = true;
     }
@@ -205,11 +265,19 @@ impl ScreenCraftApp {
     /// so that it does not end up in the image.
     fn start(&mut self, kind: Pending, t0: Instant) {
         if self.overlay.is_active() {
-            return;
+            // a capture mode that hangs (window never shown) must not block every later press
+            if self.overlay.active_for() > Duration::from_secs(30) {
+                sc_platform::hotkeys::diag(format_args!("capture mode hung, reset"));
+                self.overlay.cancel();
+            } else {
+                sc_platform::hotkeys::diag(format_args!("ignored: capture mode already open"));
+                return;
+            }
         }
         let wait = if self.main_visible {
             self.main_visible = false;
-            Duration::from_millis(180)
+            self.reopen_main = true;
+            Duration::from_millis(300)
         } else {
             Duration::ZERO
         };
@@ -258,7 +326,12 @@ impl ScreenCraftApp {
     fn capture_direct(&mut self, ctx: &egui::Context, rect: Rect, with_cursor: bool) {
         match sc_platform::capture_rect(rect, with_cursor) {
             Ok(img) => self.store_capture(ctx, img),
-            Err(e) => self.ws.set_status(format!("Capture failed: {e:#}"), true),
+            Err(e) => {
+                self.ws.set_status(format!("Capture failed: {e:#}"), true);
+                if std::mem::take(&mut self.reopen_main) {
+                    self.show_main();
+                }
+            }
         }
     }
 
@@ -266,7 +339,8 @@ impl ScreenCraftApp {
     fn store_capture(&mut self, ctx: &egui::Context, img: image::RgbaImage) {
         let dir = self.ws.dir.clone();
         let keep = self.config.keep_last;
-        let show = self.config.show_main_window_after_capture;
+        let show =
+            self.config.show_main_window_after_capture || std::mem::take(&mut self.reopen_main);
         jobs::spawn(&self.tx, ctx, move || {
             let t = Instant::now();
             let path = match workspace::save_new(&dir, &img, chrono::Local::now().naive_local()) {
@@ -400,10 +474,31 @@ impl ScreenCraftApp {
                     self.ws.set_status(format!("Opening failed: {e}"), true);
                 }
             }
+            UiAction::OpenSettings => self.ws.settings.open_with(&self.config),
+            UiAction::SaveSettings(saved) => self.apply_settings(saved),
             UiAction::OpenFolder => {
                 let _ = std::fs::create_dir_all(&dir);
                 if let Err(e) = open::that_detached(&dir) {
                     self.ws.set_status(format!("Cannot open folder: {e}"), true);
+                }
+            }
+            UiAction::SetAutoOpen(on) => {
+                self.config.show_main_window_after_capture = on;
+                if let Err(e) = config::save(&self.config_path, &self.config) {
+                    self.ws.set_status(format!("Setting not saved: {e}"), true);
+                }
+            }
+            UiAction::ShowInExplorer(path) => {
+                use std::os::windows::process::CommandExt;
+                // Explorer only understands backslashes; "D:/x/y.png" opened the desktop.
+                let full = std::path::absolute(&path).unwrap_or(path);
+                let win = full.to_string_lossy().replace('/', "\\");
+                let r = std::process::Command::new("explorer.exe")
+                    .raw_arg(format!("/select,\"{win}\""))
+                    .spawn();
+                if let Err(e) = r {
+                    self.ws
+                        .set_status(format!("Cannot open Explorer: {e}"), true);
                 }
             }
             UiAction::OpenLink(url) => {
@@ -477,6 +572,10 @@ impl ScreenCraftApp {
 
 impl eframe::App for ScreenCraftApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if crate::theme::is_dark() != self.config.dark_mode {
+            crate::theme::apply_look(ctx, self.config.dark_mode);
+            sc_platform::style::style_own_windows(self.config.dark_mode);
+        }
         self.drain_events(ctx);
         self.tick(ctx);
 
@@ -486,7 +585,12 @@ impl eframe::App for ScreenCraftApp {
         }
         if warm || self.overlay.is_active() {
             match self.overlay.show(ctx) {
-                OverlayOutcome::Running | OverlayOutcome::Cancelled => {}
+                OverlayOutcome::Running => {}
+                OverlayOutcome::Cancelled => {
+                    if std::mem::take(&mut self.reopen_main) {
+                        self.show_main();
+                    }
+                }
                 OverlayOutcome::Captured { image, rect } => {
                     self.last_region = Some(rect);
                     self.store_capture(ctx, image);
@@ -509,6 +613,7 @@ impl eframe::App for ScreenCraftApp {
         if visible {
             let (actions, keep_open) = self.ws.show(ctx, true);
             if !keep_open {
+                sc_platform::hotkeys::diag(format_args!("main window closed"));
                 self.main_visible = false;
             }
             for a in actions {
@@ -518,6 +623,8 @@ impl eframe::App for ScreenCraftApp {
                 self.startup_logged = true;
                 measure::record("start_to_main_window_ms", measure::since_start());
             }
+        } else {
+            self.ws.mark_hidden();
         }
 
         let mut saved = false;
