@@ -1,6 +1,6 @@
 ---
 name: implementation-planner
-description: Phase 6: Spezifikation und Architektur in kleine, einzeln prüfbare Rust-Arbeitspakete mit exklusiven Dateizuständigkeiten zerlegen. Erstellt implementation-plan.md und Aufgabenpakete.
+description: Phase 6: Break the specification and architecture into small, individually verifiable Rust work packages with exclusive file ownership. Produces implementation-plan.md and task packets.
 ---
 
 # Implementation Planner Skill
@@ -23,5 +23,5 @@ Task ID, agent role, objective, inputs, owned paths, interfaces, output artifact
 ## Output
 `implementation-plan.md` and one task packet per worker.
 
-## Vorlage
-Für jedes Aufgabenpaket `agent-task-template.md` in diesem Ordner verwenden.
+## Template
+Use `agent-task-template.md` in this folder for every task packet.

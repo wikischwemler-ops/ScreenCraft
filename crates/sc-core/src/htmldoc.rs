@@ -1,11 +1,11 @@
-//! HTML-Dokument aus Bildern (REQ-17).
+//! HTML document from images (REQ-17).
 
 use crate::naming;
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
-/// Erzeugt `<dir>/<Titel>/index.html` mit Kopien der Bilder in Reihenfolge.
-/// Liefert den Pfad zu `index.html`.
+/// Creates `<dir>/<title>/index.html` with copies of the images in order.
+/// Returns the path to `index.html`.
 pub fn create(dir: &Path, title: &str, images: &[PathBuf]) -> Result<PathBuf> {
     if images.is_empty() {
         bail!("no images selected");
@@ -58,7 +58,7 @@ fn unique_dir(dir: &Path, name: &str) -> PathBuf {
     (1u32..)
         .map(|n| dir.join(format!("{name}_{base}_{n}")))
         .find(|p| !p.exists())
-        .expect("unendlicher Zähler findet immer einen freien Namen")
+        .expect("an unbounded counter always finds a free name")
 }
 
 fn sanitize(s: &str) -> String {
@@ -92,30 +92,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dokument_enthaelt_alle_bilder_in_reihenfolge() {
+    fn document_contains_all_images_in_order() {
         let dir = std::env::temp_dir().join(format!("sc-html-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let a = dir.join("Schritt & eins.png");
-        let b = dir.join("zwei.png");
+        let a = dir.join("Step & one.png");
+        let b = dir.join("two.png");
         image::RgbaImage::new(2, 2).save(&a).unwrap();
         image::RgbaImage::new(2, 2).save(&b).unwrap();
 
-        let index = create(&dir, "Anleitung: Test", &[b.clone(), a.clone()]).unwrap();
+        let index = create(&dir, "Guide: Test", &[b.clone(), a.clone()]).unwrap();
         let html = std::fs::read_to_string(&index).unwrap();
-        assert!(index.parent().unwrap().ends_with("Anleitung_ Test"));
-        assert!(html.contains("<title>Anleitung: Test</title>"));
-        let p_zwei = html.find("1. zwei").unwrap();
-        let p_eins = html.find("2. Schritt &amp; eins").unwrap();
-        assert!(p_zwei < p_eins);
+        assert!(index.parent().unwrap().ends_with("Guide_ Test"));
+        assert!(html.contains("<title>Guide: Test</title>"));
+        let p_two = html.find("1. two").unwrap();
+        let p_one = html.find("2. Step &amp; one").unwrap();
+        assert!(p_two < p_one);
         assert!(index
             .parent()
             .unwrap()
             .join("images")
-            .join("01_zwei.png")
+            .join("01_two.png")
             .exists());
 
-        let again = create(&dir, "Anleitung: Test", &[a]).unwrap();
+        let again = create(&dir, "Guide: Test", &[a]).unwrap();
         assert_ne!(again, index);
         assert!(create(&dir, "x", &[]).is_err());
         std::fs::remove_dir_all(&dir).unwrap();

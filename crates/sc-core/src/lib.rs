@@ -1,7 +1,7 @@
-//! Domänenlogik von ScreenCraft.
+//! ScreenCraft domain logic.
 //!
-//! Dieses Crate kennt weder die Oberfläche noch die Windows-API. Alles hier ist
-//! per Unit-Test prüfbar.
+//! This crate knows neither the UI nor the Windows API. Everything here can be
+//! checked by unit tests.
 
 pub mod config;
 pub mod document;

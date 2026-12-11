@@ -1,18 +1,22 @@
-//! Dateinamen für Aufnahmen (REQ-10).
+//! File names for captures (REQ-10).
 //!
-//! Schema: `ScreenCraft_JJJJ-MM-TT_hh-mm-ss.<ext>`, bei Gleichstand `_2`, `_3` …
+//! Pattern: `SC_YYYY-MM-DD_hh-mm-ss.<ext>`, on collision `_2`, `_3` …
+//! Files with the prefix `ScreenCraft_` from version 0.1 are still recognized.
 
 use chrono::NaiveDateTime;
 use std::path::{Path, PathBuf};
 
-pub const PREFIX: &str = "ScreenCraft_";
+pub const PREFIX: &str = "SC_";
 
-/// Grundname ohne Endung für einen Zeitpunkt.
+/// Prefix up to version 0.1.
+pub const LEGACY_PREFIX: &str = "ScreenCraft_";
+
+/// Base name without extension for a point in time.
 pub fn base_name(now: NaiveDateTime) -> String {
     format!("{PREFIX}{}", now.format("%Y-%m-%d_%H-%M-%S"))
 }
 
-/// Freier Pfad in `dir` für `base` mit Endung `ext`; hängt bei Bedarf einen Zähler an.
+/// Free path in `dir` for `base` with extension `ext`; appends a counter if needed.
 pub fn unique_path(dir: &Path, base: &str, ext: &str) -> PathBuf {
     let first = dir.join(format!("{base}.{ext}"));
     if !first.exists() {
@@ -21,17 +25,31 @@ pub fn unique_path(dir: &Path, base: &str, ext: &str) -> PathBuf {
     (2u32..)
         .map(|n| dir.join(format!("{base}_{n}.{ext}")))
         .find(|p| !p.exists())
-        .expect("unendlicher Zähler findet immer einen freien Namen")
+        .expect("an unbounded counter always finds a free name")
 }
 
-/// Prüft, ob ein Dateiname (mit Endung) dem ScreenCraft-Schema folgt.
-/// Nur solche Dateien darf das automatische Aufräumen anfassen (REQ-14).
+/// Capture time from a name following the pattern, otherwise `None`.
+pub fn timestamp_of(file_name: &str) -> Option<NaiveDateTime> {
+    if !is_screencraft_name(file_name) {
+        return None;
+    }
+    let rest = file_name
+        .strip_prefix(PREFIX)
+        .or_else(|| file_name.strip_prefix(LEGACY_PREFIX))?;
+    NaiveDateTime::parse_from_str(rest.get(..19)?, "%Y-%m-%d_%H-%M-%S").ok()
+}
+
+/// Checks whether a file name (with extension) follows the ScreenCraft pattern.
+/// Only such files may be touched by the automatic cleanup (REQ-14).
 pub fn is_screencraft_name(file_name: &str) -> bool {
-    let Some(rest) = file_name.strip_prefix(PREFIX) else {
+    let Some(rest) = file_name
+        .strip_prefix(PREFIX)
+        .or_else(|| file_name.strip_prefix(LEGACY_PREFIX))
+    else {
         return false;
     };
     let stem = rest.rsplit_once('.').map_or(rest, |(s, _)| s);
-    // JJJJ-MM-TT_hh-mm-ss, optional _N
+    // YYYY-MM-DD_hh-mm-ss, optionally _N
     let (stamp, counter) = match stem.get(19..) {
         Some("") => (stem, None),
         Some(tail) => (&stem[..19], Some(tail)),
@@ -58,12 +76,12 @@ mod tests {
     }
 
     #[test]
-    fn name_nach_schema() {
-        assert_eq!(base_name(t()), "ScreenCraft_2026-11-30_21-07-03");
+    fn name_follows_pattern() {
+        assert_eq!(base_name(t()), "SC_2026-11-30_21-07-03");
     }
 
     #[test]
-    fn kollision_bekommt_zaehler() {
+    fn collision_gets_counter() {
         let dir = std::env::temp_dir().join(format!("sc-naming-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let base = base_name(t());
@@ -75,13 +93,26 @@ mod tests {
     }
 
     #[test]
-    fn erkennt_eigene_dateien() {
+    fn timestamp_from_name() {
+        assert_eq!(timestamp_of("SC_2026-11-30_21-07-03_2.png"), Some(t()));
+        assert_eq!(
+            timestamp_of("ScreenCraft_2026-11-30_21-07-03.png"),
+            Some(t())
+        );
+        assert_eq!(timestamp_of("Vacation.png"), None);
+    }
+
+    #[test]
+    fn recognizes_own_files() {
+        assert!(is_screencraft_name("SC_2026-11-30_21-07-03.png"));
+        assert!(is_screencraft_name("SC_2026-11-30_21-07-03_2.png"));
+        assert!(!is_screencraft_name("SC_Vacation.png"));
         assert!(is_screencraft_name("ScreenCraft_2026-11-30_21-07-03.png"));
         assert!(is_screencraft_name(
             "ScreenCraft_2026-11-30_21-07-03_12.jpg"
         ));
         assert!(!is_screencraft_name("2026-11-04_19h20_28.png"));
-        assert!(!is_screencraft_name("ScreenCraft_Urlaub.png"));
+        assert!(!is_screencraft_name("ScreenCraft_Vacation.png"));
         assert!(!is_screencraft_name(
             "ScreenCraft_2026-11-30_21-07-03_x.png"
         ));

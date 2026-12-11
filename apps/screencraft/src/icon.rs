@@ -1,6 +1,6 @@
-//! Eigenes Programmsymbol, im Code erzeugt (keine fremden Grafiken).
+//! Own program icon, generated in code (no third-party graphics).
 
-/// RGBA-Pixel eines quadratischen Symbols: blaues abgerundetes Quadrat mit weißen Sucherecken.
+/// RGBA pixels of a square icon: blue rounded square with white viewfinder corners.
 pub fn rgba(size: u32) -> Vec<u8> {
     let s = size as f32;
     let r = s * 0.22;
@@ -8,7 +8,7 @@ pub fn rgba(size: u32) -> Vec<u8> {
     for y in 0..size {
         for x in 0..size {
             let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-            // Abstand zur abgerundeten Box für Kantenglättung
+            // distance to the rounded box for anti-aliasing
             let qx = (fx - s / 2.0).abs() - (s / 2.0 - r);
             let qy = (fy - s / 2.0).abs() - (s / 2.0 - r);
             let outside =
@@ -29,7 +29,7 @@ pub fn rgba(size: u32) -> Vec<u8> {
     out
 }
 
-/// Sucherecken: vier L-förmige Winkel und ein Punkt in der Mitte.
+/// Viewfinder corners: four L-shaped angles and a dot in the middle.
 fn corner(u: f32, v: f32) -> bool {
     let (a, b, t) = (0.22, 0.42, 0.075);
     let near = |p: f32, lo: f32| p >= lo && p <= lo + t;
@@ -39,4 +39,18 @@ fn corner(u: f32, v: f32) -> bool {
         || (near(v, a) || near(1.0 - v, a)) && (inl(u) || inr(u));
     let dot = (u - 0.5).powi(2) + (v - 0.5).powi(2) < 0.09f32.powi(2);
     lines || dot
+}
+
+/// Writes the icon in several sizes as .ico (for installer and shortcuts).
+pub fn write_ico(path: &std::path::Path) -> anyhow::Result<()> {
+    use image::codecs::ico::{IcoEncoder, IcoFrame};
+    let frames = [16u32, 20, 24, 32, 40, 48, 64, 128, 256]
+        .iter()
+        .map(|&s| IcoFrame::as_png(&rgba(s), s, s, image::ExtendedColorType::Rgba8))
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    IcoEncoder::new(std::fs::File::create(path)?).encode_images(&frames)?;
+    Ok(())
 }
