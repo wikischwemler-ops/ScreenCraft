@@ -154,7 +154,12 @@ impl Overlay {
                 .with_decorations(false)
                 .with_always_on_top()
                 .with_taskbar(false)
-                .with_resizable(false);
+                .with_resizable(false)
+                .with_icon(std::sync::Arc::new(egui::IconData {
+                    rgba: crate::icon::rgba(64),
+                    width: 64,
+                    height: 64,
+                }));
             let id = egui::ViewportId::from_hash_of(("screencraft-overlay", i));
             let r = ctx.show_viewport_immediate(id, builder, |ctx, _| {
                 if !self.active || m.is_none() {

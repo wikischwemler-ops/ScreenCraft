@@ -52,6 +52,11 @@ fn main() -> eframe::Result<()> {
             .with_position([-32000.0, -32000.0])
             .with_decorations(false)
             .with_taskbar(false)
+            .with_icon(std::sync::Arc::new(egui::IconData {
+                rgba: icon::rgba(64),
+                width: 64,
+                height: 64,
+            }))
             .with_transparent(true)
             .with_resizable(false)
             .with_active(false),
