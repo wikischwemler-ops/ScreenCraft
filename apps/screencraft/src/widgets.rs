@@ -343,3 +343,36 @@ impl Toasts {
         ctx.request_repaint();
     }
 }
+
+/// Slide switch with a label (on/off setting).
+pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    let size = egui::vec2(36.0, 20.0);
+    let font = theme::font(13.0);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, theme::TEXT);
+    let total = egui::vec2(size.x + 10.0 + galley.size().x, size.y.max(galley.size().y));
+    let (rect, mut resp) = ui.allocate_exact_size(total, egui::Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let t = ui.ctx().animate_bool(resp.id, *on);
+    let track =
+        egui::Rect::from_min_size(rect.min + egui::vec2(0.0, (total.y - size.y) / 2.0), size);
+    let off_c = theme::SURFACE_HI;
+    let fill = theme::lerp_color(off_c, theme::ACCENT, t);
+    ui.painter().rect_filled(track, size.y / 2.0, fill);
+    let x = egui::lerp(track.left() + 10.0..=track.right() - 10.0, t);
+    ui.painter()
+        .circle_filled(egui::pos2(x, track.center().y), 7.5, egui::Color32::WHITE);
+    ui.painter().galley(
+        egui::pos2(
+            track.right() + 10.0,
+            rect.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        theme::TEXT,
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}

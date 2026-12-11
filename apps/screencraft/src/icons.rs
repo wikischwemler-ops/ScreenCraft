@@ -47,6 +47,15 @@ pub enum Icon {
     Images,
     Spark,
     Gear,
+    RoundRect,
+    Callout,
+    Magnify,
+    Spotlight,
+    SoftBlur,
+    Marker,
+    Explorer,
+    Dock,
+    Undock,
 }
 
 /// Draws an icon in `rect`.
@@ -243,6 +252,58 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         ],
         Icon::Line => vec![line(&[(4.0, 20.0), (20.0, 4.0)])],
         Icon::Rect => vec![rr(3.5, 5.5, 17.0, 13.0, 1.0)],
+        Icon::RoundRect => vec![rr(3.5, 5.5, 17.0, 13.0, 4.5)],
+        Icon::Callout => vec![
+            rr(3.0, 4.0, 18.0, 11.0, 3.0),
+            line(&[(8.0, 15.0), (6.5, 20.5), (12.0, 15.0)]),
+        ],
+        Icon::Magnify => vec![
+            circle(10.0, 10.0, 6.5),
+            line(&[(14.8, 14.8), (20.5, 20.5)]),
+            line(&[(7.0, 10.0), (13.0, 10.0)]),
+            line(&[(10.0, 7.0), (10.0, 13.0)]),
+        ],
+        Icon::Spotlight => vec![
+            rr(2.5, 4.5, 19.0, 15.0, 1.0),
+            Shape::ellipse_stroke(p(12.0, 12.0), Vec2::new(5.0, 3.8) * s, st),
+            line(&[(4.5, 7.0), (7.0, 9.5)]),
+            line(&[(19.5, 17.0), (17.0, 14.5)]),
+        ],
+        Icon::SoftBlur => vec![
+            circle(12.0, 12.0, 8.0),
+            Shape::circle_filled(p(12.0, 12.0), 5.0 * s, color.gamma_multiply(0.35)),
+            Shape::circle_filled(p(12.0, 12.0), 2.5 * s, color.gamma_multiply(0.7)),
+        ],
+        Icon::Marker => vec![
+            closed(&[(13.0, 3.5), (20.5, 11.0), (13.5, 18.0), (6.0, 10.5)]),
+            line(&[(6.0, 10.5), (4.0, 17.0), (7.0, 20.0), (13.5, 18.0)]),
+            Shape::line_segment(
+                [p(3.0, 21.5), p(21.0, 21.5)],
+                Stroke::new(3.0 * s, color.gamma_multiply(0.6)),
+            ),
+        ],
+        Icon::Explorer => vec![
+            closed(&[
+                (3.0, 6.0),
+                (9.0, 6.0),
+                (11.0, 8.0),
+                (21.0, 8.0),
+                (21.0, 19.0),
+                (3.0, 19.0),
+            ]),
+            circle(13.0, 13.5, 3.0),
+            line(&[(15.2, 15.7), (17.8, 18.3)]),
+        ],
+        Icon::Undock => vec![
+            rr(3.0, 7.0, 13.0, 13.0, 2.0),
+            line(&[(12.0, 12.0), (20.0, 4.0)]),
+            line(&[(14.5, 4.0), (20.0, 4.0), (20.0, 9.5)]),
+        ],
+        Icon::Dock => vec![
+            rr(3.0, 3.0, 18.0, 18.0, 2.0),
+            line(&[(8.0, 8.0), (16.0, 16.0)]),
+            line(&[(16.0, 10.5), (16.0, 16.0), (10.5, 16.0)]),
+        ],
         Icon::Ellipse => vec![Shape::ellipse_stroke(
             p(12.0, 12.0),
             Vec2::new(9.0, 7.0) * s,

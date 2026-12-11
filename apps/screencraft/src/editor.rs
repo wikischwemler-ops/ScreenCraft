@@ -10,11 +10,15 @@ use crate::jobs;
 use crate::measure;
 use crate::theme;
 use crate::widgets::{self, Kind, ToastKind, Toasts};
-use sc_core::document::{step_radius, Color, Handle, Item, Project, Pt, Shape};
+use sc_core::document::{
+    rotate_pt, step_radius, Color, Corner, Dash, Effects, FontFace, Handle, Heads, Item, Project,
+    Pt, Shape, Style, Torn,
+};
 use sc_core::geometry::Rect;
 use sc_core::history::History;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Mutex;
 use std::time::Instant;
 
 pub struct ShowResult {
@@ -35,21 +39,36 @@ enum Tool {
     Blur,
     Freehand,
     Crop,
+    RoundRect,
+    Callout,
+    Magnify,
+    Spotlight,
+    SoftBlur,
+    Marker,
 }
 
-const TOOLS: [(Tool, &str, egui::Key); 11] = [
+const TOOLS: [(Tool, &str, egui::Key); 17] = [
     (Tool::Select, "Select", egui::Key::V),
     (Tool::Arrow, "Arrow", egui::Key::A),
     (Tool::Line, "Line", egui::Key::L),
     (Tool::Rect, "Rectangle", egui::Key::R),
+    (Tool::RoundRect, "Rounded rectangle", egui::Key::U),
     (Tool::Ellipse, "Ellipse", egui::Key::E),
     (Tool::Text, "Text", egui::Key::T),
-    (Tool::Step, "Step", egui::Key::N),
-    (Tool::Highlight, "Highlight", egui::Key::H),
-    (Tool::Blur, "Obscure", egui::Key::B),
+    (Tool::Callout, "Speech bubble", egui::Key::K),
+    (Tool::Step, "Step number", egui::Key::N),
+    (Tool::Highlight, "Highlight area", egui::Key::H),
+    (Tool::Marker, "Highlighter pen", egui::Key::P),
     (Tool::Freehand, "Freehand", egui::Key::F),
+    (Tool::Blur, "Pixelate", egui::Key::B),
+    (Tool::SoftBlur, "Blur", egui::Key::Q),
+    (Tool::Spotlight, "Spotlight", egui::Key::O),
+    (Tool::Magnify, "Magnifier", egui::Key::M),
     (Tool::Crop, "Crop", egui::Key::X),
 ];
+
+/// Drawing options used for new objects ("Set as default"); kept while the app runs.
+static DEFAULT_STYLE: Mutex<Option<(Color, f32, Style)>> = Mutex::new(None);
 
 const PALETTE: [Color; 8] = [
     Color::RED,
@@ -85,6 +104,20 @@ pub struct Editor {
     editing_text: Option<u64>,
     /// Copied object for paste (context menu, Ctrl+C / Ctrl+V while an object is selected).
     object_clip: Option<Item>,
+    /// Drawing options for new objects and the selection.
+    style: Style,
+    /// Corner radius of new rounded rectangles.
+    radius: f32,
+    /// Enlargement of new magnifiers.
+    lens_zoom: f32,
+    /// New spotlights are round.
+    spot_round: bool,
+    /// Image effects while a slider is dragged.
+    fx_draft: Option<Effects>,
+    /// Rotation of the selection while its slider is dragged.
+    rot_draft: Option<f32>,
+    /// Alignment guides while moving: (vertical, position in image pixels).
+    guides: Vec<(bool, f32)>,
     crop: Option<(Pt, Pt)>,
     tex: Option<egui::TextureHandle>,
     gen: u64,
@@ -151,6 +184,13 @@ impl Editor {
             moving: None,
             editing_text: None,
             object_clip: None,
+            style: Style::default(),
+            radius: 14.0,
+            lens_zoom: 2.0,
+            spot_round: false,
+            fx_draft: None,
+            rot_draft: None,
+            guides: Vec::new(),
             text_edit: None,
             crop: None,
             tex: None,
@@ -170,6 +210,11 @@ impl Editor {
             focus: true,
             frame_log: Vec::new(),
         };
+        if let Some((c, w, st)) = DEFAULT_STYLE.lock().ok().and_then(|g| g.clone()) {
+            ed.color = c;
+            ed.width = w;
+            ed.style = st;
+        }
         ed.request_render(ctx);
         ed
     }
@@ -492,7 +537,7 @@ impl Editor {
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 6.0;
                         for (i, (tool, label, key)) in TOOLS.iter().enumerate() {
-                            if i == 1 || i == 9 {
+                            if i == 1 || i == 6 || i == 9 || i == 12 || i == 16 {
                                 let (r, _) =
                                     ui.allocate_exact_size(Vec2::new(34.0, 9.0), Sense::hover());
                                 ui.painter().hline(
@@ -544,29 +589,52 @@ impl Editor {
     }
 
     fn style_panel(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical()
+            .auto_shrink(false)
+            .show(ui, |ui| self.style_panel_inner(ctx, ui));
+    }
+
+    fn style_panel_inner(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
         let heading = |ui: &mut egui::Ui, t: &str| {
+            ui.add_space(12.0);
             ui.label(
                 RichText::new(t)
                     .font(theme::strong(11.0))
-                    .color(theme::FAINT)
+                    .color(theme::MUTED)
                     .extra_letter_spacing(1.2),
             );
             ui.add_space(2.0);
         };
+        // slider finished: released, or changed by click or keyboard
+        let fin = |r: &egui::Response| r.drag_stopped() || (r.changed() && !r.dragged());
+        let sel_shape = self
+            .selected
+            .and_then(|id| self.project.annotations.get(id))
+            .map(|i| i.shape.clone());
+        let is = |t: Tool, f: &dyn Fn(&Shape) -> bool| {
+            self.tool == t || sel_shape.as_ref().is_some_and(f)
+        };
+        let arrow = is(Tool::Arrow, &|s| matches!(s, Shape::Arrow { .. }));
+        let rounded = is(Tool::RoundRect, &|s| matches!(s, Shape::RoundRect { .. }));
+        let lens = is(Tool::Magnify, &|s| matches!(s, Shape::Magnify { .. }));
+        let spot = is(Tool::Spotlight, &|s| matches!(s, Shape::Spotlight { .. }));
+        let texty = is(Tool::Text, &|s| matches!(s, Shape::Text { .. }))
+            || is(Tool::Callout, &|s| matches!(s, Shape::Callout { .. }));
+        let fillable = texty
+            || is(Tool::Rect, &|s| matches!(s, Shape::Rect { .. }))
+            || rounded
+            || is(Tool::Ellipse, &|s| matches!(s, Shape::Ellipse { .. }));
+
         heading(ui, "COLOUR");
         ui.horizontal_wrapped(|ui| self.colour_swatches(ctx, ui, 4));
-        ui.add_space(14.0);
         heading(ui, "STROKE");
         let r = ui.add(
             egui::Slider::new(&mut self.width, 1.0..=16.0)
                 .step_by(1.0)
                 .suffix(" px"),
         );
-        if r.drag_stopped() || (r.changed() && !r.dragged()) {
-            self.apply_style_to_selected(ctx);
-        }
-        // stroke width preview
-        let (pr, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
+        let mut apply = fin(&r);
+        let (pr, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
         ui.painter().line_segment(
             [
                 pr.left_center() + Vec2::new(6.0, 0.0),
@@ -574,53 +642,256 @@ impl Editor {
             ],
             Stroke::new(self.width, c32(self.color)),
         );
-        if self.tool == Tool::Text || self.selected_is_text() {
-            ui.add_space(14.0);
+
+        heading(ui, "STYLE");
+        ui.label(RichText::new("Opacity").color(theme::TEXT));
+        let r = ui.add(egui::Slider::new(&mut self.style.opacity, 10..=100).suffix(" %"));
+        apply |= fin(&r);
+        ui.horizontal(|ui| {
+            for (d, label) in [
+                (Dash::Solid, "Solid"),
+                (Dash::Dashed, "Dashed"),
+                (Dash::Dotted, "Dotted"),
+            ] {
+                apply |= ui
+                    .selectable_value(&mut self.style.dash, d, label)
+                    .changed();
+            }
+        });
+        apply |= ui.checkbox(&mut self.style.shadow, "Drop shadow").changed();
+        if fillable {
+            ui.horizontal(|ui| {
+                let mut on = self.style.fill.is_some();
+                if ui.checkbox(&mut on, "Fill").changed() {
+                    self.style.fill = on.then_some(self.style.fill.unwrap_or(Color::WHITE));
+                    apply = true;
+                }
+                if let Some(f) = self.style.fill {
+                    let mut rgb = [f.r, f.g, f.b];
+                    if ui.color_edit_button_srgb(&mut rgb).changed() {
+                        self.style.fill = Some(Color::rgb(rgb[0], rgb[1], rgb[2]));
+                        apply = true;
+                    }
+                }
+            });
+        }
+        if arrow {
+            ui.label(RichText::new("Arrow head").color(theme::TEXT));
+            ui.horizontal_wrapped(|ui| {
+                for (h, label) in [
+                    (Heads::End, "End"),
+                    (Heads::Both, "Both"),
+                    (Heads::Open, "Open"),
+                    (Heads::Dot, "Dot"),
+                ] {
+                    apply |= ui
+                        .selectable_value(&mut self.style.heads, h, label)
+                        .changed();
+                }
+            });
+        }
+        if rounded {
+            ui.label(RichText::new("Corners").color(theme::TEXT));
+            let r = ui.add(egui::Slider::new(&mut self.radius, 0.0..=60.0).step_by(1.0));
+            apply |= fin(&r);
+        }
+        if lens {
+            ui.label(RichText::new("Zoom").color(theme::TEXT));
+            let r = ui.add(
+                egui::Slider::new(&mut self.lens_zoom, 1.5..=5.0)
+                    .step_by(0.5)
+                    .suffix(" ×"),
+            );
+            apply |= fin(&r);
+        }
+        if spot {
+            apply |= ui
+                .checkbox(&mut self.spot_round, "Round spotlight")
+                .changed();
+        }
+        // rotation of the selected box or text
+        let rot_item = self
+            .selected
+            .and_then(|id| self.project.annotations.get(id))
+            .filter(|i| i.rotatable())
+            .map(|i| (i.id, i.style.rotation));
+        if let Some((id, current)) = rot_item {
+            let mut rot = self.rot_draft.unwrap_or(current);
+            ui.label(RichText::new("Rotation").color(theme::TEXT));
+            let r = ui.add(
+                egui::Slider::new(&mut rot, -180.0..=180.0)
+                    .step_by(1.0)
+                    .suffix("°"),
+            );
+            if r.dragged() {
+                self.rot_draft = Some(rot);
+            } else if fin(&r) || self.rot_draft.is_some() {
+                self.rot_draft = None;
+                if (rot - current).abs() > f32::EPSILON {
+                    self.change(ctx, |p| {
+                        if let Some(it) = p.annotations.get_mut(id) {
+                            it.style.rotation = rot;
+                        }
+                    });
+                }
+            }
+        }
+
+        if texty {
             heading(ui, "TEXT");
-            let r1 = ui.add(
-                egui::Slider::new(&mut self.text_size, 10.0..=72.0)
+            let r = ui.add(
+                egui::Slider::new(&mut self.text_size, 10.0..=96.0)
                     .step_by(1.0)
                     .suffix(" px"),
             );
-            let r2 = ui.checkbox(&mut self.text_bg, "Filled background");
-            if r1.drag_stopped() || (r1.changed() && !r1.dragged()) || r2.changed() {
-                self.apply_style_to_selected(ctx);
-            }
+            apply |= fin(&r);
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("editor-font")
+                    .width(96.0)
+                    .selected_text(font_name(self.style.font))
+                    .show_ui(ui, |ui| {
+                        for f in [
+                            FontFace::Sans,
+                            FontFace::Serif,
+                            FontFace::Mono,
+                            FontFace::Hand,
+                        ] {
+                            apply |= ui
+                                .selectable_value(&mut self.style.font, f, font_name(f))
+                                .changed();
+                        }
+                    });
+                apply |= ui
+                    .toggle_value(&mut self.style.bold, RichText::new("B").strong())
+                    .on_hover_text("Bold")
+                    .changed();
+                apply |= ui
+                    .toggle_value(&mut self.style.italic, RichText::new("I").italics())
+                    .on_hover_text("Italic")
+                    .changed();
+            });
+            apply |= ui
+                .checkbox(&mut self.text_bg, "Background in the text colour")
+                .changed();
+            apply |= ui.checkbox(&mut self.style.outline, "Frame").changed();
         }
-        if self.selected.is_some() {
-            ui.add_space(14.0);
+        if apply {
+            self.apply_style_to_selected(ctx);
+        }
+        ui.add_space(6.0);
+        if ui
+            .button("Set as default")
+            .on_hover_text("New objects use this colour, stroke and style")
+            .clicked()
+        {
+            if let Ok(mut g) = DEFAULT_STYLE.lock() {
+                *g = Some((self.color, self.width, self.new_style()));
+            }
+            self.status = Some(("Style set as default".into(), false));
+        }
+
+        if let Some(id) = self.selected {
             heading(ui, "SELECTION");
+            ui.horizontal(|ui| {
+                if ui.button("Bring forward").clicked() {
+                    self.change(ctx, |p| {
+                        p.annotations.bring_forward(id);
+                    });
+                }
+                if ui.button("Send backward").clicked() {
+                    self.change(ctx, |p| {
+                        p.annotations.send_backward(id);
+                    });
+                }
+            });
             if widgets::button(ui, Some(Icon::Trash), "Delete object", Kind::Danger, true).clicked()
             {
                 self.delete_selected(ctx);
             }
         }
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            let tips = [
-                ("Ctrl+S", "Save & copy"),
-                ("Ctrl+Z / Y", "Undo / redo"),
-                ("Del", "Delete object"),
-                ("Ctrl+scroll", "Zoom"),
-                ("Enter", "Apply crop"),
-            ];
-            for (k, t) in tips.iter().rev() {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(*t)
-                            .font(theme::font(12.0))
-                            .color(theme::MUTED),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new(*k)
-                                .font(theme::font(11.0))
-                                .color(theme::FAINT),
-                        );
-                    });
+
+        self.effects_section(ctx, ui);
+    }
+
+    /// Effects on the whole image: border, corners, torn edge, shadow, watermark.
+    fn effects_section(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        let mut fx = self
+            .fx_draft
+            .take()
+            .unwrap_or_else(|| self.project.effects.clone());
+        let mut busy = false;
+        ui.add_space(12.0);
+        egui::CollapsingHeader::new(
+            RichText::new("IMAGE EFFECTS")
+                .font(theme::strong(11.0))
+                .color(theme::MUTED),
+        )
+        .default_open(!fx.is_off())
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Border").color(theme::TEXT));
+                let r = ui.add(egui::Slider::new(&mut fx.border, 0.0..=40.0).step_by(1.0));
+                busy |= r.dragged();
+                let c = fx.border_color;
+                let mut rgb = [c.r, c.g, c.b];
+                if ui.color_edit_button_srgb(&mut rgb).changed() {
+                    fx.border_color = Color::rgb(rgb[0], rgb[1], rgb[2]);
+                }
+            });
+            ui.label(RichText::new("Round corners").color(theme::TEXT));
+            let r = ui.add(egui::Slider::new(&mut fx.corners, 0.0..=60.0).step_by(1.0));
+            busy |= r.dragged();
+            ui.label(RichText::new("Torn edge").color(theme::TEXT));
+            egui::ComboBox::from_id_salt("fx-torn")
+                .selected_text(torn_name(fx.torn))
+                .show_ui(ui, |ui| {
+                    for t in [
+                        Torn::None,
+                        Torn::Bottom,
+                        Torn::Right,
+                        Torn::BottomRight,
+                        Torn::All,
+                    ] {
+                        ui.selectable_value(&mut fx.torn, t, torn_name(t));
+                    }
                 });
+            ui.checkbox(&mut fx.shadow, "Shadow around the image");
+            ui.add_space(4.0);
+            ui.label(RichText::new("Watermark").color(theme::TEXT));
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut fx.watermark)
+                    .hint_text("e.g. © Your name")
+                    .desired_width(f32::INFINITY),
+            );
+            busy |= r.has_focus();
+            if !fx.watermark.trim().is_empty() {
+                ui.label(RichText::new("Position").color(theme::TEXT));
+                egui::ComboBox::from_id_salt("fx-corner")
+                    .selected_text(corner_name(fx.watermark_corner))
+                    .show_ui(ui, |ui| {
+                        for c in [
+                            Corner::TopLeft,
+                            Corner::TopRight,
+                            Corner::BottomLeft,
+                            Corner::BottomRight,
+                            Corner::Center,
+                        ] {
+                            ui.selectable_value(&mut fx.watermark_corner, c, corner_name(c));
+                        }
+                    });
+                ui.label(RichText::new("Opacity").color(theme::TEXT));
+                let r = ui.add(egui::Slider::new(&mut fx.watermark_opacity, 5..=100).suffix(" %"));
+                busy |= r.dragged();
             }
-            heading(ui, "SHORTCUTS");
+            if !fx.is_off() && ui.button("Remove all effects").clicked() {
+                fx = Effects::default();
+            }
         });
+        if busy {
+            self.fx_draft = Some(fx);
+        } else if fx != self.project.effects {
+            self.change(ctx, |p| p.effects = fx);
+        }
     }
 
     fn colour_swatches(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, _per_row: usize) {
@@ -673,17 +944,8 @@ impl Editor {
         self.toasts.show(ctx);
     }
 
-    fn selected_is_text(&self) -> bool {
-        self.selected
-            .and_then(|id| self.project.annotations.get(id))
-            .is_some_and(|i| matches!(i.shape, Shape::Text { .. }))
-    }
-
     fn set_tool(&mut self, tool: Tool) {
         self.tool = tool;
-        if tool != Tool::Select {
-            self.selected = None;
-        }
         if tool != Tool::Crop {
             self.crop = None;
         }
@@ -697,12 +959,22 @@ impl Editor {
         let mut new = item.clone();
         new.color = self.color;
         new.width = self.width;
-        if let Shape::Text {
-            size, background, ..
-        } = &mut new.shape
-        {
-            *size = self.text_size;
-            *background = self.text_bg;
+        new.style = Style {
+            rotation: item.style.rotation,
+            ..self.style.clone()
+        };
+        match &mut new.shape {
+            Shape::Text {
+                size, background, ..
+            } => {
+                *size = self.text_size;
+                *background = self.text_bg;
+            }
+            Shape::Callout { size, .. } => *size = self.text_size,
+            Shape::RoundRect { radius, .. } => *radius = self.radius,
+            Shape::Magnify { zoom, .. } => *zoom = self.lens_zoom,
+            Shape::Spotlight { round, .. } => *round = self.spot_round,
+            _ => {}
         }
         if new != item {
             self.change(ctx, |p| {
@@ -733,7 +1005,10 @@ impl View {
 
 impl Editor {
     fn canvas(&mut self, ctx: &egui::Context) {
-        let (iw, ih) = (self.project.width() as f32, self.project.height() as f32);
+        let (pl, pt, pr, pb) = self.project.effects.padding();
+        let (pl, pt) = (pl as f32, pt as f32);
+        let iw = self.project.width() as f32 + pl + pr as f32;
+        let ih = self.project.height() as f32 + pt + pb as f32;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(theme::BG))
             .show(ctx, |ui| {
@@ -769,7 +1044,7 @@ impl Editor {
                     );
                     let painter = ui.painter_at(area);
                     let view = View {
-                        origin: img_rect.min,
+                        origin: img_rect.min + Vec2::new(pl, pt) * scale,
                         scale,
                     };
 
@@ -824,6 +1099,53 @@ impl Editor {
         !matches!(self.tool, Tool::Step | Tool::Text | Tool::Crop)
     }
 
+    /// Snaps a moved object to the image edges and centre and to other objects;
+    /// remembers the guide lines to draw.
+    fn snap_move(&mut self, id: u64, start: Pt, p: Pt, view: View) -> Pt {
+        self.guides.clear();
+        let Some(item) = self.project.annotations.get(id) else {
+            return p;
+        };
+        let (lo, hi) = item.bounds();
+        let (dx, dy) = (p.x - start.x, p.y - start.y);
+        let xs = [lo.x + dx, (lo.x + hi.x) / 2.0 + dx, hi.x + dx];
+        let ys = [lo.y + dy, (lo.y + hi.y) / 2.0 + dy, hi.y + dy];
+        let (w, h) = (self.project.width() as f32, self.project.height() as f32);
+        let mut tx = vec![0.0, w / 2.0, w];
+        let mut ty = vec![0.0, h / 2.0, h];
+        for other in &self.project.annotations.items {
+            if other.id == id {
+                continue;
+            }
+            let (a, b) = other.bounds();
+            tx.extend([a.x, (a.x + b.x) / 2.0, b.x]);
+            ty.extend([a.y, (a.y + b.y) / 2.0, b.y]);
+        }
+        let tol = 6.0 / view.scale;
+        let best = |vals: &[f32], targets: &[f32]| -> Option<(f32, f32)> {
+            let mut out: Option<(f32, f32)> = None;
+            for v in vals {
+                for t in targets {
+                    let d = t - v;
+                    if d.abs() <= tol && out.is_none_or(|(od, _)| d.abs() < od.abs()) {
+                        out = Some((d, *t));
+                    }
+                }
+            }
+            out
+        };
+        let mut q = p;
+        if let Some((d, t)) = best(&xs, &tx) {
+            q.x += d;
+            self.guides.push((true, t));
+        }
+        if let Some((d, t)) = best(&ys, &ty) {
+            q.y += d;
+            self.guides.push((false, t));
+        }
+        q
+    }
+
     fn select(&mut self, id: Option<u64>) {
         self.selected = id;
         if let Some(id) = id {
@@ -833,17 +1155,24 @@ impl Editor {
 
     /// Opens an existing text object for editing (double-click).
     fn edit_text(&mut self, ctx: &egui::Context, id: u64) {
-        if let Some(Item {
-            shape: Shape::Text { pos, text, .. },
-            ..
-        }) = self.project.annotations.get(id).cloned()
-        {
-            self.select(Some(id));
-            self.editing_text = Some(id);
+        let Some(item) = self.project.annotations.get(id).cloned() else {
+            return;
+        };
+        let (pos, text, hide) = match item.shape {
+            Shape::Text { pos, text, .. } => (pos, text, true),
+            // the bubble stays visible, only its text is edited
+            Shape::Callout { a, b, text, .. } => {
+                (Pt::new(a.x.min(b.x) + 6.0, a.y.min(b.y) + 6.0), text, false)
+            }
+            _ => return,
+        };
+        self.select(Some(id));
+        self.editing_text = Some(id);
+        if hide {
             self.hidden_item = Some(id);
-            self.text_edit = Some((pos, text, true));
-            self.request_render(ctx);
         }
+        self.text_edit = Some((pos, text, true));
+        self.request_render(ctx);
     }
 
     fn interact(&mut self, ctx: &egui::Context, resp: &egui::Response, view: View) {
@@ -892,7 +1221,7 @@ impl Editor {
                     match self.tool {
                         Tool::Select => self.select(None),
                         Tool::Crop => self.crop = Some((p, p)),
-                        Tool::Freehand => self.points = vec![p],
+                        Tool::Freehand | Tool::Marker => self.points = vec![p],
                         Tool::Text | Tool::Step => {}
                         _ => {
                             self.drag_from = Some(p);
@@ -903,15 +1232,33 @@ impl Editor {
             }
         }
         if resp.dragged() {
+            let shift = ctx.input(|i| i.modifiers.shift);
             if let Some(p) = pos {
-                if let Some((_, _, _, cur)) = &mut self.moving {
-                    *cur = p;
+                if let Some((id, handle, start, cur)) = self.moving {
+                    let mut q = p;
+                    if handle.is_none() {
+                        if shift {
+                            // move along one axis only
+                            if (q.x - start.x).abs() > (q.y - start.y).abs() {
+                                q.y = start.y;
+                            } else {
+                                q.x = start.x;
+                            }
+                        }
+                        q = self.snap_move(id, start, q, view);
+                    } else {
+                        self.guides.clear();
+                    }
+                    let _ = cur;
+                    if let Some(m) = &mut self.moving {
+                        m.3 = q;
+                    }
                 }
                 if let Some((_, b)) = &mut self.crop {
                     *b = p;
                 }
-                if self.drag_from.is_some() {
-                    self.drag_to = Some(p);
+                if let Some(a) = self.drag_from {
+                    self.drag_to = Some(if shift { constrain(self.tool, a, p) } else { p });
                 }
                 if self
                     .points
@@ -923,6 +1270,7 @@ impl Editor {
             }
         }
         if resp.drag_stopped() {
+            self.guides.clear();
             if let Some((id, handle, a, b)) = self.moving.take() {
                 self.hidden_item = None;
                 let (dx, dy) = (b.x - a.x, b.y - a.y);
@@ -946,9 +1294,14 @@ impl Editor {
             if !self.points.is_empty() {
                 let pts = std::mem::take(&mut self.points);
                 if pts.len() >= 2 {
-                    let (c, w) = (self.color, self.width);
+                    let (c, w, st) = (self.new_color(), self.width, self.new_style());
+                    let shape = if self.tool == Tool::Marker {
+                        Shape::Marker { points: pts }
+                    } else {
+                        Shape::Freehand { points: pts }
+                    };
                     self.change(ctx, |p| {
-                        p.annotations.add(Shape::Freehand { points: pts }, c, w);
+                        p.annotations.add_styled(shape, c, w, st);
                     });
                 }
             }
@@ -994,7 +1347,7 @@ impl Editor {
         matches!(
             self.project.annotations.get(id),
             Some(Item {
-                shape: Shape::Text { .. },
+                shape: Shape::Text { .. } | Shape::Callout { .. },
                 ..
             })
         )
@@ -1096,37 +1449,109 @@ impl Editor {
         if let Some(item) = self.project.annotations.get(id) {
             self.color = item.color;
             self.width = item.width;
-            if let Shape::Text {
-                size, background, ..
-            } = item.shape
-            {
-                self.text_size = size;
-                self.text_bg = background;
+            self.style = Style {
+                rotation: 0.0,
+                ..item.style.clone()
+            };
+            match &item.shape {
+                Shape::Text {
+                    size, background, ..
+                } => {
+                    self.text_size = *size;
+                    self.text_bg = *background;
+                }
+                Shape::Callout { size, .. } => self.text_size = *size,
+                Shape::RoundRect { radius, .. } => self.radius = *radius,
+                Shape::Magnify { zoom, .. } => self.lens_zoom = *zoom,
+                Shape::Spotlight { round, .. } => self.spot_round = *round,
+                _ => {}
             }
+        }
+    }
+
+    /// Shape the active tool makes from a drag (without size check).
+    fn shape_for(&self, a: Pt, b: Pt) -> Option<Shape> {
+        Some(match self.tool {
+            Tool::Arrow => Shape::Arrow { from: a, to: b },
+            Tool::Line => Shape::Line { from: a, to: b },
+            Tool::Rect => Shape::Rect { a, b },
+            Tool::RoundRect => Shape::RoundRect {
+                a,
+                b,
+                radius: self.radius,
+            },
+            Tool::Ellipse => Shape::Ellipse { a, b },
+            Tool::Highlight => Shape::Highlight { a, b },
+            Tool::Blur => Shape::Blur { a, b },
+            Tool::SoftBlur => Shape::SoftBlur { a, b },
+            Tool::Magnify => Shape::Magnify {
+                a,
+                b,
+                zoom: self.lens_zoom,
+            },
+            Tool::Spotlight => Shape::Spotlight {
+                a,
+                b,
+                round: self.spot_round,
+            },
+            Tool::Callout => {
+                // the tail points down-left of the bubble
+                let (lo, hi) = (
+                    Pt::new(a.x.min(b.x), a.y.min(b.y)),
+                    Pt::new(a.x.max(b.x), a.y.max(b.y)),
+                );
+                Shape::Callout {
+                    a: lo,
+                    b: hi,
+                    tail: Pt::new(
+                        lo.x + (hi.x - lo.x) * 0.25,
+                        hi.y + (hi.y - lo.y) * 0.6 + 12.0,
+                    ),
+                    text: String::new(),
+                    size: self.text_size,
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    /// Colour of a new object of the active tool.
+    fn new_color(&self) -> Color {
+        if matches!(self.tool, Tool::Highlight | Tool::Marker) && self.color == Color::RED {
+            Color::YELLOW
+        } else {
+            self.color
+        }
+    }
+
+    /// Style of a new object: no rotation, arrows keep their heads.
+    fn new_style(&self) -> Style {
+        Style {
+            rotation: 0.0,
+            ..self.style.clone()
         }
     }
 
     fn finish_shape(&mut self, ctx: &egui::Context, a: Pt, b: Pt) {
         let big = (a.x - b.x).abs() >= 3.0 || (a.y - b.y).abs() >= 3.0;
         let area = (a.x - b.x).abs() >= 3.0 && (a.y - b.y).abs() >= 3.0;
-        let shape = match self.tool {
-            Tool::Arrow if big => Shape::Arrow { from: a, to: b },
-            Tool::Line if big => Shape::Line { from: a, to: b },
-            Tool::Rect if area => Shape::Rect { a, b },
-            Tool::Ellipse if area => Shape::Ellipse { a, b },
-            Tool::Highlight if area => Shape::Highlight { a, b },
-            Tool::Blur if area => Shape::Blur { a, b },
-            _ => return,
+        let line = matches!(self.tool, Tool::Arrow | Tool::Line);
+        if (line && !big) || (!line && !area) {
+            return;
+        }
+        let Some(shape) = self.shape_for(a, b) else {
+            return;
         };
-        let color = if self.tool == Tool::Highlight && self.color == Color::RED {
-            Color::YELLOW
-        } else {
-            self.color
-        };
-        let w = self.width;
+        let callout = matches!(shape, Shape::Callout { .. });
+        let (color, w, st) = (self.new_color(), self.width, self.new_style());
+        let mut id = 0;
         self.change(ctx, |p| {
-            p.annotations.add(shape, color, w);
+            id = p.annotations.add_styled(shape, color, w, st);
         });
+        self.select(Some(id));
+        if callout {
+            self.edit_text(ctx, id);
+        }
     }
 
     fn commit_text(&mut self, ctx: &egui::Context) {
@@ -1134,6 +1559,26 @@ impl Editor {
             self.hidden_item = None;
             if let Some((_, text, _)) = self.text_edit.take() {
                 let (c, size, bg) = (self.color, self.text_size, self.text_bg);
+                let is_callout = matches!(
+                    self.project.annotations.get(id).map(|i| &i.shape),
+                    Some(Shape::Callout { .. })
+                );
+                if is_callout {
+                    self.change(ctx, |p| {
+                        if let Some(Item {
+                            shape:
+                                Shape::Callout {
+                                    text: t, size: s, ..
+                                },
+                            ..
+                        }) = p.annotations.get_mut(id)
+                        {
+                            *t = text;
+                            *s = size;
+                        }
+                    });
+                    return;
+                }
                 self.change(ctx, |p| {
                     if text.trim().is_empty() {
                         p.annotations.remove(id);
@@ -1161,8 +1606,9 @@ impl Editor {
         if let Some((pos, text, _)) = self.text_edit.take() {
             if !text.trim().is_empty() {
                 let (c, w, size, bg) = (self.color, self.width, self.text_size, self.text_bg);
+                let st = self.new_style();
                 self.change(ctx, |p| {
-                    p.annotations.add(
+                    p.annotations.add_styled(
                         Shape::Text {
                             pos,
                             text,
@@ -1171,6 +1617,7 @@ impl Editor {
                         },
                         c,
                         w,
+                        st,
                     );
                 });
             }
@@ -1239,36 +1686,34 @@ impl Editor {
         let preview = |shape: Shape| Item {
             id: 0,
             shape,
-            color: self.color,
+            color: self.new_color(),
             width: self.width,
+            style: self.new_style(),
         };
         if let (Some(a), Some(b)) = (self.drag_from, self.drag_to) {
-            let shape = match self.tool {
-                Tool::Arrow => Some(Shape::Arrow { from: a, to: b }),
-                Tool::Line => Some(Shape::Line { from: a, to: b }),
-                Tool::Rect => Some(Shape::Rect { a, b }),
-                Tool::Ellipse => Some(Shape::Ellipse { a, b }),
-                Tool::Highlight => Some(Shape::Highlight { a, b }),
-                Tool::Blur => Some(Shape::Blur { a, b }),
-                _ => None,
-            };
-            if let Some(s) = shape {
-                let mut item = preview(s);
-                if self.tool == Tool::Highlight && item.color == Color::RED {
-                    item.color = Color::YELLOW;
-                }
-                paint_item(painter, view, &item, Vec2::ZERO);
+            if let Some(s) = self.shape_for(a, b) {
+                paint_item(painter, view, &preview(s), Vec2::ZERO);
             }
         }
         if self.points.len() >= 2 {
-            paint_item(
-                painter,
-                view,
-                &preview(Shape::Freehand {
-                    points: self.points.clone(),
-                }),
-                Vec2::ZERO,
-            );
+            let points = self.points.clone();
+            let shape = if self.tool == Tool::Marker {
+                Shape::Marker { points }
+            } else {
+                Shape::Freehand { points }
+            };
+            paint_item(painter, view, &preview(shape), Vec2::ZERO);
+        }
+        // alignment guides
+        let guide = Stroke::new(1.0_f32, Color32::from_rgb(236, 72, 153));
+        let (iw, ih) = (self.project.width() as f32, self.project.height() as f32);
+        for (vertical, v) in &self.guides {
+            let (a, b) = if *vertical {
+                (Pt::new(*v, 0.0), Pt::new(*v, ih))
+            } else {
+                (Pt::new(0.0, *v), Pt::new(iw, *v))
+            };
+            painter.line_segment([view.to_screen(a), view.to_screen(b)], guide);
         }
         // object while it is moved or reshaped
         let live = |id: u64| -> Option<Item> {
@@ -1302,8 +1747,19 @@ impl Editor {
                         StrokeKind::Outside,
                     );
                     // grips: white squares with a dark border, like common editors
-                    for (_, h) in item.handles() {
+                    for (kind, h) in item.handles() {
                         let c = view.to_screen(h);
+                        if kind == Handle::Rotate {
+                            let pivot = view.to_screen(item.center());
+                            let dir = (c - pivot).normalized();
+                            painter.line_segment(
+                                [c - dir * 5.0, c - dir * 22.0],
+                                Stroke::new(1.0_f32, ACCENT),
+                            );
+                            painter.circle_filled(c, 5.5, Color32::WHITE);
+                            painter.circle_stroke(c, 5.5, Stroke::new(1.5_f32, ACCENT));
+                            continue;
+                        }
                         let g = ERect::from_center_size(c, Vec2::splat(10.0));
                         painter.rect_filled(g, 1.5, Color32::WHITE);
                         painter.rect_stroke(
@@ -1555,10 +2011,109 @@ fn c32(c: Color) -> Color32 {
 /// Lightweight preview of an object using egui.
 fn paint_item(painter: &egui::Painter, view: View, item: &Item, offset: Vec2) {
     let s = |p: Pt| view.to_screen(Pt::new(p.x + offset.x, p.y + offset.y));
-    let color = c32(item.color);
+    let alpha = f32::from(item.style.opacity.clamp(10, 100)) / 100.0;
+    let color = c32(item.color).gamma_multiply(alpha);
     let w = (item.width * view.scale).max(1.0);
     let stroke = Stroke::new(w, color);
+    if item.style.rotation != 0.0 && item.rotatable() {
+        // lightweight preview: rotated outline of the object
+        let mut plain = item.clone();
+        plain.style.rotation = 0.0;
+        let (lo, hi) = plain.bounds();
+        let c = item.center();
+        let pts: Vec<Pos2> = [lo, Pt::new(hi.x, lo.y), hi, Pt::new(lo.x, hi.y)]
+            .iter()
+            .map(|q| s(rotate_pt(*q, c, item.style.rotation)))
+            .collect();
+        painter.add(egui::Shape::closed_line(pts, stroke));
+        return;
+    }
+    let box_of = |a: &Pt, b: &Pt| ERect::from_two_pos(s(*a), s(*b));
+    let thin = Stroke::new(1.0_f32, Color32::WHITE);
     match &item.shape {
+        Shape::RoundRect { a, b, radius } => {
+            let r = box_of(a, b);
+            if let Some(f) = item.style.fill {
+                painter.rect_filled(r, radius * view.scale, c32(f).gamma_multiply(alpha));
+            }
+            painter.rect_stroke(r, radius * view.scale, stroke, StrokeKind::Middle);
+        }
+        Shape::Callout { a, b, tail, .. } => {
+            let r = box_of(a, b);
+            let fill = c32(item.style.fill.unwrap_or(Color::WHITE));
+            let c = r.center();
+            let t = s(*tail);
+            let d = (t - c).normalized();
+            let n = Vec2::new(-d.y, d.x) * (r.width().min(r.height()) * 0.16).max(6.0);
+            painter.add(egui::Shape::convex_polygon(
+                vec![c + n, t, c - n],
+                fill,
+                stroke,
+            ));
+            painter.rect(r, 10.0, fill, stroke, StrokeKind::Middle);
+        }
+        Shape::Magnify { a, b, .. } => {
+            let r = box_of(a, b);
+            painter.circle_filled(
+                r.center(),
+                r.width().min(r.height()) / 2.0,
+                Color32::from_white_alpha(25),
+            );
+            painter.add(egui::Shape::ellipse_stroke(
+                r.center(),
+                r.size() / 2.0,
+                stroke,
+            ));
+        }
+        Shape::Spotlight { a, b, round } => {
+            let r = box_of(a, b);
+            let full = painter.clip_rect();
+            let dim = Color32::from_black_alpha(120);
+            painter.rect_filled(
+                ERect::from_min_max(full.min, Pos2::new(full.max.x, r.min.y)),
+                0.0,
+                dim,
+            );
+            painter.rect_filled(
+                ERect::from_min_max(Pos2::new(full.min.x, r.max.y), full.max),
+                0.0,
+                dim,
+            );
+            painter.rect_filled(
+                ERect::from_min_max(Pos2::new(full.min.x, r.min.y), Pos2::new(r.min.x, r.max.y)),
+                0.0,
+                dim,
+            );
+            painter.rect_filled(
+                ERect::from_min_max(Pos2::new(r.max.x, r.min.y), Pos2::new(full.max.x, r.max.y)),
+                0.0,
+                dim,
+            );
+            if *round {
+                painter.add(egui::Shape::ellipse_stroke(
+                    r.center(),
+                    r.size() / 2.0,
+                    thin,
+                ));
+            } else {
+                painter.rect_stroke(r, 8.0, thin, StrokeKind::Middle);
+            }
+        }
+        Shape::SoftBlur { a, b } => {
+            let r = box_of(a, b);
+            painter.rect_filled(r, 6.0, Color32::from_rgba_unmultiplied(160, 160, 170, 140));
+            painter.rect_stroke(r, 6.0, thin, StrokeKind::Inside);
+        }
+        Shape::Marker { points } => {
+            let c = c32(Color {
+                a: 110,
+                ..item.color
+            });
+            painter.add(egui::Shape::line(
+                points.iter().map(|p| s(*p)).collect(),
+                Stroke::new(((item.width * 3.0 + 6.0) * view.scale).max(2.0), c),
+            ));
+        }
         Shape::Line { from, to } => {
             painter.line_segment([s(*from), s(*to)], stroke);
         }
@@ -1687,6 +2242,12 @@ fn tool_icon(t: Tool) -> Icon {
         Tool::Blur => Icon::Blur,
         Tool::Freehand => Icon::Pen,
         Tool::Crop => Icon::Crop,
+        Tool::RoundRect => Icon::RoundRect,
+        Tool::Callout => Icon::Callout,
+        Tool::Magnify => Icon::Magnify,
+        Tool::Spotlight => Icon::Spotlight,
+        Tool::SoftBlur => Icon::SoftBlur,
+        Tool::Marker => Icon::Marker,
     }
 }
 
@@ -1700,5 +2261,52 @@ fn colour_name(c: Color) -> &'static str {
         (147, 51, 234) => "Purple",
         (0, 0, 0) => "Black",
         _ => "White",
+    }
+}
+
+/// Shift while drawing: lines in 45 degree steps, boxes square.
+fn constrain(tool: Tool, a: Pt, p: Pt) -> Pt {
+    let (dx, dy) = (p.x - a.x, p.y - a.y);
+    match tool {
+        Tool::Arrow | Tool::Line => {
+            let len = (dx * dx + dy * dy).sqrt();
+            let ang =
+                (dy.atan2(dx) / std::f32::consts::FRAC_PI_4).round() * std::f32::consts::FRAC_PI_4;
+            Pt::new(a.x + len * ang.cos(), a.y + len * ang.sin())
+        }
+        Tool::Freehand | Tool::Marker | Tool::Text | Tool::Step | Tool::Select | Tool::Crop => p,
+        _ => {
+            let m = dx.abs().max(dy.abs());
+            Pt::new(a.x + m * dx.signum(), a.y + m * dy.signum())
+        }
+    }
+}
+
+fn font_name(f: FontFace) -> &'static str {
+    match f {
+        FontFace::Sans => "Sans",
+        FontFace::Serif => "Serif",
+        FontFace::Mono => "Mono",
+        FontFace::Hand => "Handwriting",
+    }
+}
+
+fn torn_name(t: Torn) -> &'static str {
+    match t {
+        Torn::None => "None",
+        Torn::Bottom => "Bottom",
+        Torn::Right => "Right",
+        Torn::BottomRight => "Bottom and right",
+        Torn::All => "All sides",
+    }
+}
+
+fn corner_name(c: Corner) -> &'static str {
+    match c {
+        Corner::TopLeft => "Top left",
+        Corner::TopRight => "Top right",
+        Corner::BottomLeft => "Bottom left",
+        Corner::BottomRight => "Bottom right",
+        Corner::Center => "Centre",
     }
 }
