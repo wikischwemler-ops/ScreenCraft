@@ -148,7 +148,7 @@ impl Overlay {
                 _ => ([-30000.0, -30000.0], [64.0, 64.0]),
             };
             let builder = egui::ViewportBuilder::default()
-                .with_title("ScreenCraft – Capture")
+                .with_title(sc_platform::style::OVERLAY_TITLE)
                 .with_position(pos)
                 .with_inner_size(size)
                 .with_decorations(false)
@@ -167,6 +167,7 @@ impl Overlay {
                 }
                 if self.focus_pending && i == focus_on {
                     self.focus_pending = false;
+                    sc_platform::style::style_own_windows(crate::theme::is_dark());
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
                 self.ui(ctx, i)
