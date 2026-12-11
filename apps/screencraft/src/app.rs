@@ -1,0 +1,536 @@
+//! Zustand und Ereignisschleife von ScreenCraft.
+
+use crate::editor::Editor;
+use crate::egui;
+use crate::integration::{self, Integration};
+use crate::jobs::{self, JobResult};
+use crate::measure;
+use crate::overlay::{Overlay, OverlayOutcome};
+use crate::workspace_ui::{Thumb, UiAction, WorkspaceUi};
+use sc_core::config::{self, Config};
+use sc_core::document::Project;
+use sc_core::geometry::Rect;
+use sc_core::{htmldoc, qr, stitch, workspace};
+use sc_platform::instance::ShowSignal;
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::time::{Duration, Instant};
+
+/// Aufnahmearten und Fensteraktionen, die Kürzel und Schaltflächen auslösen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Action {
+    Region,
+    Fullscreen,
+    LastRegion,
+    MainWindow,
+}
+
+/// Nachrichten an den UI-Thread.
+pub enum Event {
+    Hotkey(Action, Instant),
+    ShowMain,
+    Quit,
+    Job(JobResult),
+    Thumb(Thumb),
+    EditorLoaded(PathBuf, Project),
+}
+
+#[derive(Clone, Copy)]
+enum Pending {
+    Region,
+    Fullscreen,
+    LastRegion,
+}
+
+pub struct ScreenCraftApp {
+    tx: Sender<Event>,
+    rx: Receiver<Event>,
+    config: Config,
+    _integration: Integration,
+    ws: WorkspaceUi,
+    main_visible: bool,
+    overlay: Overlay,
+    editors: Vec<Editor>,
+    last_region: Option<Rect>,
+    delayed_until: Option<Instant>,
+    /// Aufnahme, die startet, sobald das Hauptfenster ausgeblendet ist.
+    pending: Option<(Pending, Instant, Instant)>,
+    quit: bool,
+    startup_logged: bool,
+    /// Ab wann das verborgene Auswahlfenster vorbereitet wird (nach dem ersten Bild).
+    warm_overlay_at: Instant,
+}
+
+impl ScreenCraftApp {
+    pub fn new(cc: &eframe::CreationContext<'_>, signal: ShowSignal, start_hidden: bool) -> Self {
+        let ctx = cc.egui_ctx.clone();
+        crate::theme::install(&ctx);
+        let (tx, rx) = channel();
+
+        // SCREENCRAFT_CONFIG erlaubt eine abweichende Konfiguration, z. B. für Tests.
+        let config_path = std::env::var_os("SCREENCRAFT_CONFIG")
+            .map(PathBuf::from)
+            .unwrap_or_else(config::default_config_path);
+        let loaded = config::load_or_create(&config_path);
+        let config = loaded.config;
+        let integration = integration::setup(&tx, &ctx, &config.hotkeys);
+
+        // Zweite Instanz weckt diese (REQ-01).
+        {
+            let tx = tx.clone();
+            let ctx = ctx.clone();
+            let wait = signal.into_waiter();
+            std::thread::spawn(move || loop {
+                wait();
+                if tx.send(Event::ShowMain).is_err() {
+                    break;
+                }
+                ctx.request_repaint();
+            });
+        }
+
+        let mut ws = WorkspaceUi::new(config.capture_dir(), tx.clone(), ctx.clone());
+        ws.notices.extend(loaded.warnings);
+        ws.notices.extend(integration.problems.iter().cloned());
+        ws.shortcuts = [
+            config.hotkeys.region.clone(),
+            config.hotkeys.fullscreen.clone(),
+            config.hotkeys.last_region.clone(),
+            config.hotkeys.main_window.clone(),
+        ];
+        ws.delay_seconds = config.delay_seconds;
+        ws.refresh();
+
+        Self {
+            tx,
+            rx,
+            config,
+            _integration: integration,
+            ws,
+            main_visible: !start_hidden,
+            overlay: Overlay::new(),
+            editors: Vec::new(),
+            last_region: None,
+            delayed_until: None,
+            pending: None,
+            quit: false,
+            startup_logged: start_hidden,
+            warm_overlay_at: Instant::now()
+                + Duration::from_millis(if start_hidden { 0 } else { 600 }),
+        }
+    }
+
+    fn drain_events(&mut self, ctx: &egui::Context) {
+        while let Ok(ev) = self.rx.try_recv() {
+            match ev {
+                Event::Hotkey(Action::MainWindow, _) => self.toggle_main(),
+                Event::Hotkey(Action::Region, t0) => self.start(Pending::Region, t0),
+                Event::Hotkey(Action::Fullscreen, t0) => self.start(Pending::Fullscreen, t0),
+                Event::Hotkey(Action::LastRegion, t0) => self.start(Pending::LastRegion, t0),
+                Event::ShowMain => self.show_main(),
+                Event::Quit => self.quit = true,
+                Event::Thumb(t) => self.ws.accept_thumb(ctx, t),
+                Event::EditorLoaded(path, project) => {
+                    self.editors
+                        .push(Editor::new(ctx, path, project, self.tx.clone()));
+                }
+                Event::Job(r) => self.apply_job(r),
+            }
+        }
+    }
+
+    fn apply_job(&mut self, r: JobResult) {
+        if r.refresh {
+            self.ws.refresh();
+        }
+        if let Some(p) = r.select {
+            self.ws.select_only(p);
+        }
+        if r.show_main {
+            self.show_main();
+        }
+        if let Some(found) = r.qr {
+            self.ws.qr = Some(found);
+            self.show_main();
+        }
+        if !r.message.is_empty() {
+            self.ws.set_status(r.message, r.error);
+        }
+    }
+
+    fn show_main(&mut self) {
+        self.main_visible = true;
+        self.ws.request_focus = true;
+    }
+
+    fn toggle_main(&mut self) {
+        if self.main_visible {
+            self.main_visible = false;
+        } else {
+            self.show_main();
+        }
+    }
+
+    /// Startet eine Aufnahme. Ist das Hauptfenster offen, wird es zuerst ausgeblendet,
+    /// damit es nicht im Bild landet.
+    fn start(&mut self, kind: Pending, t0: Instant) {
+        if self.overlay.is_active() {
+            return;
+        }
+        let wait = if self.main_visible {
+            self.main_visible = false;
+            Duration::from_millis(180)
+        } else {
+            Duration::ZERO
+        };
+        self.pending = Some((kind, Instant::now() + wait, t0));
+    }
+
+    fn tick(&mut self, ctx: &egui::Context) {
+        let now = Instant::now();
+        if let Some(due) = self.delayed_until {
+            if now >= due {
+                self.delayed_until = None;
+                self.start(Pending::Region, now);
+            } else {
+                ctx.request_repaint_after(due - now);
+            }
+        }
+        if let Some((kind, due, t0)) = self.pending {
+            if now >= due {
+                self.pending = None;
+                self.execute(ctx, kind, t0);
+            } else {
+                ctx.request_repaint_after(due - now);
+            }
+        }
+    }
+
+    fn execute(&mut self, ctx: &egui::Context, kind: Pending, t0: Instant) {
+        let (cx, cy) = sc_platform::cursor_pos();
+        let monitor = sc_platform::monitor_at(cx, cy);
+        let with_cursor = self.config.include_cursor;
+        match kind {
+            Pending::Region => match self.overlay.begin(ctx, monitor, with_cursor, t0) {
+                Ok(()) => {}
+                Err(e) => self.ws.set_status(format!("Capture failed: {e:#}"), true),
+            },
+            Pending::Fullscreen => {
+                self.capture_direct(ctx, monitor.rect, with_cursor);
+            }
+            Pending::LastRegion => match self.last_region {
+                Some(r) => self.capture_direct(ctx, r, with_cursor),
+                None => self.execute(ctx, Pending::Region, t0),
+            },
+        }
+    }
+
+    fn capture_direct(&mut self, ctx: &egui::Context, rect: Rect, with_cursor: bool) {
+        match sc_platform::capture_rect(rect, with_cursor) {
+            Ok(img) => self.store_capture(ctx, img),
+            Err(e) => self.ws.set_status(format!("Capture failed: {e:#}"), true),
+        }
+    }
+
+    /// Speichern, Aufräumen und Kopieren laufen im Hintergrund (REQ-10, REQ-14).
+    fn store_capture(&mut self, ctx: &egui::Context, img: image::RgbaImage) {
+        let dir = self.ws.dir.clone();
+        let keep = self.config.keep_last;
+        let show = self.config.show_main_window_after_capture;
+        jobs::spawn(&self.tx, ctx, move || {
+            let t = Instant::now();
+            let path = match workspace::save_new(&dir, &img, chrono::Local::now().naive_local()) {
+                Ok(p) => p,
+                Err(e) => return JobResult::err(e),
+            };
+            let mut notes = Vec::new();
+            if let Err(e) = jobs::copy_image(&img) {
+                notes.push(format!("Clipboard: {e}"));
+            }
+            if keep > 0 {
+                if let Ok(entries) = workspace::list(&dir) {
+                    let old = workspace::cleanup_candidates(&entries, keep);
+                    if !old.is_empty() {
+                        if let Err(e) = workspace::delete(&old) {
+                            notes.push(format!("Clean-up: {e}"));
+                        }
+                    }
+                }
+            }
+            measure::record(
+                "speichern_und_kopieren_ms",
+                t.elapsed().as_secs_f64() * 1000.0,
+            );
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let mut r = JobResult::ok(if notes.is_empty() {
+                format!("{name} saved and copied to the clipboard")
+            } else {
+                format!("{name} saved. {}", notes.join(" "))
+            })
+            .refreshed();
+            r.error = !notes.is_empty();
+            r.select = Some(path);
+            r.show_main = show;
+            r
+        });
+    }
+
+    fn handle_ui(&mut self, ctx: &egui::Context, action: UiAction) {
+        let dir = self.ws.dir.clone();
+        match action {
+            UiAction::Capture(a) => match a {
+                Action::Region => self.start(Pending::Region, Instant::now()),
+                Action::Fullscreen => self.start(Pending::Fullscreen, Instant::now()),
+                Action::LastRegion => self.start(Pending::LastRegion, Instant::now()),
+                Action::MainWindow => self.toggle_main(),
+            },
+            UiAction::Delayed => {
+                self.ws
+                    .info(format!("Capturing in {} s …", self.config.delay_seconds));
+                self.main_visible = false;
+                self.delayed_until = Some(
+                    Instant::now() + Duration::from_secs(u64::from(self.config.delay_seconds)),
+                );
+            }
+            UiAction::Hide => self.main_visible = false,
+            UiAction::Paste => jobs::spawn(&self.tx, ctx, move || {
+                match jobs::paste_image().and_then(|img| {
+                    workspace::save_new(&dir, &img, chrono::Local::now().naive_local())
+                }) {
+                    Ok(p) => {
+                        let mut r = JobResult::ok("Image pasted from the clipboard").refreshed();
+                        r.select = Some(p);
+                        r
+                    }
+                    Err(e) => JobResult::err(e),
+                }
+            }),
+            UiAction::Edit(paths) => {
+                for path in paths {
+                    if let Some(e) = self.editors.iter_mut().find(|e| e.path == path) {
+                        e.focus();
+                        continue;
+                    }
+                    let tx = self.tx.clone();
+                    let ctx = ctx.clone();
+                    std::thread::spawn(move || {
+                        let ev = match Project::open(&path) {
+                            Ok(p) => Event::EditorLoaded(path, p),
+                            Err(e) => Event::Job(JobResult::err(e)),
+                        };
+                        let _ = tx.send(ev);
+                        ctx.request_repaint();
+                    });
+                }
+            }
+            UiAction::Copy(path) => jobs::spawn(&self.tx, ctx, move || {
+                match image::open(&path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|i| jobs::copy_image(&i.to_rgba8()))
+                {
+                    Ok(()) => JobResult::ok("Copied to the clipboard"),
+                    Err(e) => JobResult::err(e),
+                }
+            }),
+            UiAction::SaveAs(path) => {
+                let quality = self.config.jpeg_quality;
+                if let Some(target) = save_dialog(&path) {
+                    jobs::spawn(&self.tx, ctx, move || {
+                        match image::open(&path)
+                            .map_err(anyhow::Error::from)
+                            .and_then(|i| sc_core::export::save(&i.to_rgba8(), &target, quality))
+                        {
+                            Ok(()) => {
+                                JobResult::ok(format!("Saved as {}", target.display())).refreshed()
+                            }
+                            Err(e) => JobResult::err(e),
+                        }
+                    });
+                }
+            }
+            UiAction::Rename(path, name) => match workspace::rename(&path, &name) {
+                Ok(new) => {
+                    self.ws.refresh();
+                    self.ws.select_only(new);
+                    self.ws.set_status("Renamed".into(), false);
+                }
+                Err(e) => self.ws.set_status(format!("Error: {e:#}"), true),
+            },
+            UiAction::Delete(paths) => {
+                let n = paths.len();
+                jobs::spawn(&self.tx, ctx, move || match workspace::delete(&paths) {
+                    Ok(()) => {
+                        JobResult::ok(format!("{n} file(s) moved to the Recycle Bin")).refreshed()
+                    }
+                    Err(e) => JobResult::err(e).refreshed(),
+                });
+            }
+            UiAction::OpenWith(path) => {
+                if let Err(e) = open::that_detached(&path) {
+                    self.ws.set_status(format!("Opening failed: {e}"), true);
+                }
+            }
+            UiAction::OpenFolder => {
+                let _ = std::fs::create_dir_all(&dir);
+                if let Err(e) = open::that_detached(&dir) {
+                    self.ws.set_status(format!("Cannot open folder: {e}"), true);
+                }
+            }
+            UiAction::OpenLink(url) => {
+                if qr::is_web_link(&url) {
+                    let _ = open::that_detached(url.trim());
+                }
+            }
+            UiAction::Stitch(paths, vertical) => jobs::spawn(&self.tx, ctx, move || {
+                let imgs: Result<Vec<_>, _> = paths
+                    .iter()
+                    .map(|p| image::open(p).map(|i| i.to_rgba8()))
+                    .collect();
+                let out = imgs
+                    .map_err(anyhow::Error::from)
+                    .and_then(|imgs| {
+                        stitch::stitch(&imgs, vertical).ok_or_else(|| anyhow::anyhow!("no images"))
+                    })
+                    .and_then(|img| {
+                        workspace::save_new(&dir, &img, chrono::Local::now().naive_local())
+                    });
+                match out {
+                    Ok(p) => {
+                        let mut r = JobResult::ok("Images combined").refreshed();
+                        r.select = Some(p);
+                        r
+                    }
+                    Err(e) => JobResult::err(e),
+                }
+            }),
+            UiAction::Qr(path) => jobs::spawn(&self.tx, ctx, move || match image::open(&path) {
+                Ok(img) => {
+                    let found = qr::decode(&img.to_rgba8());
+                    let mut r = if found.is_empty() {
+                        JobResult::ok("No QR code found")
+                    } else {
+                        if let Err(e) = jobs::copy_text(&found.join("\n")) {
+                            return JobResult::err(e);
+                        }
+                        JobResult::ok("QR content copied to the clipboard")
+                    };
+                    if !found.is_empty() {
+                        r.qr = Some(found);
+                    }
+                    r
+                }
+                Err(e) => JobResult::err(e),
+            }),
+            UiAction::Document(paths, title) => jobs::spawn(&self.tx, ctx, move || {
+                match htmldoc::create(&dir, &title, &paths) {
+                    Ok(index) => {
+                        let _ = open::that_detached(&index);
+                        JobResult::ok(format!("Document created: {}", index.display()))
+                    }
+                    Err(e) => JobResult::err(e),
+                }
+            }),
+            UiAction::Import(files) => jobs::spawn(&self.tx, ctx, move || {
+                match workspace::import_files(&dir, &files) {
+                    Ok(done) => {
+                        let mut r =
+                            JobResult::ok(format!("{} image(s) added", done.len())).refreshed();
+                        r.select = done.last().cloned();
+                        r
+                    }
+                    Err(e) => JobResult::err(e),
+                }
+            }),
+        }
+    }
+}
+
+impl eframe::App for ScreenCraftApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.drain_events(ctx);
+        self.tick(ctx);
+
+        let warm = Instant::now() >= self.warm_overlay_at;
+        if !warm {
+            ctx.request_repaint_after(self.warm_overlay_at - Instant::now());
+        }
+        if warm || self.overlay.is_active() {
+            match self.overlay.show(ctx) {
+                OverlayOutcome::Running | OverlayOutcome::Cancelled => {}
+                OverlayOutcome::Captured { image, rect } => {
+                    self.last_region = Some(rect);
+                    self.store_capture(ctx, image);
+                }
+                OverlayOutcome::Color(hex) => {
+                    match jobs::copy_text(&hex) {
+                        Ok(()) => self
+                            .ws
+                            .set_status(format!("Colour {hex} copied to the clipboard"), false),
+                        Err(e) => self.ws.set_status(format!("Error: {e}"), true),
+                    }
+                    self.show_main();
+                }
+            }
+        }
+
+        // Das Hauptfenster bleibt bestehen und wird nur verborgen (schnelles Öffnen, REQ-01).
+        let visible = self.main_visible;
+        let (actions, keep_open) = self.ws.show(ctx, visible);
+        if visible {
+            if !keep_open {
+                self.main_visible = false;
+            }
+            for a in actions {
+                self.handle_ui(ctx, a);
+            }
+            if !self.startup_logged {
+                self.startup_logged = true;
+                measure::record("start_bis_hauptfenster_ms", measure::since_start());
+            }
+        }
+
+        let mut saved = false;
+        self.editors.retain_mut(|e| {
+            let r = e.show(ctx);
+            saved |= r.saved;
+            r.keep
+        });
+        if saved {
+            self.ws.refresh();
+        }
+
+        if self.quit {
+            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
+        }
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+}
+
+fn save_dialog(source: &std::path::Path) -> Option<PathBuf> {
+    let stem = source
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Image".into());
+    let mut dlg = rfd::FileDialog::new().set_file_name(format!("{stem}.png"));
+    if let Some(dir) = source.parent() {
+        dlg = dlg.set_directory(dir);
+    }
+    for f in sc_core::export::Format::ALL {
+        use sc_core::export::Format;
+        let exts: &[&str] = match f {
+            Format::Png => &["png"],
+            Format::Jpeg => &["jpg", "jpeg"],
+            Format::Bmp => &["bmp"],
+            Format::Tiff => &["tif", "tiff"],
+            Format::WebP => &["webp"],
+        };
+        dlg = dlg.add_filter(f.label(), exts);
+    }
+    dlg.save_file()
+}

@@ -1,0 +1,27 @@
+[package]
+name = "sc-core"
+description = "Domänenlogik von ScreenCraft, unabhängig von Oberfläche und Windows-API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+image.workspace = true
+tiny-skia.workspace = true
+ab_glyph.workspace = true
+rqrr.workspace = true
+chrono.workspace = true
+dirs.workspace = true
+trash.workspace = true
+
+[dev-dependencies]
+qrcode = { version = "0.14", default-features = false }
+
+[lints]
+workspace = true
