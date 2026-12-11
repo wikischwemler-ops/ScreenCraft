@@ -523,7 +523,7 @@ fn help(painter: &egui::Painter, full: ERect) {
         r,
         12.0,
         Color32::from_rgba_unmultiplied(19, 22, 29, 230),
-        Stroke::new(1.0_f32, crate::theme::BORDER),
+        Stroke::new(1.0_f32, crate::theme::border()),
         StrokeKind::Inside,
     );
     for (i, l) in lines.iter().enumerate() {

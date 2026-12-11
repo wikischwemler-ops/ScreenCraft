@@ -372,7 +372,7 @@ impl WorkspaceUi {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                sc_platform::style::style_own_windows();
+                sc_platform::style::style_own_windows(crate::theme::is_dark());
             }
             self.track_window(ctx, dock_pos);
             self.watch_folder(ctx);
@@ -617,14 +617,14 @@ impl WorkspaceUi {
             .resizable(false)
             .frame(
                 egui::Frame::NONE
-                    .fill(theme::PANEL)
+                    .fill(theme::panel())
                     .inner_margin(egui::Margin::symmetric(14, 18)),
             )
             .show(ctx, |ui| {
                 // brand
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
-                    theme::gradient_rect(ui.painter(), r, 10.0, theme::ACCENT, theme::ACCENT_2);
+                    theme::gradient_rect(ui.painter(), r, 10.0, theme::accent(), theme::accent_2());
                     icons::paint_at(ui.painter(), r.center(), 22.0, Icon::Region, Color32::WHITE);
                     if !compact {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -648,7 +648,7 @@ impl WorkspaceUi {
                             ui.label(
                                 egui::RichText::new("Capture · Annotate · Share")
                                     .font(theme::font(11.5))
-                                    .color(theme::MUTED),
+                                    .color(theme::muted()),
                             );
                         });
                             });
@@ -763,7 +763,7 @@ impl WorkspaceUi {
                         ui.label(
                             egui::RichText::new(format!("{n} captures · {}", human_size(size)))
                                 .font(theme::font(12.0))
-                                .color(theme::FAINT),
+                                .color(theme::faint()),
                         );
                         if !self.shortcuts[3].is_empty() {
                             ui.label(
@@ -772,7 +772,7 @@ impl WorkspaceUi {
                                     self.shortcuts[3]
                                 ))
                                 .font(theme::font(12.0))
-                                .color(theme::FAINT),
+                                .color(theme::faint()),
                             );
                         }
                         for n in &self.notices {
@@ -790,7 +790,7 @@ impl WorkspaceUi {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::NONE
-                    .fill(theme::BG)
+                    .fill(theme::bg())
                     .inner_margin(egui::Margin {
                         left: 26,
                         right: 26,
@@ -807,13 +807,13 @@ impl WorkspaceUi {
                         Vec2::new(14.0 + 8.0 * n.to_string().len() as f32, 22.0),
                         Sense::hover(),
                     );
-                    ui.painter().rect_filled(r, 11.0, theme::SURFACE_HI);
+                    ui.painter().rect_filled(r, 11.0, theme::surface_hi());
                     ui.painter().text(
                         r.center(),
                         Align2::CENTER_CENTER,
                         n.to_string(),
                         theme::font(12.0),
-                        theme::MUTED,
+                        theme::muted(),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if widgets::icon_button(
@@ -871,7 +871,7 @@ impl WorkspaceUi {
                                 ui.label(
                                     egui::RichText::new(&g)
                                         .font(theme::strong(13.0))
-                                        .color(theme::MUTED),
+                                        .color(theme::muted()),
                                 );
                                 ui.add_space(6.0);
                                 last_group = g;
@@ -931,14 +931,14 @@ impl WorkspaceUi {
         painter.rect_filled(
             r,
             theme::R_LG,
-            theme::lerp_color(theme::SURFACE, theme::SURFACE_HI, hover * 0.6),
+            theme::lerp_color(theme::surface(), theme::surface_hi(), hover * 0.6),
         );
         // image area
         let img_area = Rect::from_min_max(
             r.min + Vec2::splat(8.0),
             Pos2::new(r.right() - 8.0, r.top() + 8.0 + (r.width() - 16.0) * 0.62),
         );
-        painter.rect_filled(img_area, theme::R_MD, theme::BG);
+        painter.rect_filled(img_area, theme::R_MD, theme::bg());
         let dims = match self.thumbs.get(&e.path) {
             Some(t) => {
                 let ts = t.tex.size_vec2();
@@ -960,14 +960,14 @@ impl WorkspaceUi {
                 painter.rect_filled(
                     img_area.shrink(1.0),
                     theme::R_MD,
-                    theme::SURFACE_HI.gamma_multiply(0.4 + 0.3 * a),
+                    theme::surface_hi().gamma_multiply(0.4 + 0.3 * a),
                 );
                 icons::paint_at(
                     &painter,
                     img_area.center(),
                     28.0,
                     Icon::Images,
-                    theme::FAINT,
+                    theme::faint(),
                 );
                 self.request(e, false);
                 ui.ctx().request_repaint();
@@ -978,7 +978,7 @@ impl WorkspaceUi {
         let ty = img_area.bottom() + 10.0;
         let name = e.name.clone();
         let max_w = r.width() - 20.0;
-        let galley = painter.layout_no_wrap(name, theme::strong(13.0), theme::TEXT);
+        let galley = painter.layout_no_wrap(name, theme::strong(13.0), theme::text());
         let shown = if galley.size().x > max_w {
             elide(&e.name, max_w, &painter)
         } else {
@@ -989,7 +989,7 @@ impl WorkspaceUi {
             Align2::LEFT_TOP,
             shown,
             theme::strong(13.0),
-            theme::TEXT,
+            theme::text(),
         );
         let mut meta = relative_time(e.taken);
         if let Some((w, h)) = dims {
@@ -1000,7 +1000,7 @@ impl WorkspaceUi {
             Align2::LEFT_TOP,
             meta,
             theme::font(12.0),
-            theme::MUTED,
+            theme::muted(),
         );
 
         // selection frame with gradient and check mark
@@ -1011,12 +1011,13 @@ impl WorkspaceUi {
                 theme::R_LG + 1,
                 Stroke::new(
                     2.5_f32,
-                    theme::lerp_color(theme::ACCENT, theme::ACCENT_2, 0.5).gamma_multiply(sel_t),
+                    theme::lerp_color(theme::accent(), theme::accent_2(), 0.5)
+                        .gamma_multiply(sel_t),
                 ),
                 StrokeKind::Outside,
             );
             let c = Pos2::new(r.left() + 20.0, r.top() + 20.0);
-            painter.circle_filled(c, 11.0 * sel_t, theme::ACCENT);
+            painter.circle_filled(c, 11.0 * sel_t, theme::accent());
             icons::paint_at(&painter, c, 14.0 * sel_t, Icon::Check, Color32::WHITE);
         }
 
@@ -1050,7 +1051,7 @@ impl WorkspaceUi {
                     .interact(br, id.with(*tip), Sense::click())
                     .on_hover_text(*tip);
                 let hc = if bresp.hovered() {
-                    theme::ACCENT_2
+                    theme::accent_2()
                 } else {
                     Color32::WHITE
                 };
@@ -1154,10 +1155,10 @@ impl WorkspaceUi {
             let t = ui.input(|i| i.time) as f32;
             let pulse = 1.0 + 0.04 * (t * 1.6).sin();
             let p = ui.painter();
-            p.circle_filled(r.center(), 60.0 * pulse, theme::ACCENT.gamma_multiply(0.12));
-            p.circle_filled(r.center(), 44.0, theme::ACCENT.gamma_multiply(0.22));
+            p.circle_filled(r.center(), 60.0 * pulse, theme::accent().gamma_multiply(0.12));
+            p.circle_filled(r.center(), 44.0, theme::accent().gamma_multiply(0.22));
             let inner = Rect::from_center_size(r.center(), Vec2::splat(64.0));
-            theme::gradient_rect(p, inner, 18.0, theme::ACCENT, theme::ACCENT_2);
+            theme::gradient_rect(p, inner, 18.0, theme::accent(), theme::accent_2());
             icons::paint_at(p, inner.center(), 34.0, if searching { Icon::Search } else { Icon::Region }, Color32::WHITE);
             ui.ctx().request_repaint();
             ui.add_space(22.0);
@@ -1168,7 +1169,7 @@ impl WorkspaceUi {
             };
             ui.label(egui::RichText::new(title).font(theme::strong(22.0)));
             ui.add_space(4.0);
-            ui.label(egui::RichText::new(text).font(theme::font(14.0)).color(theme::MUTED));
+            ui.label(egui::RichText::new(text).font(theme::font(14.0)).color(theme::muted()));
             ui.add_space(20.0);
             if !searching {
                 if widgets::button(ui, Some(Icon::Region), "Capture region", Kind::Primary, true).clicked() {
@@ -1177,7 +1178,7 @@ impl WorkspaceUi {
                 ui.add_space(10.0);
                 let key = &self.shortcuts[0];
                 if !key.is_empty() {
-                    ui.label(egui::RichText::new(format!("or press {key} anywhere")).font(theme::font(12.5)).color(theme::FAINT));
+                    ui.label(egui::RichText::new(format!("or press {key} anywhere")).font(theme::font(12.5)).color(theme::faint()));
                 }
             }
         });
@@ -1206,8 +1207,8 @@ impl WorkspaceUi {
             .show(ctx, |ui| {
                 ui.set_opacity(shown);
                 egui::Frame::NONE
-                    .fill(theme::SURFACE)
-                    .stroke(Stroke::new(1.0_f32, theme::BORDER))
+                    .fill(theme::surface())
+                    .stroke(Stroke::new(1.0_f32, theme::border()))
                     .corner_radius(18)
                     .shadow(egui::epaint::Shadow {
                         offset: [0, 12],
@@ -1288,7 +1289,7 @@ impl WorkspaceUi {
             theme::R_LG,
             Color32::from_rgba_unmultiplied(13, 15, 20, (220.0 * a) as u8),
         );
-        let dash = Stroke::new(2.0_f32, theme::ACCENT_2.gamma_multiply(a));
+        let dash = Stroke::new(2.0_f32, theme::accent_2().gamma_multiply(a));
         p.add(egui::Shape::dashed_line(
             &[
                 r.left_top(),
@@ -1306,14 +1307,14 @@ impl WorkspaceUi {
             r.center() - Vec2::new(0.0, 26.0),
             44.0,
             Icon::Images,
-            theme::ACCENT_2.gamma_multiply(a),
+            theme::accent_2().gamma_multiply(a),
         );
         p.text(
             r.center() + Vec2::new(0.0, 22.0),
             Align2::CENTER_CENTER,
             "Drop images to add them to your library",
             theme::strong(16.0),
-            theme::TEXT.gamma_multiply(a),
+            theme::text().gamma_multiply(a),
         );
     }
 
@@ -1333,7 +1334,7 @@ impl WorkspaceUi {
             modal(ctx, "Rename", |ui| {
                 ui.label(
                     egui::RichText::new("Without an extension the format stays the same.")
-                        .color(theme::MUTED),
+                        .color(theme::muted()),
                 );
                 ui.add_space(6.0);
                 let r = ui.add(
@@ -1377,7 +1378,7 @@ impl WorkspaceUi {
                     egui::RichText::new(format!(
                         "An HTML page with {n} image(s) in selection order."
                     ))
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
                 );
                 ui.add_space(6.0);
                 ui.add(
@@ -1411,7 +1412,7 @@ impl WorkspaceUi {
             modal(ctx, "QR code", |ui| {
                 for text in &found {
                     egui::Frame::NONE
-                        .fill(theme::BG)
+                        .fill(theme::bg())
                         .corner_radius(theme::R_MD)
                         .inner_margin(10)
                         .show(ui, |ui| {
@@ -1432,7 +1433,7 @@ impl WorkspaceUi {
                     }
                 }
                 ui.label(
-                    egui::RichText::new("The content is on the clipboard.").color(theme::MUTED),
+                    egui::RichText::new("The content is on the clipboard.").color(theme::muted()),
                 );
                 if widgets::button(ui, None, "Close", Kind::Secondary, true).clicked() {
                     close = true;
@@ -1492,7 +1493,7 @@ impl WorkspaceUi {
                             p.circle_stroke(
                                 r.center(),
                                 18.0,
-                                Stroke::new(3.0_f32, theme::SURFACE_HI),
+                                Stroke::new(3.0_f32, theme::surface_hi()),
                             );
                             let a = t * 5.0;
                             p.line_segment(
@@ -1500,7 +1501,7 @@ impl WorkspaceUi {
                                     r.center() + Vec2::angled(a) * 18.0,
                                     r.center() + Vec2::angled(a + 0.9) * 18.0,
                                 ],
-                                Stroke::new(3.0_f32, theme::ACCENT_2),
+                                Stroke::new(3.0_f32, theme::accent_2()),
                             );
                             ui.ctx().request_repaint();
                         }
@@ -1514,7 +1515,7 @@ impl WorkspaceUi {
                         Align2::CENTER_CENTER,
                         name,
                         theme::strong(14.0),
-                        theme::TEXT,
+                        theme::text(),
                     );
                     if let Some(i) = idx {
                         p.text(
@@ -1522,7 +1523,7 @@ impl WorkspaceUi {
                             Align2::CENTER_CENTER,
                             format!("{} / {}", i + 1, count),
                             theme::font(12.0),
-                            theme::MUTED,
+                            theme::muted(),
                         );
                     }
                     p.text(
@@ -1530,7 +1531,7 @@ impl WorkspaceUi {
                         Align2::RIGHT_CENTER,
                         "← → browse · Esc close",
                         theme::font(12.0),
-                        theme::FAINT,
+                        theme::faint(),
                     );
                     let mut on_button = false;
                     // actions for the image shown
@@ -1554,7 +1555,7 @@ impl WorkspaceUi {
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         on_button |= b.hovered();
                         let fill = if b.hovered() {
-                            theme::ACCENT
+                            theme::accent()
                         } else {
                             Color32::from_rgba_unmultiplied(255, 255, 255, 30)
                         };
@@ -1600,7 +1601,7 @@ impl WorkspaceUi {
                         let enabled = target.is_some();
                         on_button |= b.hovered();
                         let fill = if enabled && b.hovered() {
-                            theme::ACCENT
+                            theme::accent()
                         } else {
                             Color32::from_rgba_unmultiplied(
                                 255,
@@ -1613,7 +1614,7 @@ impl WorkspaceUi {
                         let col = if enabled {
                             Color32::WHITE
                         } else {
-                            theme::FAINT
+                            theme::faint()
                         };
                         let d = if left { -1.0 } else { 1.0 };
                         let s = Stroke::new(3.5_f32, col);
@@ -1678,7 +1679,7 @@ fn section(ui: &mut egui::Ui, text: &str) {
     ui.label(
         egui::RichText::new(text)
             .font(theme::strong(11.0))
-            .color(theme::FAINT)
+            .color(theme::faint())
             .extra_letter_spacing(1.2),
     );
     ui.add_space(2.0);
@@ -1689,14 +1690,14 @@ fn divider(ui: &mut egui::Ui) {
     ui.painter().vline(
         r.center().x,
         r.y_range(),
-        Stroke::new(1.0_f32, theme::BORDER),
+        Stroke::new(1.0_f32, theme::border()),
     );
 }
 
 fn notice(ui: &mut egui::Ui, text: &str) {
     egui::Frame::NONE
-        .fill(Color32::from_rgb(52, 40, 20))
-        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(120, 86, 30)))
+        .fill(theme::accent().gamma_multiply(0.12))
+        .stroke(Stroke::new(1.0_f32, theme::accent().gamma_multiply(0.5)))
         .corner_radius(theme::R_MD)
         .inner_margin(10)
         .show(ui, |ui| {
@@ -1704,7 +1705,7 @@ fn notice(ui: &mut egui::Ui, text: &str) {
                 egui::Label::new(
                     egui::RichText::new(text)
                         .font(theme::font(12.0))
-                        .color(Color32::from_rgb(251, 191, 36)),
+                        .color(theme::text()),
                 )
                 .wrap(),
             );
@@ -1717,7 +1718,7 @@ fn elide(text: &str, max_w: f32, painter: &egui::Painter) -> String {
         s.pop();
         let candidate = format!("{s}…");
         if painter
-            .layout_no_wrap(candidate.clone(), theme::strong(13.0), theme::TEXT)
+            .layout_no_wrap(candidate.clone(), theme::strong(13.0), theme::text())
             .size()
             .x
             <= max_w

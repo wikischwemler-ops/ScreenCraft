@@ -7,20 +7,110 @@ use crate::egui::{
     self, epaint, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Pos2, Rect,
     Stroke, Vec2,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-pub const BG: Color32 = Color32::from_rgb(13, 15, 20);
-pub const PANEL: Color32 = Color32::from_rgb(19, 22, 29);
-pub const SURFACE: Color32 = Color32::from_rgb(26, 30, 39);
-pub const SURFACE_HI: Color32 = Color32::from_rgb(34, 39, 51);
-pub const BORDER: Color32 = Color32::from_rgb(42, 48, 62);
-pub const TEXT: Color32 = Color32::from_rgb(232, 235, 242);
-pub const MUTED: Color32 = Color32::from_rgb(139, 147, 167);
-pub const FAINT: Color32 = Color32::from_rgb(92, 100, 120);
-pub const ACCENT: Color32 = Color32::from_rgb(99, 102, 241);
-pub const ACCENT_2: Color32 = Color32::from_rgb(34, 211, 238);
-pub const SUCCESS: Color32 = Color32::from_rgb(52, 211, 153);
-pub const DANGER: Color32 = Color32::from_rgb(248, 113, 113);
+/// Colours of one look.
+struct Palette {
+    bg: Color32,
+    panel: Color32,
+    surface: Color32,
+    surface_hi: Color32,
+    hover: Color32,
+    border: Color32,
+    text: Color32,
+    muted: Color32,
+    faint: Color32,
+    accent: Color32,
+    accent_2: Color32,
+    success: Color32,
+    danger: Color32,
+}
+
+/// Light: white surfaces on soft grey, one warm accent.
+const LIGHT: Palette = Palette {
+    bg: Color32::from_rgb(234, 235, 238),
+    panel: Color32::from_rgb(248, 248, 250),
+    surface: Color32::from_rgb(255, 255, 255),
+    surface_hi: Color32::from_rgb(241, 242, 245),
+    hover: Color32::from_rgb(232, 234, 238),
+    border: Color32::from_rgb(220, 222, 228),
+    text: Color32::from_rgb(30, 32, 36),
+    muted: Color32::from_rgb(100, 106, 118),
+    faint: Color32::from_rgb(150, 155, 166),
+    accent: Color32::from_rgb(234, 96, 24),
+    accent_2: Color32::from_rgb(245, 140, 60),
+    success: Color32::from_rgb(22, 150, 80),
+    danger: Color32::from_rgb(215, 45, 45),
+};
+
+/// Dark: neutral graphite without a blue cast, same warm accent.
+const DARK: Palette = Palette {
+    bg: Color32::from_rgb(22, 22, 24),
+    panel: Color32::from_rgb(30, 30, 33),
+    surface: Color32::from_rgb(38, 38, 42),
+    surface_hi: Color32::from_rgb(48, 48, 53),
+    hover: Color32::from_rgb(58, 58, 64),
+    border: Color32::from_rgb(60, 60, 66),
+    text: Color32::from_rgb(236, 236, 238),
+    muted: Color32::from_rgb(162, 162, 170),
+    faint: Color32::from_rgb(116, 116, 124),
+    accent: Color32::from_rgb(244, 120, 40),
+    accent_2: Color32::from_rgb(250, 160, 80),
+    success: Color32::from_rgb(60, 200, 130),
+    danger: Color32::from_rgb(240, 110, 110),
+};
+
+static IS_DARK: AtomicBool = AtomicBool::new(false);
+
+fn pal() -> &'static Palette {
+    if IS_DARK.load(Ordering::Relaxed) {
+        &DARK
+    } else {
+        &LIGHT
+    }
+}
+
+pub fn is_dark() -> bool {
+    IS_DARK.load(Ordering::Relaxed)
+}
+
+pub fn bg() -> Color32 {
+    pal().bg
+}
+pub fn panel() -> Color32 {
+    pal().panel
+}
+pub fn surface() -> Color32 {
+    pal().surface
+}
+pub fn surface_hi() -> Color32 {
+    pal().surface_hi
+}
+pub fn border() -> Color32 {
+    pal().border
+}
+pub fn text() -> Color32 {
+    pal().text
+}
+pub fn muted() -> Color32 {
+    pal().muted
+}
+pub fn faint() -> Color32 {
+    pal().faint
+}
+pub fn accent() -> Color32 {
+    pal().accent
+}
+pub fn accent_2() -> Color32 {
+    pal().accent_2
+}
+pub fn success() -> Color32 {
+    pal().success
+}
+pub fn danger() -> Color32 {
+    pal().danger
+}
 
 pub const R_SM: u8 = 6;
 pub const R_MD: u8 = 10;
@@ -72,45 +162,51 @@ pub fn install(ctx: &egui::Context) {
         .families
         .insert(FontFamily::Name("strong".into()), strong_family);
     ctx.set_fonts(fonts);
+    apply_look(ctx, is_dark());
+}
 
-    let mut v = egui::Visuals::dark();
-    v.panel_fill = PANEL;
-    v.window_fill = SURFACE;
-    v.extreme_bg_color = BG;
-    v.faint_bg_color = SURFACE;
-    v.override_text_color = Some(TEXT);
-    v.hyperlink_color = ACCENT_2;
-    v.selection.bg_fill = ACCENT.gamma_multiply(0.55);
-    v.selection.stroke = Stroke::new(1.0_f32, ACCENT_2);
+/// Switches between the light and the dark look (also while running).
+pub fn apply_look(ctx: &egui::Context, dark: bool) {
+    IS_DARK.store(dark, Ordering::Relaxed);
+    let p = pal();
+    let mut v = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    v.panel_fill = p.panel;
+    v.window_fill = p.surface;
+    v.extreme_bg_color = p.bg;
+    v.faint_bg_color = p.surface;
+    v.override_text_color = Some(p.text);
+    v.hyperlink_color = p.accent_2;
+    v.selection.bg_fill = p.accent.gamma_multiply(0.55);
+    v.selection.stroke = Stroke::new(1.0_f32, p.accent_2);
     v.window_corner_radius = CornerRadius::same(R_LG);
     v.menu_corner_radius = CornerRadius::same(R_MD);
-    v.window_stroke = Stroke::new(1.0_f32, BORDER);
+    v.window_stroke = Stroke::new(1.0_f32, p.border);
     v.window_shadow = epaint::Shadow {
         offset: [0, 10],
         blur: 30,
         spread: 0,
-        color: Color32::from_black_alpha(110),
+        color: Color32::from_black_alpha(if dark { 110 } else { 40 }),
     };
     v.popup_shadow = v.window_shadow;
     let w = &mut v.widgets;
     for (state, fill, stroke) in [
-        (&mut w.noninteractive, SURFACE, BORDER),
-        (&mut w.inactive, SURFACE_HI, BORDER),
-        (
-            &mut w.hovered,
-            Color32::from_rgb(44, 50, 66),
-            Color32::from_rgb(70, 78, 98),
-        ),
-        (&mut w.active, Color32::from_rgb(52, 58, 76), ACCENT),
-        (&mut w.open, SURFACE_HI, ACCENT),
+        (&mut w.noninteractive, p.surface, p.border),
+        (&mut w.inactive, p.surface_hi, p.border),
+        (&mut w.hovered, p.hover, p.faint),
+        (&mut w.active, p.hover, p.accent),
+        (&mut w.open, p.surface_hi, p.accent),
     ] {
         state.bg_fill = fill;
         state.weak_bg_fill = fill;
         state.bg_stroke = Stroke::new(1.0_f32, stroke);
         state.corner_radius = CornerRadius::same(R_SM + 2);
-        state.fg_stroke = Stroke::new(1.0_f32, TEXT);
+        state.fg_stroke = Stroke::new(1.0_f32, p.text);
     }
-    w.noninteractive.fg_stroke = Stroke::new(1.0_f32, MUTED);
+    w.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.muted);
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
         s.spacing.button_padding = Vec2::new(12.0, 7.0);

@@ -136,8 +136,8 @@ impl SettingsUi {
             .order(egui::Order::Foreground)
             .frame(
                 egui::Frame::window(&ctx.style())
-                    .fill(theme::PANEL)
-                    .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
+                    .fill(theme::panel())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border()))
                     .inner_margin(22),
             )
             .show(ctx, |ui| {
@@ -146,7 +146,7 @@ impl SettingsUi {
                     ui.label(
                         RichText::new(format!("ScreenCraft {APP_VERSION}"))
                             .font(theme::font(12.0))
-                            .color(theme::FAINT),
+                            .color(theme::faint()),
                     );
                 });
                 ui.add_space(8.0);
@@ -161,9 +161,9 @@ impl SettingsUi {
                         RichText::new(text)
                             .font(theme::font(12.5))
                             .color(if *error {
-                                theme::DANGER
+                                theme::danger()
                             } else {
-                                theme::SUCCESS
+                                theme::success()
                             }),
                     );
                 }
@@ -280,7 +280,7 @@ impl SettingsUi {
                     ui.label(
                         RichText::new(*desc)
                             .font(theme::font(11.5))
-                            .color(theme::FAINT),
+                            .color(theme::faint()),
                     );
                 });
                 let waiting = self.recording == Some(i);
@@ -293,20 +293,20 @@ impl SettingsUi {
                     current.clone()
                 };
                 let color = if waiting {
-                    theme::ACCENT_2
+                    theme::accent_2()
                 } else if current.is_empty() {
-                    theme::FAINT
+                    theme::faint()
                 } else {
-                    theme::TEXT
+                    theme::text()
                 };
                 egui::Frame::NONE
-                    .fill(theme::SURFACE)
+                    .fill(theme::surface())
                     .stroke(egui::Stroke::new(
                         1.0_f32,
                         if waiting {
-                            theme::ACCENT_2
+                            theme::accent_2()
                         } else {
-                            theme::BORDER
+                            theme::border()
                         },
                     ))
                     .corner_radius(theme::R_SM)
@@ -340,7 +340,7 @@ impl SettingsUi {
             ui.label(
                 RichText::new(c)
                     .font(theme::font(12.5))
-                    .color(theme::DANGER),
+                    .color(theme::danger()),
             );
         }
         ui.add_space(6.0);
@@ -355,7 +355,7 @@ impl SettingsUi {
                             ui.label(
                                 RichText::new(area)
                                     .font(theme::font(12.0))
-                                    .color(theme::MUTED),
+                                    .color(theme::muted()),
                             );
                             ui.label(RichText::new(keys).font(theme::font(12.0)));
                             ui.end_row();
@@ -380,6 +380,13 @@ impl SettingsUi {
         );
 
         ui.add_space(14.0);
+        heading(ui, "APPEARANCE");
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut d.dark_mode, false, "Light");
+            ui.selectable_value(&mut d.dark_mode, true, "Dark");
+        });
+
+        ui.add_space(14.0);
         heading(ui, "CAPTURE");
         ui.checkbox(
             &mut d.include_cursor,
@@ -402,7 +409,7 @@ impl SettingsUi {
             ui.add(egui::DragValue::new(&mut d.keep_last).range(0..=100_000));
             ui.label(
                 RichText::new("captures (0 = keep all; older ones go to the Recycle Bin)")
-                    .color(theme::FAINT),
+                    .color(theme::faint()),
             );
         });
         ui.horizontal(|ui| {
@@ -499,7 +506,7 @@ fn heading(ui: &mut egui::Ui, text: &str) {
     ui.label(
         RichText::new(text)
             .font(theme::strong(11.5))
-            .color(theme::ACCENT_2)
+            .color(theme::accent_2())
             .extra_letter_spacing(1.2),
     );
     ui.add_space(2.0);
@@ -509,7 +516,7 @@ fn hint(ui: &mut egui::Ui, text: &str) {
     ui.label(
         RichText::new(text)
             .font(theme::font(12.0))
-            .color(Color32::from_rgb(178, 186, 204)),
+            .color(theme::muted()),
     );
 }
 
@@ -518,8 +525,8 @@ fn folder_row(ui: &mut egui::Ui, label: &str, value: &mut Option<PathBuf>, defau
     ui.horizontal(|ui| {
         let shown = value.clone().unwrap_or_else(|| default.clone());
         egui::Frame::NONE
-            .fill(theme::SURFACE)
-            .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
+            .fill(theme::surface())
+            .stroke(egui::Stroke::new(1.0_f32, theme::border()))
             .corner_radius(theme::R_SM)
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {

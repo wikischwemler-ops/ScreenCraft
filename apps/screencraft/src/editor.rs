@@ -296,7 +296,8 @@ const PALETTE: [Color; 8] = [
     Color::WHITE,
 ];
 
-const ACCENT: Color32 = theme::ACCENT_2;
+/// Selection frame and grips on the image (independent of the theme).
+const ACCENT: Color32 = Color32::from_rgb(14, 165, 233);
 
 pub struct Editor {
     pub path: PathBuf,
@@ -314,6 +315,12 @@ pub struct Editor {
     other_width: f32,
     /// Opacity while the highlight tool is active, of the other tools otherwise.
     other_opacity: u8,
+    /// Options window for the tool without a selection.
+    options_open: bool,
+    /// The options window was closed for this selected object.
+    options_closed_for: Option<u64>,
+    /// Designs flyout: tool and its icon rectangle.
+    flyout: Option<(Tool, ERect)>,
     /// Double-click on a step circle: put the cursor into its number field.
     focus_number: bool,
     selected: Option<u64>,
@@ -410,6 +417,9 @@ impl Editor {
             step_next: None,
             other_width: 4.0,
             other_opacity: 40,
+            options_open: false,
+            options_closed_for: None,
+            flyout: None,
             focus_number: false,
             selected: None,
             drag_from: None,
@@ -513,6 +523,8 @@ impl Editor {
         };
         if std::mem::take(&mut self.focus) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            // title bar in the colour of the look
+            sc_platform::style::style_own_windows(theme::is_dark());
         }
 
         // take over finished background renderings
@@ -602,9 +614,9 @@ impl Editor {
             .exact_height(58.0)
             .frame(
                 egui::Frame::NONE
-                    .fill(theme::PANEL)
+                    .fill(theme::panel())
                     .inner_margin(egui::Margin::symmetric(14, 10))
-                    .stroke(Stroke::new(1.0_f32, theme::BORDER)),
+                    .stroke(Stroke::new(1.0_f32, theme::border())),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
@@ -614,7 +626,7 @@ impl Editor {
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default();
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
-                    theme::gradient_rect(ui.painter(), r, 8.0, theme::ACCENT, theme::ACCENT_2);
+                    theme::gradient_rect(ui.painter(), r, 8.0, theme::accent(), theme::accent_2());
                     icons::paint_at(ui.painter(), r.center(), 18.0, Icon::Edit, Color32::WHITE);
                     if !compact {
                         ui.vertical(|ui| {
@@ -633,7 +645,7 @@ impl Editor {
                                     self.project.height()
                                 ))
                                 .font(theme::font(11.5))
-                                .color(theme::MUTED),
+                                .color(theme::muted()),
                             );
                         });
                     }
@@ -674,13 +686,13 @@ impl Editor {
                         self.zoom = Some((zoom_now / 1.25).max(0.05));
                     }
                     let (zr, zresp) = ui.allocate_exact_size(Vec2::new(54.0, 30.0), Sense::click());
-                    ui.painter().rect_filled(zr, theme::R_SM, theme::BG);
+                    ui.painter().rect_filled(zr, theme::R_SM, theme::bg());
                     ui.painter().text(
                         zr.center(),
                         egui::Align2::CENTER_CENTER,
                         format!("{:.0} %", zoom_now * 100.0),
                         theme::font(12.5),
-                        theme::TEXT,
+                        theme::text(),
                     );
                     if zresp.on_hover_text("Actual size").clicked() {
                         self.zoom = Some(1.0);
@@ -761,15 +773,16 @@ impl Editor {
                 });
             });
 
+        self.tool_bar(ctx);
         // tool palette on the left
         egui::SidePanel::left("editor-tools")
             .exact_width(64.0)
             .resizable(false)
             .frame(
                 egui::Frame::NONE
-                    .fill(theme::PANEL)
+                    .fill(theme::panel())
                     .inner_margin(egui::Margin::symmetric(15, 14))
-                    .stroke(Stroke::new(1.0_f32, theme::BORDER)),
+                    .stroke(Stroke::new(1.0_f32, theme::border())),
             )
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical()
@@ -783,55 +796,235 @@ impl Editor {
                                 ui.painter().hline(
                                     r.x_range(),
                                     r.center().y,
-                                    Stroke::new(1.0_f32, theme::BORDER),
+                                    Stroke::new(1.0_f32, theme::border()),
                                 );
                             }
-                            let tip = format!("{label}   ({})", key.name());
-                            if widgets::icon_button(
+                            let has_designs = group_of_tool(*tool).is_some();
+                            let tip = if has_designs {
+                                format!(
+                                    "{label}   ({})\nClick again or right-click for designs",
+                                    key.name()
+                                )
+                            } else {
+                                format!("{label}   ({})", key.name())
+                            };
+                            let r = widgets::icon_button(
                                 ui,
                                 tool_icon(*tool),
                                 &tip,
                                 true,
                                 self.tool == *tool,
-                            )
-                            .clicked()
-                            {
+                            );
+                            if has_designs {
+                                // small corner mark: designs behind this tool
+                                let c = r.rect.right_bottom() - Vec2::new(4.0, 4.0);
+                                ui.painter().add(egui::Shape::convex_polygon(
+                                    vec![c, c - Vec2::new(5.0, 0.0), c - Vec2::new(0.0, 5.0)],
+                                    theme::faint(),
+                                    Stroke::NONE,
+                                ));
+                            }
+                            let again = r.clicked() && self.tool == *tool;
+                            if r.clicked() {
                                 self.set_tool(*tool);
+                            }
+                            if has_designs && (again || r.secondary_clicked()) {
+                                self.set_tool(*tool);
+                                self.flyout = match self.flyout {
+                                    Some((t, _)) if t == *tool => None,
+                                    _ => Some((*tool, r.rect)),
+                                };
                             }
                         }
                     });
             });
 
-        // properties on the right
-        if !compact {
-            egui::SidePanel::right("editor-style")
-                .exact_width(236.0)
-                .resizable(false)
-                .frame(
-                    egui::Frame::NONE
-                        .fill(theme::PANEL)
-                        .inner_margin(egui::Margin::symmetric(18, 18))
-                        .stroke(Stroke::new(1.0_f32, theme::BORDER)),
-                )
-                .show(ctx, |ui| self.style_panel(ctx, ui));
-        } else {
-            egui::TopBottomPanel::bottom("editor-stil-kompakt")
-                .frame(
-                    egui::Frame::NONE
-                        .fill(theme::PANEL)
-                        .inner_margin(egui::Margin::symmetric(14, 8))
-                        .stroke(Stroke::new(1.0_f32, theme::BORDER)),
-                )
-                .show(ctx, |ui| {
-                    ui.horizontal(|ui| self.colour_swatches(ctx, ui, 8));
+        // flyout with the designs of a tool, opened from its icon
+        self.tool_flyout(ctx);
+    }
+
+    /// Slim bar next to the tool rail: colour, size and designs of the active tool.
+    fn tool_bar(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("editor-tool-bar")
+            .exact_height(48.0)
+            .frame(
+                egui::Frame::NONE
+                    .fill(theme::panel())
+                    .inner_margin(egui::Margin::symmetric(14, 6))
+                    .stroke(Stroke::new(1.0_f32, theme::border())),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    self.colour_swatches(ctx, ui, 28.0);
+                    ui.add_space(10.0);
+                    ui.separator();
+                    let blurring = matches!(self.tool, Tool::Blur | Tool::SoftBlur);
+                    let label = if blurring {
+                        "Strength"
+                    } else if self.tool == Tool::Step {
+                        "Size"
+                    } else {
+                        "Stroke"
+                    };
+                    ui.label(RichText::new(label).color(theme::muted()));
+                    ui.spacing_mut().slider_width = 90.0;
+                    let r = ui.add(egui::Slider::new(&mut self.width, 1.0..=16.0).step_by(1.0));
+                    if r.drag_stopped() || (r.changed() && !r.dragged()) {
+                        self.apply_style_to_selected(ctx);
+                    }
+                    if let Some(g) = group_of_tool(self.tool) {
+                        ui.add_space(6.0);
+                        ui.separator();
+                        egui::ScrollArea::horizontal()
+                            .id_salt("tool-bar-designs")
+                            .scroll_bar_visibility(
+                                egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                            )
+                            .max_width((ui.available_width() - 150.0).max(60.0))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| self.design_row(ctx, ui, g));
+                            });
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let label = if self.options_open {
+                            "Hide options"
+                        } else {
+                            "All options"
+                        };
+                        if ui
+                            .button(label)
+                            .on_hover_text("Opacity, dash, shadow, text and image effects")
+                            .clicked()
+                        {
+                            self.options_open = !self.options_open;
+                            self.options_closed_for = None;
+                        }
+                    });
                 });
+            });
+    }
+
+    /// Designs of a group in one row (for the tool bar).
+    fn design_row(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, g: Group) {
+        self.design_gallery(ctx, ui, g);
+    }
+
+    /// Options of the selected object next to it, or of the tool when opened.
+    fn options_window(&mut self, ctx: &egui::Context, view: View, canvas: ERect) {
+        let sel = self
+            .selected
+            .filter(|id| self.options_closed_for != Some(*id))
+            .and_then(|id| self.project.annotations.get(id))
+            .map(|i| i.bounds());
+        if self.moving.is_some() || self.text_edit.is_some() || self.confirm_close {
+            return;
+        }
+        let w = 256.0;
+        let pos = match sel {
+            Some((lo, hi)) => {
+                let r = ERect::from_two_pos(view.to_screen(lo), view.to_screen(hi));
+                let x = if r.right() + 18.0 + w < canvas.right() {
+                    r.right() + 18.0
+                } else if r.left() - 18.0 - w > canvas.left() {
+                    r.left() - 18.0 - w
+                } else {
+                    canvas.right() - w - 12.0
+                };
+                Pos2::new(
+                    x,
+                    r.top().clamp(canvas.top() + 8.0, canvas.bottom() - 200.0),
+                )
+            }
+            None if self.options_open => Pos2::new(canvas.right() - w - 12.0, canvas.top() + 10.0),
+            None => return,
+        };
+        let screen = ctx.screen_rect();
+        let pos = Pos2::new(pos.x, pos.y.min(screen.bottom() - 320.0));
+        let max_h = (screen.bottom() - pos.y - 16.0).max(260.0);
+        let mut close = false;
+        egui::Area::new(self.id.0.with("drawing-options"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(theme::surface())
+                    .stroke(Stroke::new(1.0_f32, theme::border()))
+                    .corner_radius(12.0)
+                    .shadow(egui::epaint::Shadow {
+                        offset: [0, 8],
+                        blur: 24,
+                        spread: 0,
+                        color: Color32::from_black_alpha(if theme::is_dark() { 120 } else { 45 }),
+                    })
+                    .inner_margin(egui::Margin::symmetric(14, 10))
+                    .show(ui, |ui| {
+                        ui.set_width(w - 28.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Drawing options")
+                                    .font(theme::strong(13.0))
+                                    .color(theme::text()),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui
+                                        .small_button("✕")
+                                        .on_hover_text("Hide (the object stays selected)")
+                                        .clicked()
+                                    {
+                                        close = true;
+                                    }
+                                },
+                            );
+                        });
+                        egui::ScrollArea::vertical()
+                            .max_height(max_h - 40.0)
+                            .min_scrolled_height((max_h - 40.0).min(560.0))
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| self.style_panel_inner(ctx, ui));
+                    });
+            });
+        if close {
+            if self.selected.is_some() {
+                self.options_closed_for = self.selected;
+            } else {
+                self.options_open = false;
+            }
         }
     }
 
-    fn style_panel(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| self.style_panel_inner(ctx, ui));
+    /// Designs of a tool in a small window next to its icon.
+    fn tool_flyout(&mut self, ctx: &egui::Context) {
+        let Some((tool, at)) = self.flyout else {
+            return;
+        };
+        let Some(g) = group_of_tool(tool) else {
+            self.flyout = None;
+            return;
+        };
+        let inner = egui::Area::new(self.id.0.with("tool-flyout"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(Pos2::new(at.right() + 10.0, at.top() - 6.0))
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(theme::surface())
+                    .stroke(Stroke::new(1.0_f32, theme::border()))
+                    .corner_radius(12.0)
+                    .inner_margin(10)
+                    .show(ui, |ui| {
+                        ui.set_max_width(250.0);
+                        self.design_gallery(ctx, ui, g);
+                    });
+            });
+        let clicked_outside = ctx.input(|i| i.pointer.any_pressed())
+            && ctx
+                .input(|i| i.pointer.interact_pos())
+                .is_some_and(|p| !inner.response.rect.contains(p) && !at.contains(p));
+        if clicked_outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.flyout = None;
+        }
     }
 
     fn style_panel_inner(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
@@ -840,7 +1033,7 @@ impl Editor {
             ui.label(
                 RichText::new(t)
                     .font(theme::strong(11.0))
-                    .color(theme::MUTED)
+                    .color(theme::muted())
                     .extra_letter_spacing(1.2),
             );
             ui.add_space(2.0);
@@ -869,8 +1062,16 @@ impl Editor {
             || rounded
             || is(Tool::Ellipse, &|s| matches!(s, Shape::Ellipse { .. }));
 
+        // the most used first: designs and the marker number
+        let mut apply = false;
+        if let Some(g) = self.design_group() {
+            heading(ui, "DESIGN");
+            self.design_gallery(ctx, ui, g);
+        }
+        apply |= self.number_section(ctx, ui);
+
         heading(ui, "COLOUR");
-        ui.horizontal_wrapped(|ui| self.colour_swatches(ctx, ui, 4));
+        ui.horizontal_wrapped(|ui| self.colour_swatches(ctx, ui, 30.0));
         heading(
             ui,
             if blurring {
@@ -891,7 +1092,7 @@ impl Editor {
                     .suffix(" px"),
             )
         };
-        let mut apply = fin(&r);
+        apply |= fin(&r);
         if !blurring {
             let (pr, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 22.0), Sense::hover());
@@ -921,7 +1122,7 @@ impl Editor {
                 }
             });
         }
-        ui.label(RichText::new("Opacity").color(theme::TEXT));
+        ui.label(RichText::new("Opacity").color(theme::text()));
         let r = ui.add(egui::Slider::new(&mut self.style.opacity, 10..=100).suffix(" %"));
         apply |= fin(&r);
         ui.horizontal(|ui| {
@@ -952,18 +1153,13 @@ impl Editor {
                 }
             });
         }
-        apply |= self.number_section(ctx, ui);
-        if let Some(g) = self.design_group() {
-            ui.label(RichText::new("Design").color(theme::TEXT));
-            self.design_gallery(ctx, ui, g);
-        }
         if rounded {
-            ui.label(RichText::new("Corners").color(theme::TEXT));
+            ui.label(RichText::new("Corners").color(theme::text()));
             let r = ui.add(egui::Slider::new(&mut self.radius, 0.0..=60.0).step_by(1.0));
             apply |= fin(&r);
         }
         if lens {
-            ui.label(RichText::new("Zoom").color(theme::TEXT));
+            ui.label(RichText::new("Zoom").color(theme::text()));
             let r = ui.add(
                 egui::Slider::new(&mut self.lens_zoom, 1.5..=5.0)
                     .step_by(0.5)
@@ -984,7 +1180,7 @@ impl Editor {
             .map(|i| (i.id, i.style.rotation));
         if let Some((id, current)) = rot_item {
             let mut rot = self.rot_draft.unwrap_or(current);
-            ui.label(RichText::new("Rotation").color(theme::TEXT));
+            ui.label(RichText::new("Rotation").color(theme::text()));
             let r = ui.add(
                 egui::Slider::new(&mut rot, -180.0..=180.0)
                     .step_by(1.0)
@@ -1091,12 +1287,12 @@ impl Editor {
         egui::CollapsingHeader::new(
             RichText::new("IMAGE EFFECTS")
                 .font(theme::strong(11.0))
-                .color(theme::MUTED),
+                .color(theme::muted()),
         )
         .default_open(!fx.is_off())
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Border").color(theme::TEXT));
+                ui.label(RichText::new("Border").color(theme::text()));
                 let r = ui.add(egui::Slider::new(&mut fx.border, 0.0..=40.0).step_by(1.0));
                 busy |= r.dragged();
                 let c = fx.border_color;
@@ -1105,10 +1301,10 @@ impl Editor {
                     fx.border_color = Color::rgb(rgb[0], rgb[1], rgb[2]);
                 }
             });
-            ui.label(RichText::new("Round corners").color(theme::TEXT));
+            ui.label(RichText::new("Round corners").color(theme::text()));
             let r = ui.add(egui::Slider::new(&mut fx.corners, 0.0..=60.0).step_by(1.0));
             busy |= r.dragged();
-            ui.label(RichText::new("Torn edge").color(theme::TEXT));
+            ui.label(RichText::new("Torn edge").color(theme::text()));
             egui::ComboBox::from_id_salt("fx-torn")
                 .selected_text(torn_name(fx.torn))
                 .show_ui(ui, |ui| {
@@ -1124,7 +1320,7 @@ impl Editor {
                 });
             ui.checkbox(&mut fx.shadow, "Shadow around the image");
             ui.add_space(4.0);
-            ui.label(RichText::new("Watermark").color(theme::TEXT));
+            ui.label(RichText::new("Watermark").color(theme::text()));
             let r = ui.add(
                 egui::TextEdit::singleline(&mut fx.watermark)
                     .hint_text("e.g. © Your name")
@@ -1132,7 +1328,7 @@ impl Editor {
             );
             busy |= r.has_focus();
             if !fx.watermark.trim().is_empty() {
-                ui.label(RichText::new("Position").color(theme::TEXT));
+                ui.label(RichText::new("Position").color(theme::text()));
                 egui::ComboBox::from_id_salt("fx-corner")
                     .selected_text(corner_name(fx.watermark_corner))
                     .show_ui(ui, |ui| {
@@ -1146,7 +1342,7 @@ impl Editor {
                             ui.selectable_value(&mut fx.watermark_corner, c, corner_name(c));
                         }
                     });
-                ui.label(RichText::new("Opacity").color(theme::TEXT));
+                ui.label(RichText::new("Opacity").color(theme::text()));
                 let r = ui.add(egui::Slider::new(&mut fx.watermark_opacity, 5..=100).suffix(" %"));
                 busy |= r.dragged();
             }
@@ -1161,25 +1357,25 @@ impl Editor {
         }
     }
 
-    fn colour_swatches(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, _per_row: usize) {
+    fn colour_swatches(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, size: f32) {
         for c in PALETTE {
-            let (rect, r) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
+            let (rect, r) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
             let hover = ui.ctx().animate_bool(r.id.with("h"), r.hovered());
             let fill = c32(c);
             let selected = c == self.color;
-            let radius = 12.0 + 2.0 * hover;
+            let radius = size / 3.0 + 2.0 * hover;
             if selected {
                 ui.painter().circle_stroke(
                     rect.center(),
-                    16.5,
-                    Stroke::new(2.0_f32, theme::ACCENT_2),
+                    size / 2.0 - 1.5,
+                    Stroke::new(2.0_f32, theme::accent_2()),
                 );
             }
             ui.painter().circle_filled(rect.center(), radius, fill);
             ui.painter().circle_stroke(
                 rect.center(),
                 radius,
-                Stroke::new(1.0_f32, Color32::from_white_alpha(40)),
+                Stroke::new(1.0_f32, theme::border()),
             );
             if r.on_hover_text(colour_name(c)).clicked() {
                 self.color = c;
@@ -1290,7 +1486,7 @@ impl Editor {
         let iw = self.project.width() as f32 + pl + pr as f32;
         let ih = self.project.height() as f32 + pt + pb as f32;
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(theme::BG))
+            .frame(egui::Frame::NONE.fill(theme::bg()))
             .show(ctx, |ui| {
                 let avail = ui.available_size();
                 let scale = self.zoom.unwrap_or_else(|| {
@@ -1307,7 +1503,7 @@ impl Editor {
                 while y < bg.bottom() {
                     let mut x = bg.left() + 11.0;
                     while x < bg.right() {
-                        painter.circle_filled(Pos2::new(x, y), 1.0, theme::SURFACE_HI);
+                        painter.circle_filled(Pos2::new(x, y), 1.0, theme::surface_hi());
                         x += step;
                     }
                     y += step;
@@ -1341,17 +1537,19 @@ impl Editor {
                     self.interact(ctx, &resp, view);
                     if self.crop.is_some() || self.tool == Tool::Crop {
                         let hint = "Drag a frame · Enter to crop · Esc to cancel";
-                        let g = painter.layout_no_wrap(hint.into(), theme::font(12.5), theme::TEXT);
+                        let g =
+                            painter.layout_no_wrap(hint.into(), theme::font(12.5), theme::text());
                         let top = ui.clip_rect().top() + 14.0;
                         let r = ERect::from_center_size(
                             Pos2::new(ui.clip_rect().center().x, top + 15.0),
                             g.size() + Vec2::new(28.0, 14.0),
                         );
-                        painter.rect_filled(r, 15.0, theme::SURFACE.gamma_multiply(0.95));
-                        painter.galley(r.min + Vec2::new(14.0, 7.0), g, theme::TEXT);
+                        painter.rect_filled(r, 15.0, theme::surface().gamma_multiply(0.95));
+                        painter.galley(r.min + Vec2::new(14.0, 7.0), g, theme::text());
                     }
                     self.paint_overlays(&painter, view);
                     self.crop_buttons(ctx, view);
+                    self.options_window(ctx, view, ui.clip_rect());
                     self.text_input(ctx, view);
 
                     // zoom with Ctrl+mouse wheel
@@ -1481,8 +1679,8 @@ impl Editor {
             .fixed_pos(Pos2::new(x, y))
             .show(ctx, |ui| {
                 egui::Frame::new()
-                    .fill(theme::PANEL)
-                    .stroke(Stroke::new(1.0_f32, theme::BORDER))
+                    .fill(theme::panel())
+                    .stroke(Stroke::new(1.0_f32, theme::border()))
                     .corner_radius(8.0)
                     .inner_margin(6.0)
                     .show(ui, |ui| {
@@ -1492,7 +1690,7 @@ impl Editor {
                                     egui::Button::new(
                                         RichText::new("✂ Crop").color(Color32::WHITE),
                                     )
-                                    .fill(theme::ACCENT),
+                                    .fill(theme::accent()),
                                 )
                                 .on_hover_text("Cut the image to the frame (Enter)")
                                 .clicked();
@@ -1834,7 +2032,7 @@ impl Editor {
             return false;
         }
         let mut apply = false;
-        ui.label(RichText::new("Counting").color(theme::TEXT));
+        ui.label(RichText::new("Counting").color(theme::text()));
         ui.horizontal(|ui| {
             for (n, label) in [
                 (Numbering::Arabic, "1, 2, 3"),
@@ -1846,7 +2044,7 @@ impl Editor {
                     .changed();
             }
         });
-        ui.label(RichText::new("Form").color(theme::TEXT));
+        ui.label(RichText::new("Form").color(theme::text()));
         ui.horizontal_wrapped(|ui| {
             for (k, label, tip) in [
                 (StepKind::Circle, "Circle", "Round marker"),
@@ -1865,7 +2063,7 @@ impl Editor {
             }
         });
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Label colour").color(theme::TEXT));
+            ui.label(RichText::new("Label colour").color(theme::text()));
             let mut auto = self.style.text_color.is_none();
             if ui
                 .checkbox(&mut auto, "Auto")
@@ -1883,7 +2081,7 @@ impl Editor {
                 }
             }
         });
-        ui.label(RichText::new("Number").color(theme::TEXT));
+        ui.label(RichText::new("Number").color(theme::text()));
         ui.horizontal(|ui| {
             if let Some((id, number)) = sel {
                 let mut n = number;
@@ -1900,7 +2098,7 @@ impl Editor {
                         self.change(ctx, |p| p.annotations.replace(item));
                     }
                 }
-                ui.label(RichText::new("this circle").color(theme::MUTED));
+                ui.label(RichText::new("this circle").color(theme::muted()));
             } else {
                 let auto = self.project.annotations.next_step_number();
                 let mut n = self.step_next.unwrap_or(auto);
@@ -1910,7 +2108,7 @@ impl Editor {
                 if r.changed() {
                     self.step_next = Some(n);
                 }
-                ui.label(RichText::new("next").color(theme::MUTED));
+                ui.label(RichText::new("next").color(theme::muted()));
                 if self.step_next.is_some()
                     && ui
                         .small_button("Auto")
@@ -2216,11 +2414,11 @@ impl Editor {
                 let on = current == Some(n);
                 let hovered = ui.rect_contains_pointer(r);
                 let bg = if on {
-                    theme::ACCENT.gamma_multiply(0.30)
+                    theme::accent().gamma_multiply(0.30)
                 } else if hovered {
-                    theme::SURFACE_HI
+                    theme::surface_hi()
                 } else {
-                    theme::SURFACE
+                    theme::surface()
                 };
                 let p = ui.painter().with_clip_rect(r.expand(7.0));
                 p.rect_filled(r, 6.0, bg);
@@ -2229,9 +2427,9 @@ impl Editor {
                     r,
                     6.0,
                     if on {
-                        Stroke::new(1.5_f32, theme::ACCENT_2)
+                        Stroke::new(1.5_f32, theme::accent_2())
                     } else {
-                        Stroke::new(1.0_f32, theme::BORDER)
+                        Stroke::new(1.0_f32, theme::border())
                     },
                     StrokeKind::Inside,
                 );
@@ -2240,7 +2438,7 @@ impl Editor {
                     egui::Align2::RIGHT_BOTTOM,
                     format!("{}", n + 1),
                     egui::FontId::proportional(10.0),
-                    theme::MUTED,
+                    theme::muted(),
                 );
                 let x = ERect::from_center_size(
                     r.right_top() + Vec2::new(-6.0, 6.0),
@@ -2253,9 +2451,9 @@ impl Editor {
                     p.circle_filled(
                         x.center(),
                         6.0,
-                        if on_x { theme::DANGER } else { theme::BG },
+                        if on_x { theme::danger() } else { theme::bg() },
                     );
-                    p.circle_stroke(x.center(), 6.0, Stroke::new(1.0_f32, theme::MUTED));
+                    p.circle_stroke(x.center(), 6.0, Stroke::new(1.0_f32, theme::muted()));
                     let c = x.center();
                     let k = 2.5;
                     let st = Stroke::new(1.2_f32, Color32::WHITE);
@@ -2284,9 +2482,9 @@ impl Editor {
                     Stroke::new(
                         1.0_f32,
                         if hovered {
-                            theme::ACCENT_2
+                            theme::accent_2()
                         } else {
-                            theme::BORDER
+                            theme::border()
                         },
                     ),
                     StrokeKind::Inside,
@@ -2297,9 +2495,9 @@ impl Editor {
                     "+",
                     egui::FontId::proportional(20.0),
                     if hovered {
-                        theme::ACCENT_2
+                        theme::accent_2()
                     } else {
-                        theme::MUTED
+                        theme::muted()
                     },
                 );
                 if resp
