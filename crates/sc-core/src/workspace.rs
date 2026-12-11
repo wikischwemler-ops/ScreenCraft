@@ -1,13 +1,14 @@
-//! Ablage: Aufnahmen lesen, speichern, umbenennen, löschen, aufräumen (REQ-10 bis REQ-14).
+//! Storage: read, save, rename, delete and clean up captures (REQ-10 to REQ-14).
 
 use crate::document::{remove_project_files, rename_project_files};
 use crate::naming;
 use anyhow::{bail, Context, Result};
+use chrono::TimeZone;
 use image::RgbaImage;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// Bildendungen, die das Hauptfenster anzeigt.
+/// Image extensions shown by the main window.
 pub const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "gif"];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -15,6 +16,9 @@ pub struct Entry {
     pub path: PathBuf,
     pub name: String,
     pub modified: SystemTime,
+    /// Capture time: from the file name, else creation time, else modification time.
+    /// Determines order and day group; editing does not move an image.
+    pub taken: SystemTime,
     pub size: u64,
 }
 
@@ -24,7 +28,7 @@ pub fn is_image(path: &Path) -> bool {
         .is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-/// Alle Bilder im Ordner, neueste zuerst (REQ-12).
+/// All images in the folder, newest first (REQ-12).
 pub fn list(dir: &Path) -> Result<Vec<Entry>> {
     let mut out = Vec::new();
     let rd = match std::fs::read_dir(dir) {
@@ -38,22 +42,27 @@ pub fn list(dir: &Path) -> Result<Vec<Entry>> {
         if !meta.is_file() || !is_image(&path) {
             continue;
         }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        let taken = naming::timestamp_of(&name)
+            .and_then(|t| chrono::Local.from_local_datetime(&t).earliest())
+            .map(SystemTime::from)
+            .or_else(|| meta.created().ok())
+            .unwrap_or(modified);
         out.push(Entry {
-            name: entry.file_name().to_string_lossy().into_owned(),
-            modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+            name,
+            modified,
+            taken,
             size: meta.len(),
             path,
         });
     }
-    out.sort_by(|a, b| {
-        b.modified
-            .cmp(&a.modified)
-            .then_with(|| b.name.cmp(&a.name))
-    });
+    // always newest on top
+    out.sort_by(|a, b| b.taken.cmp(&a.taken).then_with(|| b.name.cmp(&a.name)));
     Ok(out)
 }
 
-/// Filter nach Namensbestandteil, ohne Groß-/Kleinschreibung (REQ-12).
+/// Filter by part of the name, case-insensitive (REQ-12).
 pub fn filter<'a>(entries: &'a [Entry], text: &str) -> Vec<&'a Entry> {
     let needle = text.trim().to_lowercase();
     entries
@@ -62,7 +71,7 @@ pub fn filter<'a>(entries: &'a [Entry], text: &str) -> Vec<&'a Entry> {
         .collect()
 }
 
-/// Speichert eine neue Aufnahme als PNG mit Namensschema (REQ-10).
+/// Saves a new capture as PNG with the naming pattern (REQ-10).
 pub fn save_new(dir: &Path, img: &RgbaImage, now: chrono::NaiveDateTime) -> Result<PathBuf> {
     std::fs::create_dir_all(dir).with_context(|| format!("{} cannot be created", dir.display()))?;
     let path = naming::unique_path(dir, &naming::base_name(now), "png");
@@ -71,7 +80,7 @@ pub fn save_new(dir: &Path, img: &RgbaImage, now: chrono::NaiveDateTime) -> Resu
     Ok(path)
 }
 
-/// Benennt eine Datei um. Ohne Endung bleibt die alte; vorhandene Dateien werden nie überschrieben.
+/// Renames a file. Without an extension the old one is kept; existing files are never overwritten.
 pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf> {
     let new_name = new_name.trim();
     if new_name.is_empty() {
@@ -98,7 +107,7 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf> {
     Ok(target)
 }
 
-/// Verschiebt Dateien samt Bearbeitungsstand in den Papierkorb.
+/// Moves files together with their edit state to the recycle bin.
 pub fn delete(paths: &[PathBuf]) -> Result<()> {
     for p in paths {
         trash::delete(p).with_context(|| format!("{} cannot be deleted", p.display()))?;
@@ -107,8 +116,8 @@ pub fn delete(paths: &[PathBuf]) -> Result<()> {
     Ok(())
 }
 
-/// Ermittelt, welche ScreenCraft-Aufnahmen über `keep_last` hinaus fallen (REQ-14).
-/// Fremde Dateien werden nie erfasst. `keep_last == 0` heißt: nichts löschen.
+/// Determines which ScreenCraft captures fall beyond `keep_last` (REQ-14).
+/// Foreign files are never included. `keep_last == 0` means: delete nothing.
 pub fn cleanup_candidates(entries: &[Entry], keep_last: u32) -> Vec<PathBuf> {
     if keep_last == 0 {
         return Vec::new();
@@ -117,15 +126,16 @@ pub fn cleanup_candidates(entries: &[Entry], keep_last: u32) -> Vec<PathBuf> {
         .iter()
         .filter(|e| naming::is_screencraft_name(&e.name))
         .collect();
-    // Namen enthalten den Zeitstempel; absteigend = neueste zuerst.
-    own.sort_by(|a, b| b.name.cmp(&a.name));
+    // By capture time, newest first. Not by name: `SC_…` and the old
+    // `ScreenCraft_…` do not sort alphabetically by time.
+    own.sort_by(|a, b| b.taken.cmp(&a.taken).then_with(|| b.name.cmp(&a.name)));
     own.into_iter()
         .skip(keep_last as usize)
         .map(|e| e.path.clone())
         .collect()
 }
 
-/// Kopiert Bilddateien in die Ablage, ohne vorhandene zu überschreiben (REQ-13).
+/// Copies image files into the storage folder without overwriting existing ones (REQ-13).
 pub fn import_files(dir: &Path, files: &[PathBuf]) -> Result<Vec<PathBuf>> {
     std::fs::create_dir_all(dir)?;
     let mut out = Vec::new();
@@ -170,48 +180,62 @@ mod tests {
             path: PathBuf::from(name),
             name: name.into(),
             modified: SystemTime::UNIX_EPOCH + Duration::from_secs(secs),
+            taken: SystemTime::UNIX_EPOCH + Duration::from_secs(secs),
             size: 1,
         }
     }
 
     #[test]
-    fn liste_nur_bilder_neueste_zuerst() {
-        let t = Tmp::new("liste");
+    fn list_only_images_newest_first() {
+        let t = Tmp::new("list");
         let img = RgbaImage::new(2, 2);
         img.save(t.0.join("a.png")).unwrap();
         std::thread::sleep(Duration::from_millis(30));
         img.save(t.0.join("b.PNG")).unwrap();
-        std::fs::write(t.0.join("notiz.txt"), "x").unwrap();
-        std::fs::create_dir(t.0.join("ordner.png")).unwrap();
+        std::fs::write(t.0.join("note.txt"), "x").unwrap();
+        std::fs::create_dir(t.0.join("folder.png")).unwrap();
         let names: Vec<_> = list(&t.0).unwrap().into_iter().map(|e| e.name).collect();
         assert_eq!(names, ["b.PNG", "a.png"]);
-        assert!(list(&t.0.join("fehlt")).unwrap().is_empty());
+        assert!(list(&t.0.join("missing")).unwrap().is_empty());
     }
 
     #[test]
-    fn filter_ignoriert_gross_klein() {
-        let es = [entry("Rechnung.png", 1), entry("urlaub.jpg", 2)];
-        assert_eq!(filter(&es, "RECH").len(), 1);
+    fn filter_ignores_case() {
+        let es = [entry("Invoice.png", 1), entry("vacation.jpg", 2)];
+        assert_eq!(filter(&es, "INVO").len(), 1);
         assert_eq!(filter(&es, "  ").len(), 2);
         assert!(filter(&es, "xyz").is_empty());
     }
 
     #[test]
-    fn aufraeumen_nur_eigene_ueber_grenze() {
+    fn cleanup_only_own_beyond_limit() {
         let es = [
             entry("ScreenCraft_2026-11-30_10-00-00.png", 1),
             entry("ScreenCraft_2026-11-30_12-00-00.png", 2),
             entry("ScreenCraft_2026-11-30_11-00-00.png", 3),
-            entry("Urlaub.png", 0),
+            entry("Vacation.png", 0),
         ];
         assert!(cleanup_candidates(&es, 0).is_empty());
-        let weg = cleanup_candidates(&es, 2);
-        assert_eq!(weg, [PathBuf::from("ScreenCraft_2026-11-30_10-00-00.png")]);
+        let gone = cleanup_candidates(&es, 2);
+        assert_eq!(gone, [PathBuf::from("ScreenCraft_2026-11-30_10-00-00.png")]);
         assert!(cleanup_candidates(&es, 10).is_empty());
     }
 
     #[test]
-    fn umbenennen_ohne_ueberschreiben() {
+    fn cleanup_with_old_and_new_prefix() {
+        let es = [
+            entry("ScreenCraft_2026-12-10_10-00-00.png", 1),
+            entry("SC_2026-12-11_10-00-00.png", 2),
+        ];
+        // the old image goes, the new one stays
+        assert_eq!(
+            cleanup_candidates(&es, 1),
+            [PathBuf::from("ScreenCraft_2026-12-10_10-00-00.png")]
+        );
+    }
+
+    #[test]
+    fn rename_without_overwriting() {
         let t = Tmp::new("rename");
         let a = t.0.join("a.png");
         let b = t.0.join("b.png");
@@ -220,14 +244,14 @@ mod tests {
         assert!(rename(&a, "b").is_err());
         assert!(rename(&a, "x/y").is_err());
         assert!(rename(&a, " ").is_err());
-        let c = rename(&a, "neu").unwrap();
-        assert_eq!(c, t.0.join("neu.png"));
+        let c = rename(&a, "new").unwrap();
+        assert_eq!(c, t.0.join("new.png"));
         assert!(c.exists() && !a.exists());
         assert_eq!(std::fs::read_to_string(&b).unwrap(), "b");
     }
 
     #[test]
-    fn neue_aufnahme_und_import() {
+    fn new_capture_and_import() {
         let t = Tmp::new("save");
         let now = chrono::NaiveDate::from_ymd_opt(2026, 11, 30)
             .unwrap()
@@ -241,11 +265,11 @@ mod tests {
         ));
 
         let src = Tmp::new("src");
-        let f = src.0.join("Foto.png");
+        let f = src.0.join("Photo.png");
         RgbaImage::new(1, 1).save(&f).unwrap();
         std::fs::write(src.0.join("x.txt"), "x").unwrap();
         let imported = import_files(&t.0, &[f.clone(), f.clone(), src.0.join("x.txt")]).unwrap();
         assert_eq!(imported.len(), 2);
-        assert!(imported[1].ends_with("Foto_2.png"));
+        assert!(imported[1].ends_with("Photo_2.png"));
     }
 }

@@ -1,6 +1,6 @@
 ---
 name: rust-implementer
-description: Phase 7: Zugewiesene Rust-Module idiomatisch umsetzen, innerhalb der Dateizuständigkeit, mit Tests und ehrlichem Übergabebericht.
+description: Phase 7: Implement assigned Rust modules idiomatically, within the assigned file ownership, with tests and an honest handoff report.
 ---
 
 # Rust Implementer Skill

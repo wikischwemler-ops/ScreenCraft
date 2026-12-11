@@ -1,4 +1,4 @@
-//! Ersatz für `windows-link` 0.2.1 ohne `raw-dylib` (siehe Cargo.toml und ADR-06).
+//! Replacement for `windows-link` 0.2.1 without `raw-dylib` (see Cargo.toml and ADR-06).
 #![no_std]
 
 /// Defines an external function to import.

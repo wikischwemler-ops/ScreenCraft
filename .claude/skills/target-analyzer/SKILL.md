@@ -1,6 +1,6 @@
 ---
 name: target-analyzer
-description: Phase 1-2: Umfang eines eigenständigen Desktop-Nachbaus festlegen. Erstellt scope.md, feature-inventory.md und open-questions.md aus erlaubt zugänglichen Informationen. Nutzen, wenn ein neues Referenzprodukt analysiert wird.
+description: Phase 1-2: Define the scope of an independent desktop rebuild. Produces scope.md, feature-inventory.md and open-questions.md from information accessed with permission. Use when a new reference product is analyzed.
 ---
 
 # Target Analyzer Skill

@@ -1,6 +1,6 @@
-//! Rückgängig und Wiederholen über Zustandskopien (REQ-19).
+//! Undo and redo via state copies (REQ-19).
 
-/// Verlauf für einen klonbaren Zustand.
+/// History for a cloneable state.
 #[derive(Debug, Clone)]
 pub struct History<T: Clone> {
     undo: Vec<T>,
@@ -17,7 +17,7 @@ impl<T: Clone> History<T> {
         }
     }
 
-    /// Vor einer Änderung aufrufen, mit dem Zustand vor der Änderung.
+    /// Call before a change, with the state before the change.
     pub fn record(&mut self, before: T) {
         self.undo.push(before);
         if self.undo.len() > self.limit {
@@ -26,14 +26,14 @@ impl<T: Clone> History<T> {
         self.redo.clear();
     }
 
-    /// Liefert den vorherigen Zustand; `current` wandert auf den Wiederholen-Stapel.
+    /// Returns the previous state; `current` moves onto the redo stack.
     pub fn undo(&mut self, current: T) -> Option<T> {
         let prev = self.undo.pop()?;
         self.redo.push(current);
         Some(prev)
     }
 
-    /// Liefert den zuletzt zurückgenommenen Zustand.
+    /// Returns the most recently undone state.
     pub fn redo(&mut self, current: T) -> Option<T> {
         let next = self.redo.pop()?;
         self.undo.push(current);
@@ -54,7 +54,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn schrittweise_zurueck_und_vor() {
+    fn step_back_and_forward() {
         let mut h = History::new(10);
         let mut s = 0;
         for next in 1..=3 {
@@ -71,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn neue_aenderung_loescht_wiederholen() {
+    fn new_change_clears_redo() {
         let mut h = History::new(10);
         h.record(0);
         let s = h.undo(1).unwrap();
@@ -81,7 +81,7 @@ mod tests {
     }
 
     #[test]
-    fn grenze_verwirft_aelteste() {
+    fn limit_discards_oldest() {
         let mut h = History::new(2);
         h.record(1);
         h.record(2);

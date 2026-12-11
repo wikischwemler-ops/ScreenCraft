@@ -1,42 +1,42 @@
 # ScreenCraft 0.1.0
 
-Erste Version. Windows 11, x64, eine EXE ohne Installation. Oberfläche auf Englisch.
+First release. Windows 11, x64, a single EXE with no installation. User interface in English.
 
-## Enthalten
+## Included
 
-- **Aufnahme:** Bereich ziehen, Fenster oder Bildschirm per Klick, Vollbild, letzter Bereich, verzögerte Aufnahme. Im Aufnahmemodus gibt es Lupe mit Koordinaten und Farbwert, Mauszeiger ein/aus (M) und Farbwähler (C).
-- **Nach der Aufnahme:** PNG in der Ablage, Bild in der Zwischenablage, Hauptfenster mit der neuen Aufnahme.
-- **Hauptfenster:** Galerie nach Tagen gruppiert, Suche, Kartengröße, Mehrfachauswahl, schwebende Aktionsleiste, Kontextmenü, Drag & Drop hinein, Einfügen aus der Zwischenablage. Aktionen: Bearbeiten, Kopieren, Speichern unter (PNG, JPEG, BMP, TIFF, WebP), Umbenennen, Löschen in den Papierkorb, Vorschau, Öffnen mit, QR-Code lesen, untereinander oder nebeneinander zusammenfügen, HTML-Dokument erzeugen.
-- **Editor:** Auswahl, Pfeil, Linie, Rechteck, Ellipse, Text, Schrittnummern, Markieren, Unkenntlich machen, Freihand, Zuschneiden. Dazu Farben und Stärke, Rückgängig/Wiederholen, Zoom, Speichern und Kopieren. Objekte bleiben beim erneuten Öffnen bearbeitbar.
-- **Bedienung:** Symbol im Infobereich (Hauptfenster, Beenden), globale Tastenkürzel, Einzelinstanz, Konfiguration über `%APPDATA%\ScreenCraft\config.toml`.
+- **Capture:** drag a region, click a window or screen, full screen, last region, delayed capture. Capture mode offers a magnifier with coordinates and color value, mouse pointer on/off (M) and a color picker (C).
+- **After capture:** PNG in the capture folder, image on the clipboard, main window showing the new capture.
+- **Main window:** gallery grouped by day, search, card size, multi-select, floating action bar, context menu, drag & drop into the window, paste from the clipboard. Actions: edit, copy, save as (PNG, JPEG, BMP, TIFF, WebP), rename, delete to recycle bin, preview, open with, read QR code, combine vertically or horizontally, generate HTML document.
+- **Editor:** select, arrow, line, rectangle, ellipse, text, step numbers, highlight, obfuscate, freehand, crop. Plus colors and stroke width, undo/redo, zoom, save and copy. Objects stay editable when an image is reopened.
+- **Operation:** icon in the notification area (tray) (main window, exit), global hotkeys, single instance, configuration via `%APPDATA%\ScreenCraft\config.toml`.
 
-## Bewusst nicht enthalten
+## Deliberately not included
 
-Social-Media-Anbindungen, Videofunktionen, Einstellungsdialog und Quick-Capture-Menü (Vorgabe des Nutzers).
+Social media integrations, video features, settings dialog and quick-capture menu (user requirement).
 
-## Bekannte Lücken
+## Known gaps
 
-- Scroll-Aufnahme, OCR, Druck, Cloud- und E-Mail-Weitergabe, mehrere Ablagen, PDF/DOCX-Dokumente, Android, Befehlszeile und weitere Sprachen folgen später, siehe `docs/project/specification.md`.
-- Bereichsauswahl über mehrere Bildschirme hinweg ist nicht möglich.
-- Herausziehen per Drag & Drop aus der Galerie fehlt; stattdessen gibt es Kopieren und Ordner öffnen.
-- Gemischte Bildschirmskalierung ist nicht getestet.
-- Die EXE ist nicht signiert. Windows SmartScreen kann beim ersten Start warnen.
+- Scrolling capture, OCR, printing, cloud and e-mail sharing, multiple capture folders, PDF/DOCX documents, Android, command line and additional languages will follow later, see `docs/project/specification.md`.
+- Selecting a region across multiple monitors is not possible.
+- Dragging images out of the gallery is missing; copy and open folder are available instead.
+- Mixed display scaling has not been tested.
+- The EXE is not signed. Windows SmartScreen may warn on first start.
 
-## Messwerte
+## Measurements
 
-Siehe `docs/project/performance.md`: Start 194–367 ms, Tastenkürzel bis Auswahlrahmen 61–77 ms, UI-Rechenzeit beim Zeichnen unter 0,6 ms je Frame.
+See `docs/project/performance.md`: start 194–367 ms, hotkey to selection frame 61–77 ms, UI CPU time for drawing below 0.6 ms per frame.
 
-## Prüfung
+## Verification
 
-- `cargo fmt --all -- --check`: ohne Abweichung
-- `cargo clippy --workspace --all-targets -- -D warnings`: ohne Befund
-- `cargo test --workspace`: 45 Tests bestanden
-- Manuell im Release-Build: Bereich, Fenster/Bildschirm per Klick, Vollbild, letzter Bereich, Editor mit Pfeil, Rechteck, Schrittnummern, Unkenntlich, Speichern und Kopieren
+- `cargo fmt --all -- --check`: no differences
+- `cargo clippy --workspace --all-targets -- -D warnings`: no findings
+- `cargo test --workspace`: 45 tests passed
+- Manually in the release build: region, window/screen by click, full screen, last region, editor with arrow, rectangle, step numbers, obfuscate, save and copy
 
 ## Build
 
-Toolchain `stable-x86_64-pc-windows-gnu` (siehe `rust-toolchain.toml`), dann `cargo build --release`. Ergebnis: `target/release/ScreenCraft.exe`, etwa 8 MB.
+Toolchain `stable-x86_64-pc-windows-gnu` (see `rust-toolchain.toml`), then `cargo build --release`. Result: `target/release/ScreenCraft.exe`, about 8 MB.
 
-## Lizenzen
+## Licenses
 
-ScreenCraft steht unter der MIT-Lizenz (`LICENSE`). Drittanbieter-Komponenten siehe `docs/release/third-party.md`. Alle sind freizügig lizenziert, eine steht unter MPL-2.0 und wird unverändert genutzt. Die eingebauten egui-Standardschriften stehen unter OFL-1.1 bzw. der Ubuntu-Font-Lizenz. Name, Logo, Symbole und Texte des Referenzprodukts werden nicht verwendet.
+ScreenCraft is licensed under the MIT License (`LICENSE`). For third-party components see `docs/release/third-party.md`. All of them are permissively licensed; one is under MPL-2.0 and is used unmodified. The built-in egui default fonts are under OFL-1.1 and the Ubuntu Font License respectively. The name, logo, icons and texts of the reference product are not used.

@@ -1,8 +1,8 @@
-//! Editor (REQ-18 bis REQ-22).
+//! Editor (REQ-18 to REQ-22).
 //!
-//! Das fertige Bild rendert ein Hintergrund-Thread mit `sc_core::render`. Während eines
-//! Zeichen- oder Verschiebevorgangs zeichnet der UI-Thread nur eine leichte Vorschau,
-//! damit die Bedienung flüssig bleibt.
+//! A background thread renders the final image with `sc_core::render`. During a
+//! drawing or move operation the UI thread only paints a lightweight preview
+//! so that interaction stays smooth.
 
 use crate::egui::{self, Color32, Pos2, Rect as ERect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use crate::icons::{self, Icon};
@@ -111,7 +111,7 @@ impl Editor {
         let rctx = ctx.clone();
         std::thread::spawn(move || {
             while let Ok(mut job) = worker_rx.recv() {
-                // nur den neuesten Auftrag rendern
+                // render only the newest request
                 while let Ok(newer) = worker_rx.try_recv() {
                     job = newer;
                 }
@@ -121,7 +121,7 @@ impl Editor {
                     [img.width() as usize, img.height() as usize],
                     img.as_raw(),
                 );
-                measure::record("editor_rendern_ms", t.elapsed().as_secs_f64() * 1000.0);
+                measure::record("editor_render_ms", t.elapsed().as_secs_f64() * 1000.0);
                 if worker_tx.send((job.0, ci)).is_err() {
                     break;
                 }
@@ -177,7 +177,7 @@ impl Editor {
         if let Some(h) = self.hidden_item {
             p.annotations.remove(h);
         }
-        // Sofortige Anzeige des Grundbilds beim Öffnen, bevor der Hintergrund fertig ist.
+        // Show the base image immediately on open, before the background job is done.
         if self.tex.is_none() {
             let base = &self.project.base;
             let ci = egui::ColorImage::from_rgba_unmultiplied(
@@ -228,7 +228,7 @@ impl Editor {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
 
-        // fertige Hintergrund-Renderings übernehmen
+        // take over finished background renderings
         while let Ok((g, img)) = self.render_rx.try_recv() {
             if g >= self.shown_gen {
                 self.shown_gen = g;
@@ -292,9 +292,9 @@ impl Editor {
                     .iter()
                     .map(|x| f64::from(x.1))
                     .fold(0.0, f64::max);
-                measure::record("editor_zeichnen_bildintervall_ms", avg_dt);
-                measure::record("editor_zeichnen_ui_cpu_mittel_ms", avg_cpu);
-                measure::record("editor_zeichnen_ui_cpu_max_ms", max_cpu);
+                measure::record("editor_paint_frame_interval_ms", avg_dt);
+                measure::record("editor_paint_ui_cpu_mean_ms", avg_cpu);
+                measure::record("editor_paint_ui_cpu_max_ms", max_cpu);
             }
             self.frame_log.clear();
         }
@@ -306,7 +306,7 @@ impl Editor {
 
     fn toolbar(&mut self, ctx: &egui::Context, result: &mut ShowResult) {
         let compact = ctx.screen_rect().width() < 980.0;
-        egui::TopBottomPanel::top("editor-kopf")
+        egui::TopBottomPanel::top("editor-header")
             .exact_height(58.0)
             .frame(
                 egui::Frame::NONE
@@ -469,8 +469,8 @@ impl Editor {
                 });
             });
 
-        // Werkzeugpalette links
-        egui::SidePanel::left("editor-werkzeuge")
+        // tool palette on the left
+        egui::SidePanel::left("editor-tools")
             .exact_width(64.0)
             .resizable(false)
             .frame(
@@ -510,9 +510,9 @@ impl Editor {
                     });
             });
 
-        // Eigenschaften rechts
+        // properties on the right
         if !compact {
-            egui::SidePanel::right("editor-stil")
+            egui::SidePanel::right("editor-style")
                 .exact_width(236.0)
                 .resizable(false)
                 .frame(
@@ -558,7 +558,7 @@ impl Editor {
         if r.drag_stopped() || (r.changed() && !r.dragged()) {
             self.apply_style_to_selected(ctx);
         }
-        // Vorschau der Strichstärke
+        // stroke width preview
         let (pr, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
         ui.painter().line_segment(
             [
@@ -707,7 +707,7 @@ impl Editor {
     }
 }
 
-/// Abbildung zwischen Bildpixeln und Bildschirmpunkten.
+/// Mapping between image pixels and screen points.
 #[derive(Clone, Copy)]
 struct View {
     origin: Pos2,
@@ -737,7 +737,7 @@ impl Editor {
                         .clamp(0.05, 1.0)
                 });
                 self.last_scale = scale;
-                // dezentes Punktraster als Leinwand
+                // subtle dot grid as canvas
                 let bg = ui.max_rect();
                 let painter = ui.painter();
                 let step = 22.0;
@@ -791,7 +791,7 @@ impl Editor {
                     self.paint_overlays(&painter, view);
                     self.text_input(ctx, view);
 
-                    // Zoomen mit Strg+Mausrad
+                    // zoom with Ctrl+mouse wheel
                     let (zoom_delta, hovered) = (ui.input(|i| i.zoom_delta()), resp.hovered());
                     if hovered && (zoom_delta - 1.0).abs() > f32::EPSILON {
                         self.zoom = Some((scale * zoom_delta).clamp(0.05, 8.0));
@@ -807,7 +807,7 @@ impl Editor {
             return;
         }
         if resp.drag_started() {
-            // Druckpunkt, nicht die Position nach Überschreiten der Ziehschwelle
+            // press point, not the position after crossing the drag threshold
             let origin = ctx
                 .input(|i| i.pointer.press_origin())
                 .map(|p| view.to_img(p));
@@ -905,7 +905,7 @@ impl Editor {
         }
     }
 
-    /// Übernimmt Farbe und Stärke des gewählten Objekts in die Werkzeugleiste.
+    /// Copies color and width of the selected object into the toolbar.
     fn sync_style_from(&mut self, id: u64) {
         if let Some(item) = self.project.annotations.get(id) {
             self.color = item.color;
@@ -1005,7 +1005,7 @@ impl Editor {
             });
         if commit {
             if let Some((_, t, _)) = &mut self.text_edit {
-                // Enter hat einen Zeilenumbruch eingefügt; entfernen
+                // Enter inserted a line break; remove it
                 while t.ends_with('\n') {
                     t.pop();
                 }
@@ -1016,7 +1016,7 @@ impl Editor {
         }
     }
 
-    /// Vorschau laufender Vorgänge, Auswahlrahmen und Zuschneiderahmen.
+    /// Preview of ongoing operations, selection frame and crop frame.
     fn paint_overlays(&self, painter: &egui::Painter, view: View) {
         let preview = |shape: Shape| Item {
             id: 0,
@@ -1224,7 +1224,7 @@ impl Editor {
         }
     }
 
-    /// Speichern im Hintergrund: Bild, Bearbeitungsstand, Zwischenablage (REQ-21).
+    /// Saving in the background: image, edit state, clipboard (REQ-21).
     fn save(&mut self, ctx: &egui::Context, close: bool) {
         if self.save_rx.is_some() {
             return;
@@ -1247,10 +1247,7 @@ impl Editor {
                 jobs::copy_image(&img)?;
                 Ok(())
             })();
-            measure::record(
-                "editor_speichern_kopieren_ms",
-                t.elapsed().as_secs_f64() * 1000.0,
-            );
+            measure::record("editor_save_copy_ms", t.elapsed().as_secs_f64() * 1000.0);
             let _ = tx.send(r.map_err(|e| format!("{e:#}")));
             ctx.request_repaint();
         });
@@ -1293,7 +1290,7 @@ fn c32(c: Color) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
 }
 
-/// Leichte Vorschau eines Objekts mit egui-Mitteln.
+/// Lightweight preview of an object using egui.
 fn paint_item(painter: &egui::Painter, view: View, item: &Item, offset: Vec2) {
     let s = |p: Pt| view.to_screen(Pt::new(p.x + offset.x, p.y + offset.y));
     let color = c32(item.color);
