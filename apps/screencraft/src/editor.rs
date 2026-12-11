@@ -12,7 +12,7 @@ use crate::theme;
 use crate::widgets::{self, Kind, ToastKind, Toasts};
 use sc_core::document::{
     rotate_pt, step_radius, Annotations, Color, Corner, Dash, Effects, FontFace, Handle, Heads,
-    Item, Project, Pt, Shape, Style, Torn,
+    Item, Numbering, Project, Pt, Shape, StepKind, Style, Torn,
 };
 use sc_core::geometry::Rect;
 use sc_core::history::History;
@@ -197,8 +197,40 @@ fn default_designs() -> Vec<Design> {
     for c in [red, pink, green, blue, dark] {
         v.push(base(Group::Number, c, 3.0, Style::default()));
     }
-    for c in [Color::YELLOW, pink, green, Color::rgb(125, 211, 252)] {
-        v.push(base(Group::Highlight, c, 18.0, Style::default()));
+    for (c, kind, numbering) in [
+        (red, StepKind::Pin, Numbering::Arabic),
+        (blue, StepKind::Square, Numbering::Letters),
+        (green, StepKind::Pointer, Numbering::Arabic),
+        (dark, StepKind::Circle, Numbering::Roman),
+    ] {
+        v.push(base(
+            Group::Number,
+            c,
+            3.0,
+            st(&|s| {
+                s.step_kind = kind;
+                s.numbering = numbering;
+            }),
+        ));
+    }
+    // see-through colour over an area, visible on dark and light images
+    for c in [
+        Color::YELLOW,
+        pink,
+        green,
+        Color::rgb(125, 211, 252),
+        red,
+        blue,
+    ] {
+        v.push(base(
+            Group::Highlight,
+            c,
+            18.0,
+            st(&|s| {
+                s.tint = true;
+                s.opacity = 40;
+            }),
+        ));
     }
     for g in [Group::Ellipse, Group::Box] {
         for c in [red, pink, green, blue] {
@@ -280,6 +312,8 @@ pub struct Editor {
     step_next: Option<u32>,
     /// Stroke width while a blur tool is active, blur strength otherwise.
     other_width: f32,
+    /// Opacity while the highlight tool is active, of the other tools otherwise.
+    other_opacity: u8,
     /// Double-click on a step circle: put the cursor into its number field.
     focus_number: bool,
     selected: Option<u64>,
@@ -375,6 +409,7 @@ impl Editor {
             text_bg: false,
             step_next: None,
             other_width: 4.0,
+            other_opacity: 40,
             focus_number: false,
             selected: None,
             drag_from: None,
@@ -820,6 +855,8 @@ impl Editor {
             self.tool == t || sel_shape.as_ref().is_some_and(f)
         };
         let rounded = is(Tool::RoundRect, &|s| matches!(s, Shape::RoundRect { .. }));
+        let tintable = is(Tool::Highlight, &|s| matches!(s, Shape::Highlight { .. }));
+        let stepping = is(Tool::Step, &|s| matches!(s, Shape::Step { .. }));
         let lens = is(Tool::Magnify, &|s| matches!(s, Shape::Magnify { .. }));
         let spot = is(Tool::Spotlight, &|s| matches!(s, Shape::Spotlight { .. }));
         // For pixelate and blur the width is the strength of the effect.
@@ -834,7 +871,16 @@ impl Editor {
 
         heading(ui, "COLOUR");
         ui.horizontal_wrapped(|ui| self.colour_swatches(ctx, ui, 4));
-        heading(ui, if blurring { "STRENGTH" } else { "STROKE" });
+        heading(
+            ui,
+            if blurring {
+                "STRENGTH"
+            } else if stepping {
+                "SIZE"
+            } else {
+                "STROKE"
+            },
+        );
         let r = if blurring {
             ui.add(egui::Slider::new(&mut self.width, 1.0..=16.0).step_by(1.0))
                 .on_hover_text("How strongly the area is pixelated or blurred")
@@ -859,6 +905,22 @@ impl Editor {
         }
 
         heading(ui, "STYLE");
+        if tintable {
+            ui.horizontal(|ui| {
+                let was = self.style.tint;
+                apply |= ui
+                    .selectable_value(&mut self.style.tint, false, "Marker")
+                    .on_hover_text("Darkens like a highlighter, best on light images")
+                    .changed();
+                apply |= ui
+                    .selectable_value(&mut self.style.tint, true, "Tint")
+                    .on_hover_text("Lays the colour over the area; Opacity sets how see-through")
+                    .changed();
+                if self.style.tint && !was && self.style.opacity == 100 {
+                    self.style.opacity = 40;
+                }
+            });
+        }
         ui.label(RichText::new("Opacity").color(theme::TEXT));
         let r = ui.add(egui::Slider::new(&mut self.style.opacity, 10..=100).suffix(" %"));
         apply |= fin(&r);
@@ -890,7 +952,7 @@ impl Editor {
                 }
             });
         }
-        self.number_section(ctx, ui);
+        apply |= self.number_section(ctx, ui);
         if let Some(g) = self.design_group() {
             ui.label(RichText::new("Design").color(theme::TEXT));
             self.design_gallery(ctx, ui, g);
@@ -1150,6 +1212,14 @@ impl Editor {
     }
 
     fn set_tool(&mut self, tool: Tool) {
+        let hl = |t: Tool| t == Tool::Highlight;
+        if hl(tool) != hl(self.tool) {
+            // see-through tint opacity does not carry over to other tools
+            std::mem::swap(&mut self.style.opacity, &mut self.other_opacity);
+            if hl(tool) {
+                self.style.tint = true;
+            }
+        }
         let blur = |t: Tool| matches!(t, Tool::Blur | Tool::SoftBlur);
         if blur(tool) != blur(self.tool) {
             // blur strength and stroke width are kept apart
@@ -1398,9 +1468,17 @@ impl Editor {
         }
         let mut apply = false;
         let mut cancel = false;
+        // below the frame; inside it when the frame reaches the bottom of the window
+        let screen = ctx.screen_rect();
+        let y = if r.max.y + 52.0 > screen.max.y {
+            (r.max.y - 48.0).max(r.min.y + 4.0)
+        } else {
+            r.max.y + 8.0
+        };
+        let x = (r.center().x - 80.0).clamp(screen.min.x + 4.0, screen.max.x - 170.0);
         egui::Area::new(self.id.0.with("crop-buttons"))
             .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::new(r.center().x - 80.0, r.max.y + 8.0))
+            .fixed_pos(Pos2::new(x, y))
             .show(ctx, |ui| {
                 egui::Frame::new()
                     .fill(theme::PANEL)
@@ -1471,8 +1549,12 @@ impl Editor {
                 .input(|i| i.pointer.press_origin())
                 .map(|p| view.to_img(p));
             if let Some(p) = origin.or(pos) {
-                let handle = self.handle_at(p, view);
-                let hit = if handle.is_some() {
+                // the crop tool always draws a frame, also over objects
+                let crop = self.tool == Tool::Crop;
+                let handle = if crop { None } else { self.handle_at(p, view) };
+                let hit = if crop {
+                    None
+                } else if handle.is_some() {
                     self.selected
                 } else if self.tool == Tool::Select || self.click_selects() {
                     self.project.annotations.hit_test(p)
@@ -1738,7 +1820,7 @@ impl Editor {
 
     /// Step circles: change the number of the selected one, choose the next number,
     /// renumber all in the order they were placed.
-    fn number_section(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+    fn number_section(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) -> bool {
         let sel = self.selected.and_then(|id| {
             self.project
                 .annotations
@@ -1749,8 +1831,58 @@ impl Editor {
                 })
         });
         if sel.is_none() && self.tool != Tool::Step {
-            return;
+            return false;
         }
+        let mut apply = false;
+        ui.label(RichText::new("Counting").color(theme::TEXT));
+        ui.horizontal(|ui| {
+            for (n, label) in [
+                (Numbering::Arabic, "1, 2, 3"),
+                (Numbering::Letters, "A, B, C"),
+                (Numbering::Roman, "i, ii, iii"),
+            ] {
+                apply |= ui
+                    .selectable_value(&mut self.style.numbering, n, label)
+                    .changed();
+            }
+        });
+        ui.label(RichText::new("Form").color(theme::TEXT));
+        ui.horizontal_wrapped(|ui| {
+            for (k, label, tip) in [
+                (StepKind::Circle, "Circle", "Round marker"),
+                (StepKind::Square, "Square", "Rounded square"),
+                (
+                    StepKind::Pointer,
+                    "Pointer",
+                    "Circle with a tip pointing to a spot",
+                ),
+                (StepKind::Pin, "Pin", "Map pin, the tip marks the spot"),
+            ] {
+                apply |= ui
+                    .selectable_value(&mut self.style.step_kind, k, label)
+                    .on_hover_text(tip)
+                    .changed();
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Label colour").color(theme::TEXT));
+            let mut auto = self.style.text_color.is_none();
+            if ui
+                .checkbox(&mut auto, "Auto")
+                .on_hover_text("Black or white, whichever reads better")
+                .changed()
+            {
+                self.style.text_color = if auto { None } else { Some(Color::WHITE) };
+                apply = true;
+            }
+            if let Some(t) = self.style.text_color {
+                let mut rgb = [t.r, t.g, t.b];
+                if ui.color_edit_button_srgb(&mut rgb).changed() {
+                    self.style.text_color = Some(Color::rgb(rgb[0], rgb[1], rgb[2]));
+                    apply = true;
+                }
+            }
+        });
         ui.label(RichText::new("Number").color(theme::TEXT));
         ui.horizontal(|ui| {
             if let Some((id, number)) = sel {
@@ -1820,6 +1952,7 @@ impl Editor {
             });
             self.step_next = None;
         }
+        apply
     }
 
     /// Design group of the selection, or else of the current tool.
@@ -1940,6 +2073,10 @@ impl Editor {
             && (!w || (a.width - b.width).abs() < 0.05)
             && (a.group != Group::Line || a.arrow == b.arrow)
             && (a.group != Group::Line || !a.arrow || a.style.heads == b.style.heads)
+            && (a.group != Group::Number
+                || (a.style.step_kind == b.style.step_kind
+                    && a.style.numbering == b.style.numbering))
+            && (a.group != Group::Highlight || a.style.tint == b.style.tint)
             && a.style.dash == b.style.dash
             && a.style.opacity == b.style.opacity
             && a.style.shadow == b.style.shadow
@@ -2283,7 +2420,10 @@ impl Editor {
 
     /// Colour of a new object of the active tool.
     fn new_color(&self) -> Color {
-        if matches!(self.tool, Tool::Highlight | Tool::Marker) && self.color == Color::RED {
+        if matches!(self.tool, Tool::Highlight | Tool::Marker)
+            && self.color == Color::RED
+            && !self.style.tint
+        {
             Color::YELLOW
         } else {
             self.color
@@ -2908,6 +3048,23 @@ fn paint_item(painter: &egui::Painter, view: View, item: &Item, offset: Vec2) {
             let head = (w * 4.0).max(12.0 * view.scale).min(len * 0.6);
             let half = head * 0.55;
             let heads = item.style.heads;
+            if heads == Heads::Taper {
+                if let Some(pts) = sc_core::render::taper_points(*from, *to, item.width) {
+                    let pts: Vec<Pos2> = pts.into_iter().map(s).collect();
+                    // concave outline: draw as the shaft quad and the head triangle
+                    painter.add(egui::Shape::convex_polygon(
+                        vec![pts[0], pts[1], pts[5], pts[6]],
+                        color,
+                        Stroke::NONE,
+                    ));
+                    painter.add(egui::Shape::convex_polygon(
+                        vec![pts[2], pts[3], pts[4]],
+                        color,
+                        Stroke::NONE,
+                    ));
+                }
+                return;
+            }
             let open = heads == Heads::Open;
             let start = if heads == Heads::Both {
                 a + u * head
@@ -2960,10 +3117,15 @@ fn paint_item(painter: &egui::Painter, view: View, item: &Item, offset: Vec2) {
             painter.add(egui::Shape::closed_line(pts, stroke));
         }
         Shape::Highlight { a, b } => {
+            let alpha = if item.style.tint {
+                (f32::from(item.style.opacity.clamp(10, 100)) * 2.55) as u8
+            } else {
+                110
+            };
             painter.rect_filled(
                 ERect::from_two_pos(s(*a), s(*b)),
                 0.0,
-                Color32::from_rgba_unmultiplied(item.color.r, item.color.g, item.color.b, 110),
+                Color32::from_rgba_unmultiplied(item.color.r, item.color.g, item.color.b, alpha),
             );
         }
         Shape::Blur { a, b } => {
@@ -2985,18 +3147,31 @@ fn paint_item(painter: &egui::Painter, view: View, item: &Item, offset: Vec2) {
         Shape::Step { center, number } => {
             let c = s(*center);
             let r = step_radius(item.width) * view.scale;
-            painter.circle_filled(c, r, color);
-            painter.circle_stroke(c, r, Stroke::new(2.0 * view.scale, Color32::WHITE));
-            let fg = if item.color.luminance() > 0.6 {
-                Color32::BLACK
-            } else {
-                Color32::WHITE
+            let pts: Vec<Pos2> = sc_core::document::step_outline(
+                *center,
+                step_radius(item.width),
+                item.style.step_kind,
+            )
+            .into_iter()
+            .map(s)
+            .collect();
+            painter.add(egui::Shape::convex_polygon(
+                pts,
+                color,
+                Stroke::new((2.0 * view.scale).max(1.0), Color32::WHITE),
+            ));
+            let fg = match item.style.text_color {
+                Some(t) => c32(t),
+                None if item.color.luminance() > 0.6 => Color32::BLACK,
+                None => Color32::WHITE,
             };
+            let text = sc_core::document::step_label(*number, item.style.numbering);
+            let chars = text.chars().count() as f32;
             painter.text(
                 c,
                 egui::Align2::CENTER_CENTER,
-                number.to_string(),
-                egui::FontId::proportional(r * 1.15),
+                text,
+                egui::FontId::proportional(r * if chars > 2.0 { 2.3 / chars } else { 1.15 }),
                 fg,
             );
         }
