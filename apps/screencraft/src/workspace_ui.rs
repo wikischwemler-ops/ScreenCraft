@@ -111,6 +111,16 @@ pub struct WorkspaceUi {
     window_changed: Option<std::time::Instant>,
     /// Mirror of the setting "open the main window after a capture".
     pub auto_open: bool,
+    /// The docked window had the focus since it was shown (closes when it loses it).
+    had_focus: bool,
+    shown_at: Option<std::time::Instant>,
+    /// When the docked window was last put back into its corner.
+    last_snap: Option<std::time::Instant>,
+    /// Folder check: files added or removed outside ScreenCraft show up by themselves.
+    dir_seen: Option<(std::time::Instant, Option<SystemTime>)>,
+    was_typing: bool,
+    /// Position and size the window was opened with.
+    open_place: Option<([f32; 2], [f32; 2])>,
 }
 
 impl WorkspaceUi {
@@ -187,6 +197,12 @@ impl WorkspaceUi {
             window_saved: WindowState::default(),
             window_changed: None,
             auto_open: false,
+            had_focus: false,
+            shown_at: None,
+            last_snap: None,
+            dir_seen: None,
+            was_typing: false,
+            open_place: None,
         }
     }
 
@@ -278,6 +294,19 @@ impl WorkspaceUi {
 
     /// Shows the main window. It is never destroyed, only hidden; so it opens instantly.
     /// Returns actions and whether it should stay visible.
+    /// The main window was removed: the next show starts fresh (focus tracking,
+    /// pending window state).
+    pub fn mark_hidden(&mut self) {
+        if self.shown {
+            self.shown = false;
+            self.had_focus = false;
+            self.focus_frames = 0;
+            if self.window_changed.is_some() {
+                self.save_window_state();
+            }
+        }
+    }
+
     pub fn show(&mut self, ctx: &egui::Context, visible: bool) -> (Vec<UiAction>, bool) {
         // As in the reference product: bottom right above the notification area of the primary monitor.
         let (dock_pos, dock_size) = popup_place(self.window.size);
@@ -289,6 +318,13 @@ impl WorkspaceUi {
                 self.window.size.unwrap_or(dock_size),
             )
         };
+        // Position and size go into the builder only when the window opens. A builder
+        // that changes every frame makes egui move the window back while the user drags
+        // or resizes it (the window shook and jumped back).
+        if !self.shown || self.open_place.is_none() {
+            self.open_place = Some((pos, size));
+        }
+        let (pos, size) = self.open_place.unwrap_or((pos, size));
         let builder = egui::ViewportBuilder::default()
             .with_title("ScreenCraft")
             .with_position(pos)
@@ -318,6 +354,10 @@ impl WorkspaceUi {
         let focus = self.focus_frames > 0;
         self.focus_frames = self.focus_frames.saturating_sub(1);
         let hide_now = !visible && self.shown;
+        if visible && !self.shown {
+            self.shown_at = Some(std::time::Instant::now());
+            self.had_focus = false;
+        }
         self.shown = visible;
         ctx.show_viewport_immediate(self.id, builder, |ctx, _| {
             if !visible {
@@ -334,10 +374,30 @@ impl WorkspaceUi {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 sc_platform::style::style_own_windows();
             }
-            self.track_window(ctx, pos);
+            self.track_window(ctx, dock_pos);
+            self.watch_folder(ctx);
             let mut actions = Vec::new();
             self.ui(ctx, &mut actions);
-            let close = ctx.input(|i| i.viewport().close_requested());
+            let mut close = ctx.input(|i| i.viewport().close_requested());
+            // Docked like a pop-up: a click elsewhere (desktop, other window) closes it.
+            let focused = ctx.input(|i| i.viewport().focused);
+            let settled = self
+                .shown_at
+                .is_some_and(|t| t.elapsed() > std::time::Duration::from_millis(600));
+            if focused == Some(true) {
+                self.had_focus = true;
+            } else if focused == Some(false)
+                && self.window.docked
+                && self.had_focus
+                && settled
+                && !self.settings.open
+                && self.rename.is_none()
+                && self.doc_title.is_none()
+                // our own windows (editor, capture mode, helper window) do not count
+                && sc_platform::foreground_is_foreign()
+            {
+                close = true;
+            }
             (actions, !close)
         })
     }
@@ -355,6 +415,16 @@ impl WorkspaceUi {
             self.window_saved.size = Some(size);
         }
         if self.window.docked {
+            // Never fight the user while the window is dragged or resized: snap back once
+            // the mouse is released, and give Windows time to apply the last move.
+            if sc_platform::left_button_down()
+                || self
+                    .last_snap
+                    .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(400))
+            {
+                ctx.request_repaint_after(std::time::Duration::from_millis(120));
+                return;
+            }
             let moved =
                 (outer.min.x - dock_pos[0]).abs() > 3.0 || (outer.min.y - dock_pos[1]).abs() > 3.0;
             let resized = self.window.size.is_some_and(|s| s != size);
@@ -363,8 +433,10 @@ impl WorkspaceUi {
                 self.window.size = Some(size);
                 self.window_changed = Some(std::time::Instant::now());
                 let (p, _) = popup_place(Some(size));
+                self.last_snap = Some(std::time::Instant::now());
                 ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(p[0], p[1])));
             } else if moved {
+                self.last_snap = Some(std::time::Instant::now());
                 ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(
                     dock_pos[0],
                     dock_pos[1],
@@ -385,6 +457,22 @@ impl WorkspaceUi {
                 ctx.request_repaint_after(std::time::Duration::from_millis(900));
             }
         }
+    }
+
+    /// Re-reads the library when the folder changed (checked every 1.5 s while shown).
+    fn watch_folder(&mut self, ctx: &egui::Context) {
+        let due = self
+            .dir_seen
+            .is_none_or(|(t, _)| t.elapsed() > std::time::Duration::from_millis(1500));
+        if due {
+            let stamp = std::fs::metadata(&self.dir).and_then(|m| m.modified()).ok();
+            let changed = self.dir_seen.is_some_and(|(_, old)| old != stamp);
+            self.dir_seen = Some((std::time::Instant::now(), stamp));
+            if changed {
+                self.refresh();
+            }
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(1600));
     }
 
     fn set_docked(&mut self, ctx: &egui::Context, docked: bool) {
@@ -412,7 +500,14 @@ impl WorkspaceUi {
             || self.doc_title.is_some()
             || self.large.is_some()
             || self.qr.is_some();
-        let typing = ctx.memory(|m| m.focused().is_some());
+        // A text field that had the focus last frame counts too: Escape removes the
+        // focus before this check, and then closed the whole window.
+        let focused_now = ctx.memory(|m| m.focused().is_some());
+        let typing = focused_now || self.was_typing;
+        if self.was_typing && !focused_now && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.filter.clear();
+        }
+        self.was_typing = focused_now;
         let width = ctx.screen_rect().width();
         let compact = width < 860.0;
 
@@ -821,9 +916,10 @@ impl WorkspaceUi {
         if !ui.is_rect_visible(rect) {
             return;
         }
-        let hover = ui
-            .ctx()
-            .animate_bool_with_time(id.with("h"), resp.hovered(), 0.12);
+        // pointer over the card, also over its quick buttons (those take the hover
+        // from the card; using resp.hovered() made the card drop and the bar vanish)
+        let over = ui.rect_contains_pointer(rect) && ui.ctx().dragged_id().is_none();
+        let hover = ui.ctx().animate_bool_with_time(id.with("h"), over, 0.12);
         let selected = self.selected.contains(&e.path);
         let sel_t = ui
             .ctx()
@@ -1377,10 +1473,11 @@ impl WorkspaceUi {
                         Some((id, size)) => {
                             // room for the browse arrows and the action bar
                             let area = Rect::from_min_max(
-                                r.min + Vec2::new(96.0, 70.0),
-                                r.max - Vec2::new(96.0, 96.0),
+                                r.min + Vec2::new(64.0, 44.0),
+                                r.max - Vec2::new(64.0, 58.0),
                             );
-                            let s = (area.width() / size.x).min(area.height() / size.y).min(1.0);
+                            // small captures are shown larger too (up to 2x), large ones fit
+                            let s = (area.width() / size.x).min(area.height() / size.y).min(2.0);
                             let ir = Rect::from_center_size(area.center(), size * s);
                             theme::shadow(p, ir, 4, 1.0);
                             p.image(
@@ -1413,7 +1510,7 @@ impl WorkspaceUi {
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default();
                     p.text(
-                        Pos2::new(r.center().x, r.top() + 28.0),
+                        Pos2::new(r.center().x, r.top() + 16.0),
                         Align2::CENTER_CENTER,
                         name,
                         theme::strong(14.0),
@@ -1421,7 +1518,7 @@ impl WorkspaceUi {
                     );
                     if let Some(i) = idx {
                         p.text(
-                            Pos2::new(r.center().x, r.top() + 50.0),
+                            Pos2::new(r.center().x, r.top() + 33.0),
                             Align2::CENTER_CENTER,
                             format!("{} / {}", i + 1, count),
                             theme::font(12.0),
@@ -1429,9 +1526,9 @@ impl WorkspaceUi {
                         );
                     }
                     p.text(
-                        Pos2::new(r.center().x, r.bottom() - 18.0),
-                        Align2::CENTER_CENTER,
-                        "← → to browse · click or Esc to close",
+                        Pos2::new(r.right() - 16.0, r.bottom() - 26.0),
+                        Align2::RIGHT_CENTER,
+                        "← → browse · Esc close",
                         theme::font(12.0),
                         theme::FAINT,
                     );
@@ -1443,13 +1540,13 @@ impl WorkspaceUi {
                         (Icon::SaveAs, "Save as …"),
                         (Icon::Explorer, "Show in Explorer"),
                     ];
-                    let bw = 150.0;
+                    let bw = 138.0;
                     let total = bar_items.len() as f32 * (bw + 8.0) - 8.0;
                     let mut x = r.center().x - total / 2.0;
                     for (icon, label) in bar_items {
                         let br = Rect::from_min_size(
-                            Pos2::new(x, r.bottom() - 74.0),
-                            Vec2::new(bw, 36.0),
+                            Pos2::new(x, r.bottom() - 44.0),
+                            Vec2::new(bw, 32.0),
                         );
                         x += bw + 8.0;
                         let b = ui
@@ -1491,13 +1588,13 @@ impl WorkspaceUi {
                     for (left, target) in [(true, prev), (false, next)] {
                         let c = Pos2::new(
                             if left {
-                                r.left() + 44.0
+                                r.left() + 32.0
                             } else {
-                                r.right() - 44.0
+                                r.right() - 32.0
                             },
                             r.center().y,
                         );
-                        let br = Rect::from_center_size(c, Vec2::splat(64.0));
+                        let br = Rect::from_center_size(c, Vec2::splat(52.0));
                         let id = egui::Id::new(("preview-browse", left));
                         let b = ui.interact(br, id, Sense::click());
                         let enabled = target.is_some();
@@ -1512,7 +1609,7 @@ impl WorkspaceUi {
                                 if enabled { 60 } else { 12 },
                             )
                         };
-                        p.circle_filled(c, 30.0, fill);
+                        p.circle_filled(c, 24.0, fill);
                         let col = if enabled {
                             Color32::WHITE
                         } else {

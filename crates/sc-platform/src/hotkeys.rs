@@ -30,7 +30,7 @@ pub struct Recorded {
 pub const VK_ESCAPE: u16 = 0x1B;
 
 #[cfg(windows)]
-pub use imp::{install, set_bindings, start_recording, stop_recording, take_recorded};
+pub use imp::{diag, install, set_bindings, start_recording, stop_recording, take_recorded};
 
 #[cfg(windows)]
 mod imp {
@@ -51,14 +51,15 @@ mod imp {
         },
     };
 
-    type Callback = Box<dyn Fn(u32) + Send>;
+    type Callback = std::sync::Arc<dyn Fn(u32) + Send + Sync>;
 
     struct State {
         bindings: Vec<Binding>,
         callback: Callback,
         /// Key of the last matched shortcut and when it was last seen (auto-repeat filter).
         held: Option<(u32, std::time::Instant)>,
-        log: Option<std::fs::File>,
+        /// Last key-down of a watched key (some keyboards send only key-up for Print).
+        last_down: Option<(u32, std::time::Instant)>,
         /// Settings window waits for a new shortcut: the next key is reported, not matched.
         recording: bool,
         recorded: Option<super::Recorded>,
@@ -113,14 +114,49 @@ mod imp {
         (unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000) != 0
     }
 
-    fn log_line(st: &mut State, text: std::fmt::Arguments) {
-        if let Some(f) = st.log.as_mut() {
-            use std::io::Write;
-            let ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis())
-                .unwrap_or(0);
-            let _ = writeln!(f, "{ms} {text}");
+    /// Small diagnosis log of shortcut keys only (never other keys).
+    static LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
+    const LOG_LIMIT: u64 = 256 * 1024;
+
+    fn open_log() {
+        let path = std::env::var_os("SCREENCRAFT_KEYLOG")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("LOCALAPPDATA").map(|d| {
+                    std::path::PathBuf::from(d)
+                        .join("ScreenCraft")
+                        .join("hotkeys.log")
+                })
+            });
+        let Some(path) = path else { return };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // start over when the file got large
+        let big = std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_LIMIT);
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(!big)
+            .truncate(big)
+            .open(&path)
+            .ok();
+        if let Ok(mut g) = LOG.lock() {
+            *g = file;
+        }
+    }
+
+    /// Writes one line to the diagnosis log; never blocks (skips when busy).
+    pub fn diag(text: std::fmt::Arguments) {
+        if let Ok(mut g) = LOG.try_lock() {
+            if let Some(f) = g.as_mut() {
+                use std::io::Write;
+                let ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0);
+                let _ = writeln!(f, "{ms} {text}");
+            }
         }
     }
 
@@ -128,10 +164,13 @@ mod imp {
         if code >= 0 {
             let kb = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
             let msg = wparam.0 as u32;
-            if let Ok(mut guard) = STATE.lock() {
+            let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+            let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+            let mut fire: Option<(u32, bool, Callback)> = None;
+            let mut swallow = false;
+            // Never wait inside the hook: Windows removes hooks that answer too slowly.
+            if let Ok(mut guard) = STATE.try_lock() {
                 if let Some(st) = guard.as_mut() {
-                    let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-                    let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
                     if st.recording && is_down && !MODIFIERS.contains(&kb.vkCode) {
                         st.recording = false;
                         st.recorded = Some(super::Recorded {
@@ -145,17 +184,9 @@ mod imp {
                         return LRESULT(1);
                     }
                     let watched = st.bindings.iter().any(|b| u32::from(b.vk) == kb.vkCode);
-                    if watched && is_down {
-                        let now = std::time::Instant::now();
-                        if let Some((vk, last)) = st.held {
-                            if vk == kb.vkCode && now.duration_since(last) < REPEAT_GAP {
-                                st.held = Some((vk, now));
-                                return LRESULT(1);
-                            }
-                        }
-                        let ctrl = down(0x11);
-                        let alt = down(0x12);
-                        let shift = down(0x10);
+                    let now = std::time::Instant::now();
+                    let matching = |st: &State| {
+                        let (ctrl, alt, shift) = (down(0x11), down(0x12), down(0x10));
                         let win = down(0x5B) || down(0x5C);
                         let hit = st
                             .bindings
@@ -168,32 +199,70 @@ mod imp {
                                     && b.win == win
                             })
                             .copied();
-                        log_line(
-                            st,
-                            format_args!(
-                                "down vk={:#04x} scan={:#04x} flags={:#x} ctrl={ctrl} alt={alt} shift={shift} win={win} hit={:?}",
-                                kb.vkCode, kb.scanCode, kb.flags.0, hit.map(|b| b.id)
-                            ),
-                        );
+                        (hit, ctrl, alt, shift, win)
+                    };
+                    if watched && is_down {
+                        st.last_down = Some((kb.vkCode, now));
+                        let repeat = st.held.is_some_and(|(vk, last)| {
+                            vk == kb.vkCode && now.duration_since(last) < REPEAT_GAP
+                        });
+                        if repeat {
+                            st.held = Some((kb.vkCode, now));
+                            return LRESULT(1);
+                        }
+                        let (hit, ctrl, alt, shift, win) = matching(st);
+                        diag(format_args!(
+                            "hook down vk={:#04x} scan={:#04x} flags={:#x} ctrl={ctrl} alt={alt} shift={shift} win={win} hit={:?}",
+                            kb.vkCode, kb.scanCode, kb.flags.0, hit.map(|b| b.id)
+                        ));
                         if let Some(b) = hit {
                             st.held = Some((kb.vkCode, now));
-                            if b.win {
-                                unsafe {
-                                    keybd_event(0xE8, 0, KEYBD_EVENT_FLAGS(0), 0);
-                                    keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
-                                }
-                            }
-                            (st.callback)(b.id);
-                            return LRESULT(1);
+                            fire = Some((b.id, b.win, st.callback.clone()));
                         }
                     } else if watched && is_up {
-                        log_line(st, format_args!("up   vk={:#04x}", kb.vkCode));
+                        let had_down = st.last_down.is_some_and(|(vk, t)| {
+                            vk == kb.vkCode && now.duration_since(t).as_secs() < 3
+                        });
                         if st.held.is_some_and(|(vk, _)| vk == kb.vkCode) {
                             st.held = None;
-                            return LRESULT(1);
+                            swallow = true;
+                            diag(format_args!("hook up   vk={:#04x}", kb.vkCode));
+                        } else if !had_down {
+                            // key-up without key-down: count it as a press
+                            let (hit, ..) = matching(st);
+                            diag(format_args!(
+                                "hook up-only vk={:#04x} hit={:?}",
+                                kb.vkCode,
+                                hit.map(|b| b.id)
+                            ));
+                            if let Some(b) = hit {
+                                fire = Some((b.id, b.win, st.callback.clone()));
+                            }
+                        } else {
+                            diag(format_args!(
+                                "hook up   vk={:#04x} (not a shortcut)",
+                                kb.vkCode
+                            ));
                         }
+                        st.last_down = None;
                     }
                 }
+            } else {
+                diag(format_args!("hook busy, key {:#04x} passed on", kb.vkCode));
+            }
+            if let Some((id, win, cb)) = fire {
+                if win {
+                    // a dummy key keeps the Start menu from opening after Win+key
+                    unsafe {
+                        keybd_event(0xE8, 0, KEYBD_EVENT_FLAGS(0), 0);
+                        keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+                    }
+                }
+                cb(id);
+                return LRESULT(1);
+            }
+            if swallow {
+                return LRESULT(1);
             }
         }
         unsafe { CallNextHookEx(HHOOK::default(), code, wparam, lparam) }
@@ -201,30 +270,27 @@ mod imp {
 
     /// Windows silently removes a low-level hook that once answered too slowly
     /// (LowLevelHooksTimeout). Re-installing it regularly keeps the shortcut alive.
-    const REHOOK_MS: u32 = 30_000;
+    const REHOOK_MS: u32 = 10_000;
 
     pub fn install(
         bindings: Vec<Binding>,
-        callback: impl Fn(u32) + Send + 'static,
+        callback: impl Fn(u32) + Send + Sync + 'static,
     ) -> anyhow::Result<()> {
         use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, MSG};
         {
             let mut guard = STATE
                 .lock()
                 .map_err(|_| anyhow::anyhow!("hook state poisoned"))?;
-            // SCREENCRAFT_KEYLOG=<file> writes every press of a shortcut key (diagnosis).
-            let log = std::env::var_os("SCREENCRAFT_KEYLOG").and_then(|p| {
-                std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(p)
-                    .ok()
-            });
+            open_log();
+            diag(format_args!(
+                "start, shortcuts: {:?}",
+                bindings.iter().map(|b| (b.id, b.vk)).collect::<Vec<_>>()
+            ));
             *guard = Some(State {
                 bindings,
-                callback: Box::new(callback),
+                callback: std::sync::Arc::new(callback),
                 held: None,
-                log,
+                last_down: None,
                 recording: false,
                 recorded: None,
             });
@@ -255,9 +321,12 @@ mod imp {
                     let _ = SetTimer(None, 0, REHOOK_MS, None);
                     while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                         if msg.message == WM_TIMER {
-                            if let Ok(h) = hook_now() {
-                                let _ = UnhookWindowsHookEx(hook);
-                                hook = h;
+                            match hook_now() {
+                                Ok(h) => {
+                                    let _ = UnhookWindowsHookEx(hook);
+                                    hook = h;
+                                }
+                                Err(e) => diag(format_args!("re-hook failed: {e}")),
                             }
                             continue;
                         }

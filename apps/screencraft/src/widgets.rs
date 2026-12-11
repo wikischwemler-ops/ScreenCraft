@@ -244,6 +244,10 @@ pub fn search_field(ui: &mut Ui, text: &mut String, width: f32) -> Response {
             .hint_text(egui::RichText::new("Search captures …").color(theme::FAINT))
             .vertical_align(egui::Align::Center),
     );
+    let resp = resp.on_hover_text(
+        "Plain text, wildcards (* any text, ? one character, e.g. *11_11*11-15*)\n\
+         or a regular expression, e.g. /^SC_2026-12-\\d+/",
+    );
     if resp.has_focus() {
         p.rect_stroke(
             rect,

@@ -11,8 +11,8 @@ use crate::measure;
 use crate::theme;
 use crate::widgets::{self, Kind, ToastKind, Toasts};
 use sc_core::document::{
-    rotate_pt, step_radius, Color, Corner, Dash, Effects, FontFace, Handle, Heads, Item, Project,
-    Pt, Shape, Style, Torn,
+    rotate_pt, step_radius, Annotations, Color, Corner, Dash, Effects, FontFace, Handle, Heads,
+    Item, Project, Pt, Shape, Style, Torn,
 };
 use sc_core::geometry::Rect;
 use sc_core::history::History;
@@ -70,6 +70,20 @@ const TOOLS: [(Tool, &str, egui::Key); 17] = [
 /// Drawing options used for new objects ("Set as default"); kept while the app runs.
 static DEFAULT_STYLE: Mutex<Option<(Color, f32, Style)>> = Mutex::new(None);
 
+/// Ready-made designs for arrows and lines: name, arrow (else line), heads, line type, width.
+const LINE_DESIGNS: [(&str, bool, Heads, Dash, Option<f32>); 10] = [
+    ("Arrow", true, Heads::End, Dash::Solid, None),
+    ("Bold arrow", true, Heads::End, Dash::Solid, Some(8.0)),
+    ("Open arrow", true, Heads::Open, Dash::Solid, None),
+    ("Double arrow", true, Heads::Both, Dash::Solid, None),
+    ("Pointer with dot", true, Heads::Dot, Dash::Solid, None),
+    ("Dashed arrow", true, Heads::End, Dash::Dashed, None),
+    ("Dotted arrow", true, Heads::End, Dash::Dotted, None),
+    ("Line", false, Heads::End, Dash::Solid, None),
+    ("Dashed line", false, Heads::End, Dash::Dashed, None),
+    ("Dotted line", false, Heads::End, Dash::Dotted, None),
+];
+
 const PALETTE: [Color; 8] = [
     Color::RED,
     Color::rgb(234, 88, 12),
@@ -126,6 +140,8 @@ pub struct Editor {
     render_tx: Sender<(u64, Project)>,
     render_rx: Receiver<(u64, egui::ColorImage)>,
     dirty: bool,
+    /// State at open or last save: undo back to it means nothing is left to save.
+    clean: (Annotations, Effects, (u32, u32)),
     zoom: Option<f32>,
     save_rx: Option<Receiver<Result<(), String>>>,
     close_after_save: bool,
@@ -167,6 +183,11 @@ impl Editor {
             }
         });
         let id = egui::ViewportId::from_hash_of(("screencraft-editor", &path));
+        let clean = (
+            project.annotations.clone(),
+            project.effects.clone(),
+            project.base.dimensions(),
+        );
         let mut ed = Self {
             path,
             id,
@@ -200,6 +221,7 @@ impl Editor {
             render_tx,
             render_rx,
             dirty: false,
+            clean,
             zoom: None,
             save_rx: None,
             close_after_save: false,
@@ -295,6 +317,11 @@ impl Editor {
                 match r {
                     Ok(()) => {
                         self.dirty = false;
+                        self.clean = (
+                            self.project.annotations.clone(),
+                            self.project.effects.clone(),
+                            self.project.base.dimensions(),
+                        );
                         result.saved = true;
                         self.status = Some(("Saved and copied to the clipboard".into(), false));
                         if self.close_after_save {
@@ -618,6 +645,7 @@ impl Editor {
         let rounded = is(Tool::RoundRect, &|s| matches!(s, Shape::RoundRect { .. }));
         let lens = is(Tool::Magnify, &|s| matches!(s, Shape::Magnify { .. }));
         let spot = is(Tool::Spotlight, &|s| matches!(s, Shape::Spotlight { .. }));
+        let line_like = arrow || is(Tool::Line, &|s| matches!(s, Shape::Line { .. }));
         let texty = is(Tool::Text, &|s| matches!(s, Shape::Text { .. }))
             || is(Tool::Callout, &|s| matches!(s, Shape::Callout { .. }));
         let fillable = texty
@@ -675,20 +703,9 @@ impl Editor {
                 }
             });
         }
-        if arrow {
-            ui.label(RichText::new("Arrow head").color(theme::TEXT));
-            ui.horizontal_wrapped(|ui| {
-                for (h, label) in [
-                    (Heads::End, "End"),
-                    (Heads::Both, "Both"),
-                    (Heads::Open, "Open"),
-                    (Heads::Dot, "Dot"),
-                ] {
-                    apply |= ui
-                        .selectable_value(&mut self.style.heads, h, label)
-                        .changed();
-                }
-            });
+        if line_like {
+            ui.label(RichText::new("Design").color(theme::TEXT));
+            self.design_gallery(ctx, ui);
         }
         if rounded {
             ui.label(RichText::new("Corners").color(theme::TEXT));
@@ -1411,6 +1428,21 @@ impl Editor {
             }
             ui.close_menu();
         }
+        let is_line = self
+            .selected
+            .and_then(|id| self.project.annotations.get(id))
+            .is_some_and(|i| matches!(i.shape, Shape::Arrow { .. } | Shape::Line { .. }));
+        if is_line {
+            ui.separator();
+            ui.menu_button("Design", |ui| {
+                for (i, (name, ..)) in LINE_DESIGNS.iter().enumerate() {
+                    if ui.button(*name).clicked() {
+                        self.apply_design(ctx, i);
+                        ui.close_menu();
+                    }
+                }
+            });
+        }
         if has && self.selected.is_some_and(|id| self.selected_is_text_id(id)) {
             ui.separator();
             if ui.button("Edit text").clicked() {
@@ -1419,6 +1451,144 @@ impl Editor {
                 }
                 ui.close_menu();
             }
+        }
+    }
+
+    /// Applies a line/arrow design to the tool and to a selected line or arrow
+    /// (turns a line into an arrow and back).
+    fn apply_design(&mut self, ctx: &egui::Context, i: usize) {
+        let (_, arrow, heads, dash, width) = LINE_DESIGNS[i];
+        self.style.heads = heads;
+        self.style.dash = dash;
+        if let Some(w) = width {
+            self.width = w;
+        } else if self.width >= 8.0 {
+            self.width = 4.0;
+        }
+        if matches!(self.tool, Tool::Arrow | Tool::Line) {
+            self.tool = if arrow { Tool::Arrow } else { Tool::Line };
+        }
+        let Some(id) = self.selected else { return };
+        let Some(item) = self.project.annotations.get(id).cloned() else {
+            return;
+        };
+        let (from, to) = match item.shape {
+            Shape::Arrow { from, to } | Shape::Line { from, to } => (from, to),
+            _ => return,
+        };
+        let mut new = item.clone();
+        new.shape = if arrow {
+            Shape::Arrow { from, to }
+        } else {
+            Shape::Line { from, to }
+        };
+        new.style.heads = heads;
+        new.style.dash = dash;
+        new.width = self.width;
+        new.color = self.color;
+        if new != item {
+            self.change(ctx, |p| p.annotations.replace(new));
+        }
+    }
+
+    /// Index of the design that matches the selection or the tool.
+    fn current_design(&self) -> Option<usize> {
+        let (arrow, heads, dash, w) = match self
+            .selected
+            .and_then(|id| self.project.annotations.get(id))
+        {
+            Some(Item {
+                shape: Shape::Arrow { .. },
+                style,
+                width,
+                ..
+            }) => (true, style.heads, style.dash, *width),
+            Some(Item {
+                shape: Shape::Line { .. },
+                style,
+                width,
+                ..
+            }) => (false, Heads::End, style.dash, *width),
+            _ => (
+                self.tool == Tool::Arrow,
+                self.style.heads,
+                self.style.dash,
+                self.width,
+            ),
+        };
+        LINE_DESIGNS.iter().position(|(_, a, h, d, wd)| {
+            *a == arrow
+                && (!arrow || *h == heads)
+                && *d == dash
+                && wd.is_some_and(|x| x == w) == (w >= 8.0)
+        })
+    }
+
+    /// Gallery of line and arrow designs.
+    fn design_gallery(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        let current = self.current_design();
+        let mut picked = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+            for (i, (name, arrow, heads, dash, width)) in LINE_DESIGNS.iter().enumerate() {
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(52.0, 30.0), Sense::click());
+                let on = current == Some(i);
+                let bg = if on {
+                    theme::ACCENT.gamma_multiply(0.35)
+                } else if resp.hovered() {
+                    theme::SURFACE_HI
+                } else {
+                    theme::SURFACE
+                };
+                ui.painter().rect_filled(r, 6.0, bg);
+                if on {
+                    ui.painter().rect_stroke(
+                        r,
+                        6.0,
+                        Stroke::new(1.5_f32, theme::ACCENT_2),
+                        StrokeKind::Inside,
+                    );
+                }
+                let w = width.unwrap_or(3.0).min(6.0);
+                let a = Pos2::new(r.left() + 10.0, r.bottom() - 10.0);
+                let b = Pos2::new(r.right() - 10.0, r.top() + 10.0);
+                let item = Item {
+                    id: 0,
+                    shape: if *arrow {
+                        Shape::Arrow {
+                            from: Pt::new(a.x, a.y),
+                            to: Pt::new(b.x, b.y),
+                        }
+                    } else {
+                        Shape::Line {
+                            from: Pt::new(a.x, a.y),
+                            to: Pt::new(b.x, b.y),
+                        }
+                    },
+                    color: self.color,
+                    width: w,
+                    style: Style {
+                        heads: *heads,
+                        dash: *dash,
+                        ..Style::default()
+                    },
+                };
+                paint_item(
+                    ui.painter(),
+                    View {
+                        origin: Pos2::ZERO,
+                        scale: 1.0,
+                    },
+                    &item,
+                    Vec2::ZERO,
+                );
+                if resp.on_hover_text(*name).clicked() {
+                    picked = Some(i);
+                }
+            }
+        });
+        if let Some(i) = picked {
+            self.apply_design(ctx, i);
         }
     }
 
@@ -1927,7 +2097,12 @@ impl Editor {
         let size_changed = p.base.dimensions() != self.project.base.dimensions();
         self.project = p;
         self.selected = None;
-        self.dirty = true;
+        self.dirty = self.clean
+            != (
+                self.project.annotations.clone(),
+                self.project.effects.clone(),
+                self.project.base.dimensions(),
+            );
         if size_changed {
             self.tex = None;
         }
@@ -2115,7 +2290,7 @@ fn paint_item(painter: &egui::Painter, view: View, item: &Item, offset: Vec2) {
             ));
         }
         Shape::Line { from, to } => {
-            painter.line_segment([s(*from), s(*to)], stroke);
+            dashed_segment(painter, s(*from), s(*to), stroke, item.style.dash);
         }
         Shape::Arrow { from, to } => {
             let (a, b) = (s(*from), s(*to));
@@ -2127,14 +2302,39 @@ fn paint_item(painter: &egui::Painter, view: View, item: &Item, offset: Vec2) {
             let u = d / len;
             let head = (w * 4.0).max(12.0 * view.scale).min(len * 0.6);
             let half = head * 0.55;
-            let base = b - u * head;
-            let n = Vec2::new(-u.y, u.x);
-            painter.line_segment([a, base + u], stroke);
-            painter.add(egui::Shape::convex_polygon(
-                vec![b, base + n * half, base - n * half],
-                color,
-                Stroke::NONE,
-            ));
+            let heads = item.style.heads;
+            let open = heads == Heads::Open;
+            let start = if heads == Heads::Both {
+                a + u * head
+            } else {
+                a
+            };
+            let end = if open { b } else { b - u * (head - 1.0) };
+            dashed_segment(painter, start, end, stroke, item.style.dash);
+            let tip = |t: Pos2, dir: Vec2| {
+                let base = t - dir * head;
+                let n = Vec2::new(-dir.y, dir.x);
+                if open {
+                    painter.add(egui::Shape::line(
+                        vec![base + n * half, t, base - n * half],
+                        stroke,
+                    ));
+                } else {
+                    painter.add(egui::Shape::convex_polygon(
+                        vec![t, base + n * half, base - n * half],
+                        color,
+                        Stroke::NONE,
+                    ));
+                }
+            };
+            tip(b, u);
+            match heads {
+                Heads::Both => tip(a, -u),
+                Heads::Dot => {
+                    painter.circle_filled(a, (w * 1.6).max(4.0 * view.scale), color);
+                }
+                _ => {}
+            }
         }
         Shape::Rect { a, b } => {
             painter.rect_stroke(
@@ -2308,5 +2508,26 @@ fn corner_name(c: Corner) -> &'static str {
         Corner::BottomLeft => "Bottom left",
         Corner::BottomRight => "Bottom right",
         Corner::Center => "Centre",
+    }
+}
+
+/// Straight segment as solid, dashed or dotted line (preview).
+fn dashed_segment(painter: &egui::Painter, a: Pos2, b: Pos2, stroke: Stroke, dash: Dash) {
+    let w = stroke.width.max(1.0);
+    match dash {
+        Dash::Solid => {
+            painter.line_segment([a, b], stroke);
+        }
+        Dash::Dashed => {
+            painter.extend(egui::Shape::dashed_line(&[a, b], stroke, w * 3.0, w * 2.0));
+        }
+        Dash::Dotted => {
+            painter.extend(egui::Shape::dotted_line(
+                &[a, b],
+                stroke.color,
+                w * 2.0,
+                w / 2.0,
+            ));
+        }
     }
 }

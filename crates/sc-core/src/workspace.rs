@@ -64,11 +64,60 @@ pub fn list(dir: &Path) -> Result<Vec<Entry>> {
 
 /// Filter by part of the name, case-insensitive (REQ-12).
 pub fn filter<'a>(entries: &'a [Entry], text: &str) -> Vec<&'a Entry> {
-    let needle = text.trim().to_lowercase();
-    entries
-        .iter()
-        .filter(|e| needle.is_empty() || e.name.to_lowercase().contains(&needle))
-        .collect()
+    let m = Matcher::new(text);
+    entries.iter().filter(|e| m.matches(&e.name)).collect()
+}
+
+/// Search text of the library: plain text, wildcards (`*` any text, `?` one character)
+/// or a regular expression (`/…/`, or text with regex characters like `^ $ [ ] ( ) | + \`
+/// or `.*`). Case is ignored; the pattern may match anywhere in the name.
+pub enum Matcher {
+    All,
+    Text(String),
+    Pattern(regex_lite::Regex),
+}
+
+impl Matcher {
+    pub fn new(text: &str) -> Self {
+        let t = text.trim();
+        if t.is_empty() {
+            return Matcher::All;
+        }
+        let explicit = t.len() > 2 && t.starts_with('/') && t.ends_with('/');
+        let looks_regex = explicit
+            || t.contains(['^', '$', '[', ']', '(', ')', '|', '+', '\\', '{', '}'])
+            || t.contains(".*")
+            || t.contains(".+");
+        let pattern = if looks_regex {
+            let body = if explicit { &t[1..t.len() - 1] } else { t };
+            format!("(?i){body}")
+        } else if t.contains(['*', '?']) {
+            let mut p = String::from("(?i)");
+            for c in t.chars() {
+                match c {
+                    '*' => p.push_str(".*"),
+                    '?' => p.push('.'),
+                    c => p.push_str(&regex_lite::escape(&c.to_string())),
+                }
+            }
+            p
+        } else {
+            return Matcher::Text(t.to_lowercase());
+        };
+        match regex_lite::Regex::new(&pattern) {
+            Ok(r) => Matcher::Pattern(r),
+            // an unfinished expression while typing: search the plain text
+            Err(_) => Matcher::Text(t.to_lowercase()),
+        }
+    }
+
+    pub fn matches(&self, name: &str) -> bool {
+        match self {
+            Matcher::All => true,
+            Matcher::Text(n) => name.to_lowercase().contains(n),
+            Matcher::Pattern(r) => r.is_match(name),
+        }
+    }
 }
 
 /// Saves a new capture as PNG with the naming pattern (REQ-10).
@@ -110,7 +159,24 @@ pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf> {
 /// Moves files together with their edit state to the recycle bin.
 pub fn delete(paths: &[PathBuf]) -> Result<()> {
     for p in paths {
-        trash::delete(p).with_context(|| format!("{} cannot be deleted", p.display()))?;
+        if !p.exists() {
+            remove_project_files(p);
+            continue;
+        }
+        // the thumbnail loader or a viewer may still hold the file for a moment
+        let mut tries = 0;
+        loop {
+            match trash::delete(p) {
+                Ok(()) => break,
+                Err(_) if tries < 5 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                }
+                Err(e) => {
+                    return Err(e).with_context(|| format!("{} cannot be deleted", p.display()))
+                }
+            }
+        }
         remove_project_files(p);
     }
     Ok(())
@@ -205,6 +271,23 @@ mod tests {
         assert_eq!(filter(&es, "INVO").len(), 1);
         assert_eq!(filter(&es, "  ").len(), 2);
         assert!(filter(&es, "xyz").is_empty());
+    }
+
+    #[test]
+    fn filter_wildcards_and_regex() {
+        let m = |q: &str, n: &str| Matcher::new(q).matches(n);
+        let n = "SC_2026-12-11_11-11-15.png";
+        assert!(m("*11_11**11-15*", n));
+        assert!(m("11_11*15", n));
+        assert!(m("sc_2026-1?-11", n));
+        assert!(!m("*12_11*", n));
+        assert!(m("/^sc_2026-12-\\d+_11/", n));
+        assert!(m("-1[01]-15", n));
+        assert!(m("11.*15", n));
+        assert!(!m("^SC_2025", n));
+        // unfinished expression falls back to plain text
+        assert!(!m("(11", n));
+        assert!(m("png", n));
     }
 
     #[test]
