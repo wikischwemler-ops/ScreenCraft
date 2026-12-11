@@ -37,6 +37,8 @@ pub enum Event {
     Job(JobResult),
     Thumb(Thumb),
     EditorLoaded(PathBuf, Project),
+    /// Browsing: show the loaded image in the editor window of the first path.
+    EditorSwap(PathBuf, PathBuf, Project),
 }
 
 #[derive(Clone, Copy)]
@@ -188,6 +190,11 @@ impl ScreenCraftApp {
                 Event::EditorLoaded(path, project) => {
                     self.editors
                         .push(Editor::new(ctx, path, project, self.tx.clone()));
+                }
+                Event::EditorSwap(old, path, project) => {
+                    if let Some(e) = self.editors.iter_mut().find(|e| e.path == old) {
+                        e.replace(ctx, path, project);
+                    }
                 }
                 Event::Job(r) => self.apply_job(r),
             }
@@ -649,13 +656,37 @@ impl eframe::App for ScreenCraftApp {
         }
 
         let mut saved = false;
+        let mut browse = Vec::new();
         self.editors.retain_mut(|e| {
             let r = e.show(ctx);
             saved |= r.saved;
+            if let (Some(dir), true) = (r.navigate, r.keep) {
+                browse.push((e.path.clone(), dir));
+            }
             r.keep
         });
         if saved {
             self.ws.refresh();
+        }
+        for (old, dir) in browse {
+            let Some(path) = self.ws.neighbour(&old, dir) else {
+                continue;
+            };
+            if let Some(e) = self.editors.iter_mut().find(|e| e.path == path) {
+                // already open in another window
+                e.focus();
+                continue;
+            }
+            let tx = self.tx.clone();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let ev = match Project::open(&path) {
+                    Ok(p) => Event::EditorSwap(old, path, p),
+                    Err(e) => Event::Job(JobResult::err(e)),
+                };
+                let _ = tx.send(ev);
+                ctx.request_repaint();
+            });
         }
 
         if self.quit {

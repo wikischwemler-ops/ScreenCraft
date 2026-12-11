@@ -24,6 +24,8 @@ use std::time::Instant;
 pub struct ShowResult {
     pub keep: bool,
     pub saved: bool,
+    /// Open the previous (-1) or next (+1) image of the library in this window.
+    pub navigate: Option<i32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -284,7 +286,28 @@ fn designs() -> Vec<Design> {
         let loaded = file
             .and_then(|f| std::fs::read_to_string(f).ok())
             .and_then(|t| serde_json::from_str::<Vec<Design>>(&t).ok());
-        *g = Some(loaded.unwrap_or_else(default_designs));
+        let list = match loaded {
+            Some(mut v) => {
+                // designs added in a later version appear in saved lists too
+                if !v
+                    .iter()
+                    .any(|d| d.group == Group::Box && d.style.sides != Sides::All)
+                {
+                    let pos = v
+                        .iter()
+                        .rposition(|d| d.group == Group::Box)
+                        .map_or(v.len(), |i| i + 1);
+                    let new: Vec<Design> = default_designs()
+                        .into_iter()
+                        .filter(|d| d.group == Group::Box && d.style.sides != Sides::All)
+                        .collect();
+                    v.splice(pos..pos, new);
+                }
+                v
+            }
+            None => default_designs(),
+        };
+        *g = Some(list);
     }
     g.clone().unwrap_or_default()
 }
@@ -371,6 +394,8 @@ pub struct Editor {
     render_tx: Sender<(u64, Project)>,
     render_rx: Receiver<(u64, egui::ColorImage)>,
     dirty: bool,
+    /// Browse to the previous or next image once the save has finished.
+    nav_after_save: Option<i32>,
     /// State at open or last save: undo back to it means nothing is left to save.
     clean: (Annotations, Effects, (u32, u32)),
     zoom: Option<f32>,
@@ -469,6 +494,7 @@ impl Editor {
             last_scale: 1.0,
             focus: true,
             frame_log: Vec::new(),
+            nav_after_save: None,
         };
         if let Some((c, w, st)) = DEFAULT_STYLE.lock().ok().and_then(|g| g.clone()) {
             ed.color = c;
@@ -481,6 +507,51 @@ impl Editor {
 
     pub fn focus(&mut self) {
         self.focus = true;
+    }
+
+    /// Shows another image in this window (browsing the library); tool and style stay.
+    pub fn replace(&mut self, ctx: &egui::Context, path: PathBuf, project: Project) {
+        self.clean = (
+            project.annotations.clone(),
+            project.effects.clone(),
+            project.base.dimensions(),
+        );
+        self.path = path;
+        self.project = project;
+        self.history = History::new(100);
+        self.dirty = false;
+        self.selected = None;
+        self.drag_from = None;
+        self.drag_to = None;
+        self.points.clear();
+        self.moving = None;
+        self.editing_text = None;
+        self.object_clip = None;
+        self.fx_draft = None;
+        self.rot_draft = None;
+        self.guides.clear();
+        self.text_edit = None;
+        self.crop = None;
+        self.hidden_item = None;
+        self.zoom = None;
+        self.confirm_close = false;
+        self.status = None;
+        self.step_next = None;
+        self.tex = None;
+        self.request_render(ctx);
+    }
+
+    /// Previous or next image; unsaved changes are saved first.
+    fn navigate(&mut self, ctx: &egui::Context, dir: i32, result: &mut ShowResult) {
+        if self.save_rx.is_some() {
+            return;
+        }
+        if self.dirty {
+            self.save(ctx, false);
+            self.nav_after_save = Some(dir);
+        } else {
+            result.navigate = Some(dir);
+        }
     }
 
     fn request_render(&mut self, ctx: &egui::Context) {
@@ -535,6 +606,7 @@ impl Editor {
         let mut result = ShowResult {
             keep: true,
             saved: false,
+            navigate: None,
         };
         if std::mem::take(&mut self.focus) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -567,9 +639,11 @@ impl Editor {
                         if self.close_after_save {
                             result.keep = false;
                         }
+                        result.navigate = self.nav_after_save.take();
                     }
                     Err(e) => {
                         self.close_after_save = false;
+                        self.nav_after_save = None;
                         self.status = Some((format!("Saving failed: {e}"), true));
                     }
                 }
@@ -663,6 +737,29 @@ impl Editor {
                                 .color(theme::muted()),
                             );
                         });
+                    }
+                    ui.add_space(8.0);
+                    if widgets::icon_button(
+                        ui,
+                        Icon::Prev,
+                        "Previous image (Alt+Left); changes are saved first",
+                        true,
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.navigate(ctx, -1, result);
+                    }
+                    if widgets::icon_button(
+                        ui,
+                        Icon::Next,
+                        "Next image (Alt+Right); changes are saved first",
+                        true,
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.navigate(ctx, 1, result);
                     }
                     ui.add_space(10.0);
                     if widgets::icon_button(
@@ -3013,6 +3110,21 @@ impl Editor {
             )
         });
         let (cmd, shift, z, y, s, c, del, esc, enter, tool_key) = input;
+        let browse = ctx.input(|i| {
+            if !i.modifiers.alt {
+                None
+            } else if i.key_pressed(egui::Key::ArrowLeft) {
+                Some(-1)
+            } else if i.key_pressed(egui::Key::ArrowRight) {
+                Some(1)
+            } else {
+                None
+            }
+        });
+        if let (Some(dir), false) = (browse, typing) {
+            self.navigate(ctx, dir, result);
+            return;
+        }
         let (cut, paste) = ctx.input(|i| {
             (
                 i.events.iter().any(|e| matches!(e, egui::Event::Cut))
