@@ -1,6 +1,6 @@
 ---
 name: specification-builder
-description: Phase 4: Belege in testbare Anforderungen mit Given/When/Then und Rückverfolgbarkeit umwandeln. Nutzen, wenn Verhaltensbeschreibungen und Belege vorliegen.
+description: Phase 4: Turn evidence into testable requirements with Given/When/Then and traceability. Use when behavior descriptions and evidence are available.
 ---
 
 # Specification Builder Skill

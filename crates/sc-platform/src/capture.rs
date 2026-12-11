@@ -1,4 +1,4 @@
-//! Bildschirmaufnahme über GDI (ADR-02).
+//! Screen capture via GDI (ADR-02).
 
 use crate::Monitor;
 use anyhow::{bail, Result};
@@ -26,21 +26,21 @@ use windows::Win32::{
     },
 };
 
-/// Macht den Prozess DPI-bewusst, damit Koordinaten physische Pixel sind.
-/// Schlägt still fehl, wenn das schon gesetzt ist.
+/// Makes the process DPI-aware so that coordinates are physical pixels.
+/// Fails silently if this is already set.
 #[cfg(windows)]
 pub fn enable_dpi_awareness() {
-    // SAFETY: einfacher Win32-Aufruf ohne Zeiger.
+    // SAFETY: simple Win32 call without pointers.
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
 }
 
-/// Position des Mauszeigers.
+/// Position of the mouse pointer.
 #[cfg(windows)]
 pub fn cursor_pos() -> (i32, i32) {
     let mut p = POINT::default();
-    // SAFETY: `p` ist ein gültiger Ausgabepuffer.
+    // SAFETY: `p` is a valid output buffer.
     unsafe {
         let _ = GetCursorPos(&mut p);
     }
@@ -63,29 +63,30 @@ fn monitor_info(h: HMONITOR) -> Option<Monitor> {
         cbSize: std::mem::size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
-    // SAFETY: `info` ist korrekt initialisiert, cbSize gesetzt.
+    // SAFETY: `info` is correctly initialized, cbSize set.
     let ok = unsafe { GetMonitorInfoW(h, &mut info) };
     if !ok.as_bool() {
         return None;
     }
     let (mut dx, mut dy) = (96u32, 96u32);
-    // SAFETY: Ausgabepuffer sind gültig; bei Fehler bleibt 96 DPI.
+    // SAFETY: output buffers are valid; on error 96 DPI remains.
     let scale = match unsafe { GetDpiForMonitor(h, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) } {
         Ok(()) if dx > 0 => dx as f32 / 96.0,
         _ => 1.0,
     };
     Some(Monitor {
         rect: rect_from(info.rcMonitor),
+        work: rect_from(info.rcWork),
         primary: info.dwFlags & 1 == 1,
         scale,
     })
 }
 
-/// Alle Bildschirme.
+/// All monitors.
 #[cfg(windows)]
 pub fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn cb(h: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
-        // SAFETY: `data` zeigt auf den Vec aus `monitors`, der während des Aufrufs lebt.
+        // SAFETY: `data` points to the Vec from `monitors`, which lives during the call.
         let out = unsafe { &mut *(data.0 as *mut Vec<Monitor>) };
         if let Some(m) = monitor_info(h) {
             out.push(m);
@@ -93,7 +94,7 @@ pub fn monitors() -> Vec<Monitor> {
         TRUE
     }
     let mut out: Vec<Monitor> = Vec::new();
-    // SAFETY: Callback greift nur während des Aufrufs auf `out` zu.
+    // SAFETY: the callback accesses `out` only during the call.
     unsafe {
         let _ = EnumDisplayMonitors(
             HDC::default(),
@@ -105,27 +106,28 @@ pub fn monitors() -> Vec<Monitor> {
     out
 }
 
-/// Bildschirm, auf dem ein Punkt liegt (oder der nächstgelegene).
+/// Monitor containing a point (or the nearest one).
 #[cfg(windows)]
 pub fn monitor_at(x: i32, y: i32) -> Monitor {
-    // SAFETY: einfacher Win32-Aufruf.
+    // SAFETY: simple Win32 call.
     let h = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
     monitor_info(h).unwrap_or(Monitor {
         rect: Rect::new(0, 0, 1920, 1080),
+        work: Rect::new(0, 0, 1920, 1040),
         primary: true,
         scale: 1.0,
     })
 }
 
-/// Nimmt ein Rechteck des virtuellen Desktops auf, optional mit Mauszeiger.
+/// Captures a rectangle of the virtual desktop, optionally with the mouse pointer.
 #[cfg(windows)]
 pub fn capture_rect(rect: Rect, with_cursor: bool) -> Result<RgbaImage> {
     let (plain, cursor) = capture_impl(rect, with_cursor)?;
     Ok(cursor.unwrap_or(plain))
 }
 
-/// Nimmt ein Rechteck einmal auf und liefert es ohne und mit Mauszeiger.
-/// Nur ein Bildschirmzugriff; der Mauszeiger wird danach in eine Kopie gezeichnet.
+/// Captures a rectangle once and returns it without and with the mouse pointer.
+/// Only one screen access; the mouse pointer is then drawn into a copy.
 #[cfg(windows)]
 pub fn capture_rect_pair(rect: Rect) -> Result<(RgbaImage, RgbaImage)> {
     let (plain, cursor) = capture_impl(rect, true)?;
@@ -133,14 +135,14 @@ pub fn capture_rect_pair(rect: Rect) -> Result<(RgbaImage, RgbaImage)> {
     Ok((plain, cursor))
 }
 
-/// Liefert `(ohne Mauszeiger, mit Mauszeiger)`; Letzteres nur bei `with_cursor`.
+/// Returns `(without pointer, with pointer)`; the latter only with `with_cursor`.
 #[cfg(windows)]
 fn capture_impl(rect: Rect, with_cursor: bool) -> Result<(RgbaImage, Option<RgbaImage>)> {
     if rect.w == 0 || rect.h == 0 {
         bail!("empty region");
     }
     let (w, h) = (rect.w as i32, rect.h as i32);
-    // SAFETY: Alle GDI-Handles werden in diesem Block angelegt und am Ende freigegeben.
+    // SAFETY: All GDI handles are created in this block and released at the end.
     unsafe {
         let screen = GetDC(HWND::default());
         if screen.is_invalid() {
@@ -167,7 +169,7 @@ fn capture_impl(rect: Rect, with_cursor: bool) -> Result<(RgbaImage, Option<Rgba
     }
 }
 
-/// Liest die Bitmap als RGBA. Wählt vorher `old` in den DC, wie GetDIBits es verlangt.
+/// Reads the bitmap as RGBA. First selects `old` into the DC, as GetDIBits requires.
 #[cfg(windows)]
 unsafe fn read_bits(
     mem: HDC,
@@ -180,7 +182,7 @@ unsafe fn read_bits(
         bmiHeader: BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
             biWidth: w,
-            biHeight: -h, // von oben nach unten
+            biHeight: -h, // top-down
             biPlanes: 1,
             biBitCount: 32,
             biCompression: BI_RGB.0,
@@ -189,7 +191,7 @@ unsafe fn read_bits(
         ..Default::default()
     };
     let mut buf = vec![0u8; (w * h * 4) as usize];
-    // SAFETY: `mem` und `bmp` sind gültig; der Puffer hat die passende Größe.
+    // SAFETY: `mem` and `bmp` are valid; the buffer has the matching size.
     let lines = unsafe {
         SelectObject(mem, old);
         GetDIBits(
@@ -205,7 +207,7 @@ unsafe fn read_bits(
     if lines != h {
         bail!("Image data incomplete ({lines} of {h} lines)");
     }
-    // BGRA → RGBA, Alpha ist bei GDI undefiniert und wird deckend gesetzt.
+    // BGRA → RGBA, alpha is undefined with GDI and is set to opaque.
     for px in buf.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
         px[3] = 255;
@@ -213,20 +215,20 @@ unsafe fn read_bits(
     RgbaImage::from_raw(rect.w, rect.h, buf).ok_or_else(|| anyhow::anyhow!("buffer size"))
 }
 
-/// Zeichnet den aktuellen Mauszeiger in einen Speicher-DC mit Ursprung `(ox, oy)`.
+/// Draws the current mouse pointer into a memory DC with origin `(ox, oy)`.
 #[cfg(windows)]
 unsafe fn draw_cursor(dc: HDC, ox: i32, oy: i32) {
     let mut ci = CURSORINFO {
         cbSize: std::mem::size_of::<CURSORINFO>() as u32,
         ..Default::default()
     };
-    // SAFETY: `ci` ist initialisiert, cbSize gesetzt.
+    // SAFETY: `ci` is initialized, cbSize set.
     if unsafe { GetCursorInfo(&mut ci) }.is_err() || ci.flags != CURSOR_SHOWING {
         return;
     }
     let icon = HICON(ci.hCursor.0);
     let mut ii = ICONINFO::default();
-    // SAFETY: `icon` stammt aus GetCursorInfo; die Bitmaps aus GetIconInfo werden freigegeben.
+    // SAFETY: `icon` comes from GetCursorInfo; the bitmaps from GetIconInfo are released.
     unsafe {
         let (hx, hy) = if GetIconInfo(icon, &mut ii).is_ok() {
             let hs = (ii.xHotspot as i32, ii.yHotspot as i32);
@@ -264,7 +266,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hauptbildschirm_aufnehmen() {
+    fn capture_primary_monitor() {
         enable_dpi_awareness();
         let ms = monitors();
         assert!(!ms.is_empty());
@@ -279,7 +281,7 @@ mod tests {
     }
 
     #[test]
-    fn leerer_bereich_ist_fehler() {
+    fn empty_region_is_error() {
         assert!(capture_rect(Rect::new(0, 0, 0, 10), false).is_err());
     }
 }

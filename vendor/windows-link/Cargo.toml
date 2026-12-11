@@ -1,13 +1,13 @@
-# Ersatz für windows-link 0.2.1 (MIT OR Apache-2.0, microsoft/windows-rs).
-# Grund: windows-link bindet per raw-dylib, das auf der GNU-Toolchain dlltool samt
-# Assembler braucht. Beides fehlt auf dem Build-Rechner (ADR-06). Dieser Ersatz
-# bindet stattdessen gegen die fertige Importbibliothek aus windows_x86_64_gnu.
+# Replacement for windows-link 0.2.1 (MIT OR Apache-2.0, microsoft/windows-rs).
+# Reason: windows-link links via raw-dylib, which on the GNU toolchain needs dlltool plus
+# an assembler. Both are missing on the build machine (ADR-06). This replacement
+# links against the prebuilt import library from windows_x86_64_gnu instead.
 [package]
 name = "windows-link"
 version = "0.2.1"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "ScreenCraft-Ersatz für windows-link ohne raw-dylib"
+description = "ScreenCraft replacement for windows-link without raw-dylib"
 publish = false
 
 [target.x86_64-pc-windows-gnu.dependencies]

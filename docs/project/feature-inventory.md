@@ -1,206 +1,206 @@
 # Feature Inventory
 
-Stand: 2026-11-30. Umfang vom Nutzer präzisiert: Social Media, Video, Einstellungsdialog und Quick-Capture-Menü sind ausgeschlossen (X), alles andere gehört dazu. Prioritäten legen nur die Reihenfolge fest und sind ein Vorschlag (OQ-03). Alle Angaben sind in eigenen Worten wiedergegeben.
+As of: 2026-11-30. Scope refined by the user: social media, video, the settings dialog and the quick-capture menu are excluded (X); everything else is in scope. Priorities only set the order and are a proposal (OQ-03). All entries are written in our own words.
 
-Alle Einträge sind **dokumentiert, nicht beobachtet**. Ein erster Beobachtungsversuch am 2026-11-04 wurde abgebrochen, seine Ansätze sind noch nicht als Belege erfasst. Menüs sind deshalb nur so weit erfasst, wie die Quellen sie beschreiben.
+All entries are **documented, not observed**. A first observation attempt on 2026-11-04 was stopped; its partial results are not yet recorded as evidence. Menus are therefore only covered as far as the sources describe them.
 
-## Quellen
+## Sources
 
-Abgerufen am 2026-11-04.
+Retrieved on 2026-11-04.
 
-| Kürzel | Quelle |
+| Code | Source |
 |---|---|
-| H§n | Offizielles Handbuch, Stand 2026, 76 Seiten, Abschnitt n: (vendor website) |
-| F | Funktionsseite: (vendor website) |
-| P | Preisseite: (vendor website) |
-| R240 | Release 2.4.0.0: (vendor website) |
-| R238 | Release 2.3.8.0: (vendor website) |
-| R228 | Release 2.2.8: (vendor website) |
-| RL | Release-Liste: (vendor website) |
-| L | Lizenz: (vendor website) |
+| H§n | Official manual, 2026 edition, 76 pages, section n: the vendor's official website |
+| F | Features page: the vendor's official website |
+| P | Pricing page: the vendor's official website |
+| R240 | Release 2.4.0.0: the vendor's official website |
+| R238 | Release 2.3.8.0: the vendor's official website |
+| R228 | Release 2.2.8: the vendor's official website |
+| RL | Release list: the vendor's official website |
+| L | License: the vendor's official website |
 
-## Legende
+## Legend
 
-- **Priorität:** P0 unverzichtbar, P1 wichtig, P2 später, X ausgeschlossen
-- **Plattform:** W11 = Windows 11; Zusätze nennen weitere Voraussetzungen
-- **Sicherheit:** Hoch = mehrere oder aktuelle offizielle Quellen; Mittel = eine Quelle oder möglicherweise veraltet; Niedrig = widersprüchlich oder unvollständig
-- **PRO:** laut Hersteller nur in der Bezahlversion (nur Angabe zum Referenzprodukt, keine Abstufung im Nachbau)
+- **Priority:** P0 essential, P1 important, P2 later, X excluded
+- **Platform:** W11 = Windows 11; additions name further requirements
+- **Confidence:** High = several or current official sources; Medium = one source or possibly outdated; Low = contradictory or incomplete
+- **PRO:** according to the vendor, only in the paid edition (applies to the reference product only; ScreenCraft has no tiers)
 
-## Grundbetrieb
+## Basic operation
 
-| ID | Funktion | Nutzerziel | Prio | Plattform | Beleg | Sicherheit |
+| ID | Feature | User goal | Prio | Platform | Evidence | Confidence |
 |---|---|---|---|---|---|---|
-| B-01 | Läuft im Hintergrund, Symbol im Infobereich, Linksklick öffnet Hauptfenster, Rechtsklick zeigt Aktionen; Abgrenzung zum Quick-Capture-Menü offen (OQ-19) | jederzeit bereit | P0 | W11 | H§6.1, F | Hoch |
-| B-02 | Globale Tastenkürzel; ob änderbar, klärt OQ-18 | Aufnahme ohne Umweg | P0 | W11 | H§6.5, H§16 | Hoch |
-| B-03 | Autostart mit Windows | sofort verfügbar | P1 | W11 | H§6.1 | Mittel |
-| B-04 | Keine Administratorrechte nötig | Nutzung auf verwalteten PCs | P0 | W11 | H§3 | Mittel |
-| B-05 | Automatische Dateiablage mit Dateiname aus Datum und Uhrzeit; ob Ordner und Name änderbar sind, klärt OQ-18 | kein Nachdenken über Speicherort | P0 | W11 | H§6.2, H§7.5 | Hoch |
-| B-06 | Befehlszeile für Bildaufnahme mit Bereich und Zieldatei (Videoteile ausgeschlossen) | Automatisierung | P2 | W11 | H§4.2 | Mittel |
-| B-07 | Mehrsprachige Oberfläche (Hersteller: 22 Sprachen) | Nutzung in der eigenen Sprache | P2 | W11 | F | Mittel |
-| B-08 | Einstellungen exportieren und vorgeben | Einrichtung übertragen | X | W11 | H§4.4.2 | Mittel |
-| B-09 | Betrieb ohne Installation | Nutzung ohne Setup | P2 | W11 | F, RL, R240 | Niedrig |
-| B-10 | Richtlinien für Administratoren zum Abschalten von Funktionen; ob vom Einstellungs-Ausschluss erfasst, klärt OQ-18 | zentrale Vorgaben | P2 | W11 | H§4.4.3, P (PRO) | Mittel |
+| B-01 | Runs in the background with an icon in the notification area (tray); left-click opens the main window, right-click shows actions; boundary with the quick-capture menu open (OQ-19) | always ready | P0 | W11 | H§6.1, F | High |
+| B-02 | Global keyboard shortcuts; whether they can be changed is settled by OQ-18 | capture without detours | P0 | W11 | H§6.5, H§16 | High |
+| B-03 | Start automatically with Windows | available immediately | P1 | W11 | H§6.1 | Medium |
+| B-04 | No administrator rights needed | use on managed PCs | P0 | W11 | H§3 | Medium |
+| B-05 | Automatic saving to the capture folder with a file name made from date and time; whether folder and name can be changed is settled by OQ-18 | no thinking about where to save | P0 | W11 | H§6.2, H§7.5 | High |
+| B-06 | Command line for image capture with region and target file (video parts excluded) | automation | P2 | W11 | H§4.2 | Medium |
+| B-07 | Multilingual interface (vendor: 22 languages) | use in one's own language | P2 | W11 | F | Medium |
+| B-08 | Export and preset settings | transfer a setup | X | W11 | H§4.4.2 | Medium |
+| B-09 | Run without installation | use without setup | P2 | W11 | F, RL, R240 | Low |
+| B-10 | Policies for administrators to turn off features; whether covered by the settings exclusion is settled by OQ-18 | central control | P2 | W11 | H§4.4.3, P (PRO) | Medium |
 
-## Bildaufnahme
+## Image capture
 
-| ID | Funktion | Nutzerziel | Prio | Plattform | Beleg | Sicherheit |
+| ID | Feature | User goal | Prio | Platform | Evidence | Confidence |
 |---|---|---|---|---|---|---|
-| C-01 | Ein Aufnahmemodus für Bereich, Fenster, Fensterteil und Vollbild; Bildschirm wird eingefroren, erkannte Flächen werden hervorgehoben | ein Kürzel für alles | P0 | W11 | H§7.1, F | Hoch |
-| C-02 | Lupe mit Maßangabe, Feinjustierung per Pfeiltasten, Zoom per Mausrad | pixelgenaue Auswahl | P0 | W11 | H§7.1, F | Hoch |
-| C-03 | Vollbild direkt aufnehmen | schnelle Gesamtaufnahme | P0 | W11 | H§7.2 | Hoch |
-| C-04 | Letzten Bereich wiederholen | gleiche Bildgrenzen | P0 | W11 | H§7.3 | Hoch |
-| C-05 | Mauszeiger ein- und ausblenden | Zeiger zeigen oder verbergen | P0 | W11 | H§7.1, H§16, F | Hoch |
-| C-06 | Verzögerte Aufnahme | Kontextmenüs erfassen | P1 | W11 | F | Mittel |
-| C-07 | Scroll-Aufnahme mit Live-Vorschau, in jede Richtung, Abschluss oder Neustart | lange Inhalte in einem Bild | P1 | W11 | R240, H§7.4 (älter) | Hoch |
-| C-08 | Ablauf nach der Aufnahme: optional skalieren, Effekte, Wasserzeichen; danach Ablage und Zwischenablage | gleichbleibende Ergebnisse | P1 | W11 | H§7.5 | Mittel |
-| C-09 | Herkunft mitspeichern, etwa die URL der aufgenommenen Webseite; standardmäßig aus | Kontext bewahren | P2 | W11 | H§7.5, H§16 | Mittel |
-| C-10 | Farbwähler, Wert in die Zwischenablage (PRO) | Farbe übernehmen | P1 | W11 | H§7.6, P | Hoch |
-| C-11 | Text aus Bildschirmbereich per OCR, Sprache wählbar, Ergebnis bearbeiten und kopieren (PRO) | Text übernehmen | P1 | W11 | H§7.7, P, F | Hoch |
-| C-12 | Übersetzung des OCR-Ergebnisses über Online-Dienst | fremde Texte verstehen | P2 | W11 + Internet | H§7.7 | Mittel |
-| C-13 | QR- und Barcode lesen; URL öffnen oder Text kopieren (PRO) | Code ohne Handy lesen | P1 | W11 | H§7.8, F | Mittel |
-| C-14 | Browser-Erweiterung für ganze Webseiten | Webseite vollständig erfassen | P2 | W11 + Chrome | H§7.4.1, F | Mittel |
-| C-15 | Unterstützung für HDR-Bildschirme (PRO) | korrekte Farben | P2 | W11 | P, RL | Mittel |
-| C-16 | Aufnahme nur des Bildschirms unter dem Mauszeiger, sonst über mehrere Bildschirme | Mehrschirmbetrieb | P1 | W11 | H§16 | Mittel |
-| C-17 | Automatischer Druck nach Aufnahme, nur Zwischenablage ohne Datei | Sonderabläufe | P2 | W11 | H§16 | Mittel |
+| C-01 | One capture mode for region, window, part of a window and full screen; the screen is frozen, detected areas are highlighted | one shortcut for everything | P0 | W11 | H§7.1, F | High |
+| C-02 | Magnifier with size readout, fine adjustment with arrow keys, zoom with the mouse wheel | pixel-exact selection | P0 | W11 | H§7.1, F | High |
+| C-03 | Capture the full screen directly | quick capture of everything | P0 | W11 | H§7.2 | High |
+| C-04 | Repeat the last region | same image bounds | P0 | W11 | H§7.3 | High |
+| C-05 | Show or hide the mouse pointer | show or hide the pointer | P0 | W11 | H§7.1, H§16, F | High |
+| C-06 | Delayed capture | capture context menus | P1 | W11 | F | Medium |
+| C-07 | Scrolling capture with live preview, in any direction, finish or restart | long content in one image | P1 | W11 | R240, H§7.4 (older) | High |
+| C-08 | Steps after capture: optionally resize, effects, watermark; then capture folder and clipboard | consistent results | P1 | W11 | H§7.5 | Medium |
+| C-09 | Store the origin, such as the URL of the captured web page; off by default | keep context | P2 | W11 | H§7.5, H§16 | Medium |
+| C-10 | Color picker, value to the clipboard (PRO) | take a color | P1 | W11 | H§7.6, P | High |
+| C-11 | Text from a screen region via OCR, language selectable, edit and copy the result (PRO) | take text | P1 | W11 | H§7.7, P, F | High |
+| C-12 | Translation of the OCR result via an online service | understand foreign text | P2 | W11 + Internet | H§7.7 | Medium |
+| C-13 | Read QR codes and barcodes; open URL or copy text (PRO) | read codes without a phone | P1 | W11 | H§7.8, F | Medium |
+| C-14 | Browser extension for full web pages | capture a whole web page | P2 | W11 + Chrome | H§7.4.1, F | Medium |
+| C-15 | Support for HDR displays (PRO) | correct colors | P2 | W11 | P, RL | Medium |
+| C-16 | Capture only the display under the mouse pointer, otherwise across several displays | multi-monitor use | P1 | W11 | H§16 | Medium |
+| C-17 | Print automatically after capture, clipboard only without a file | special workflows | P2 | W11 | H§16 | Medium |
 
-## Videoaufnahme und Video-Bearbeitung
+## Video capture and video editing
 
-Gesamter Abschnitt ausgeschlossen (Nutzervorgabe 2026-11-30, X-08). Die Einträge bleiben zur Nachverfolgung stehen.
+Entire section excluded (user decision 2026-11-30, X-08). The entries remain for traceability.
 
-| ID | Funktion | Nutzerziel | Prio | Plattform | Beleg | Sicherheit |
+| ID | Feature | User goal | Prio | Platform | Evidence | Confidence |
 |---|---|---|---|---|---|---|
-| V-01 | Bereich wählen, Größe ändern, Rest abdunkeln, Werkzeugleiste zeigen | Aufnahme vorbereiten | X | W11 | H§8.1, H§8.2 | Hoch |
-| V-02 | Start, Pause, Stopp per Taste, Knopf oder Menü | Aufnahme steuern | X | W11 | H§8.6 | Hoch |
-| V-03 | Aufnahme als MP4 | kleine, verbreitete Dateien | X | W11 | R238, F, P | Hoch |
-| V-04 | Mikrofon und Systemton mit getrennter Lautstärke, Pegelanzeige | Ton mitnehmen | X | W11 | H§8.3, R238, R240 | Hoch |
-| V-05 | Vorschau nach der Aufnahme, Kürzen am Anfang und Ende, Einzelbild exportieren | Ergebnis prüfen | X | W11 | H§8.8, H§13.1, F | Hoch |
-| V-06 | Formate und Größen wählen: MP4, MKV (AV1), GIF, APNG, animiertes WebP, WMV, OGV, WEBM | Ausgabe passend wählen | X | W11 | H§8.8 | Mittel |
-| V-07 | Original bleibt erhalten, Mehrfachkonvertierung ohne Qualitätsverlust | keine Verluste | X | W11 | H§8.9 | Mittel |
-| V-08 | Stumm schalten, Geschwindigkeit ändern | Nachbearbeitung | X | W11 | F | Mittel |
-| V-09 | Webcam-Einblendung, Hintergrund weichzeichnen oder ersetzen | Sprecher zeigen | X | W11 + Webcam | H§8.4, R238, R240 | Mittel |
-| V-10 | Zoom um den Mauszeiger während der Aufnahme | Details zeigen | X | W11 | H§8.5 | Mittel |
-| V-11 | Klickeffekte während der Aufnahme | Bedienung sichtbar machen | X | W11 | H§8.2 | Mittel |
-| V-12 | Videos zusammenfügen, gleiche Auflösung und gleicher Codec (PRO) | ein Ergebnis | X | W11 | H§8.10, P | Hoch |
-| V-13 | Untertitel und Transkript erzeugen, Text und Zeiten bearbeiten, Speicherung im MP4 und als Datei (PRO) | Video zugänglich machen | X | W11 | R238, H§8.11 (älter), P | Hoch |
-| V-14 | 4K mit 60 Bildern pro Sekunde, HEVC (PRO) | hohe Qualität | X | W11 | P, R228 | Hoch |
-| V-15 | Automatisches Weichzeichnen sensibler Daten im Video (PRO) | Datenschutz | X | W11 | F, P | Mittel |
-| V-16 | Aufnahme nach Abbruch wiederherstellen | kein Datenverlust | X | W11 | R238 | Mittel |
-| V-17 | Ton normalisieren | gleichmäßige Lautstärke | X | W11 | R240 | Hoch |
-| V-18 | Ausgabe als HTML-Seite mit eingebettetem Video | Veröffentlichung im Web | X | W11 | H§8.9 | Niedrig |
+| V-01 | Select a region, resize it, dim the rest, show a toolbar | prepare recording | X | W11 | H§8.1, H§8.2 | High |
+| V-02 | Start, pause, stop by key, button or menu | control recording | X | W11 | H§8.6 | High |
+| V-03 | Recording as MP4 | small, common files | X | W11 | R238, F, P | High |
+| V-04 | Microphone and system sound with separate volume, level meter | include sound | X | W11 | H§8.3, R238, R240 | High |
+| V-05 | Preview after recording, trim start and end, export a single frame | check the result | X | W11 | H§8.8, H§13.1, F | High |
+| V-06 | Choose formats and sizes: MP4, MKV (AV1), GIF, APNG, animated WebP, WMV, OGV, WEBM | pick the right output | X | W11 | H§8.8 | Medium |
+| V-07 | Original is kept, repeated conversion without quality loss | no losses | X | W11 | H§8.9 | Medium |
+| V-08 | Mute, change speed | post-processing | X | W11 | F | Medium |
+| V-09 | Webcam overlay, blur or replace background | show the speaker | X | W11 + Webcam | H§8.4, R238, R240 | Medium |
+| V-10 | Zoom around the mouse pointer during recording | show details | X | W11 | H§8.5 | Medium |
+| V-11 | Click effects during recording | make actions visible | X | W11 | H§8.2 | Medium |
+| V-12 | Join videos, same resolution and same codec (PRO) | one result | X | W11 | H§8.10, P | High |
+| V-13 | Generate subtitles and transcript, edit text and timings, store in the MP4 and as a file (PRO) | make video accessible | X | W11 | R238, H§8.11 (older), P | High |
+| V-14 | 4K at 60 frames per second, HEVC (PRO) | high quality | X | W11 | P, R228 | High |
+| V-15 | Automatic blurring of sensitive data in video (PRO) | privacy | X | W11 | F, P | Medium |
+| V-16 | Recover a recording after a crash | no data loss | X | W11 | R238 | Medium |
+| V-17 | Normalize sound | even volume | X | W11 | R240 | High |
+| V-18 | Output as an HTML page with embedded video | publish on the web | X | W11 | H§8.9 | Low |
 
-## Hauptfenster und Dateiverwaltung
+## Main window and file management
 
-| ID | Funktion | Nutzerziel | Prio | Plattform | Beleg | Sicherheit |
+| ID | Feature | User goal | Prio | Platform | Evidence | Confidence |
 |---|---|---|---|---|---|---|
-| W-01 | Vorschaubilder aller Aufnahmen, Aktionsknöpfe | Überblick | P0 | W11 | H§10.1, F | Hoch |
-| W-02 | Filter per Eingabe | Aufnahme finden | P0 | W11 | H§10.2 | Mittel |
-| W-03 | Drag & Drop heraus und hinein, Einfügen aus der Zwischenablage | Weitergabe in andere Programme | P0 | W11 | H§10.3, H§11.1, F | Hoch |
-| W-04 | Aktionen: Löschen in den Papierkorb, Umbenennen, Kopieren, Drucken, Ordner öffnen, Öffnen mit | Dateien verwalten | P0 | W11 | H§11.1, H§11.1.1–3, F | Hoch |
-| W-05 | Speichern unter in anderen Formaten (siehe Tabelle Formate) | Format wählen | P0 | W11 | H§11.1, H§15.1 | Hoch |
-| W-06 | Automatisches Aufräumen alter Dateien oder alles behalten | Speicherplatz | P1 | W11 | H§10.4 | Mittel |
-| W-07 | Mehrere Ablagen, eigener Name und Symbol, vorhandenen Ordner per Drag & Drop einbinden (PRO) | Aufnahmen trennen | P1 | W11 | H§10.5, P, F | Hoch |
-| W-08 | Medien zwischen Ablagen verschieben | Aufnahmen umsortieren | P1 | W11 | H§11.1.3 | Mittel |
-| W-09 | Schnellansicht ohne Rahmen | kurz prüfen | P1 | W11 | H§11.1 | Mittel |
-| W-10 | Bilder gleicher Größe aneinanderfügen | Vergleiche und Abläufe | P1 | W11 | H§11.1 | Mittel |
-| W-11 | Stapelverarbeitung: Nachkomprimieren, fortlaufend umbenennen, Größe und Effekte | viele Dateien auf einmal | P2 | W11 | H§11.1 | Mittel |
-| W-12 | Dateiendung beim Umbenennen wandelt das Format um | schneller Formatwechsel | P2 | W11 | H§11.1.2 | Mittel |
-| W-13 | Abgleich einer Ablage mit Cloud-Ordner (Hersteller: Dropbox, Google Drive, OneDrive) | Zusammenarbeit | P2 | W11 + Konto | H§10.6 | Mittel |
+| W-01 | Thumbnails of all captures, action buttons | overview | P0 | W11 | H§10.1, F | High |
+| W-02 | Filter by typing | find a capture | P0 | W11 | H§10.2 | Medium |
+| W-03 | Drag & drop out and in, paste from the clipboard | hand over to other programs | P0 | W11 | H§10.3, H§11.1, F | High |
+| W-04 | Actions: delete to the recycle bin, rename, copy, print, open folder, open with | manage files | P0 | W11 | H§11.1, H§11.1.1–3, F | High |
+| W-05 | Save as in other formats (see the Formats table) | choose a format | P0 | W11 | H§11.1, H§15.1 | High |
+| W-06 | Automatically clean up old files or keep everything | disk space | P1 | W11 | H§10.4 | Medium |
+| W-07 | Several capture folders, own name and icon, add an existing folder via drag & drop (PRO) | separate captures | P1 | W11 | H§10.5, P, F | High |
+| W-08 | Move media between capture folders | re-sort captures | P1 | W11 | H§11.1.3 | Medium |
+| W-09 | Frameless quick view | quick check | P1 | W11 | H§11.1 | Medium |
+| W-10 | Join images of the same size side by side | comparisons and sequences | P1 | W11 | H§11.1 | Medium |
+| W-11 | Batch processing: recompress, sequential renaming, size and effects | many files at once | P2 | W11 | H§11.1 | Medium |
+| W-12 | Changing the file extension when renaming converts the format | quick format change | P2 | W11 | H§11.1.2 | Medium |
+| W-13 | Sync a capture folder with a cloud folder (vendor: Dropbox, Google Drive, OneDrive) | collaboration | P2 | W11 + Account | H§10.6 | Medium |
 
-## Bildeditor
+## Image editor
 
-| ID | Funktion | Nutzerziel | Prio | Plattform | Beleg | Sicherheit |
+| ID | Feature | User goal | Prio | Platform | Evidence | Confidence |
 |---|---|---|---|---|---|---|
-| E-01 | Vektorbasiertes Bearbeiten, Objekte bleiben änderbar, Rückgängig und Wiederholen | Annotation später anpassen | P0 | W11 | H§12, H§12.1, F | Hoch |
-| E-02 | Werkzeuge Pfeil, Rechteck, Ellipse, Text | Stellen markieren | P0 | W11 | H§12.2, F | Hoch |
-| E-03 | Nummerierte Schritte mit automatischem Hochzählen und optionalem Verbinder | Abläufe erklären | P0 | W11 | H§12.2, F | Hoch |
-| E-04 | Weichzeichnen in Stufen | Daten verbergen | P0 | W11 | H§12.2 | Hoch |
-| E-05 | Hervorheben | Aufmerksamkeit lenken | P0 | W11 | H§12.2, F | Mittel |
-| E-06 | Zuschneiden und Drehen | Ausschnitt anpassen | P0 | W11 | H§12.1 | Hoch |
-| E-07 | Speichern und Kopieren mit einer Aktion | schneller Abschluss | P0 | W11 | H§12.1, H§7.5 | Hoch |
-| E-08 | Objekte auswählen, verschieben, skalieren, kopieren, löschen | normale Bearbeitung | P0 | W11 | H§12.2, H§12.1 | Hoch |
-| E-09 | Sprechblase und Textfeld mit Füllung | Erklärungen im Bild | P1 | W11 | H§12.2, F | Hoch |
-| E-10 | Polygon, Freihand, Klammern | freie Markierung | P1 | W11 | H§12.2 | Mittel |
-| E-11 | Lupe mit Zoomfaktor | Detail hervorheben | P1 | W11 | H§12.2 | Mittel |
-| E-12 | Stempel und eigene Bilder einfügen; eigene Grafiken im Nachbau nötig | Symbole ergänzen | P1 | W11 | H§12.2, RL | Hoch |
-| E-13 | Bereich herausschneiden, Teile zusammenrücken | lange Bilder kürzen | P1 | W11 | H§12.1 | Mittel |
-| E-14 | Größe ändern, Arbeitsfläche fest oder automatisch | Maße anpassen | P1 | W11 | H§12.1 | Mittel |
-| E-15 | Effekte: Rahmen, Rundung, Risskante, Spiegelung, Schatten, Graustufen, Drehung (Teile PRO) | Bilder aufwerten | P1 | W11 | H§12.1, F, P | Hoch |
-| E-16 | Wasserzeichen (PRO) | Kennzeichnung | P2 | W11 | H§7.5, P | Mittel |
-| E-17 | Eigene Vorlagen für Werkzeugeigenschaften | einheitlicher Stil | P1 | W11 | H§12.2 | Mittel |
-| E-18 | Vorheriges und nächstes Bild, Vollbild, andere Bilder öffnen | zügig durcharbeiten | P1 | W11 | H§12.1, H§12.5, H§12.7 | Mittel |
-| E-19 | Drucken, Metadaten bearbeiten | Ausgabe und Pflege | P2 | W11 | H§12.1 | Mittel |
-| E-20 | Hauptbild tauschen, Annotationen behalten (PRO) | gleiche Erklärung für neue Version | P2 | W11 | H§12.3 | Mittel |
-| E-21 | Sensible Daten erkennen und weichzeichnen, zum Beispiel E-Mail-Adressen, Kartennummern, IP-Adressen, API-Schlüssel (PRO) | Daten schützen | P2 | W11 | H§12.4, P, R228 | Hoch |
-| E-22 | Automatische Ausrichtung und Einrasten | saubere Anordnung | P1 | W11 | H§16 | Mittel |
-| E-23 | Automatisches Speichern | Datenverlust vermeiden | P1 | W11 | H§16, R240 | Mittel |
-| E-24 | Hintergrund entfernen ohne Zusatzdownload | Motiv freistellen | P2 | W11 | R240 | Hoch |
-| E-25 | Bild per Cloud-KI verändern (PRO) | Bild per Anweisung ändern | P2 | W11 + Internet | H§12.1, F, P | Mittel |
+| E-01 | Vector-based editing, objects stay editable, undo and redo | adjust annotations later | P0 | W11 | H§12, H§12.1, F | High |
+| E-02 | Tools arrow, rectangle, ellipse, text | mark spots | P0 | W11 | H§12.2, F | High |
+| E-03 | Numbered steps with automatic counting and optional connector | explain procedures | P0 | W11 | H§12.2, F | High |
+| E-04 | Blur in levels | hide data | P0 | W11 | H§12.2 | High |
+| E-05 | Highlight | draw attention | P0 | W11 | H§12.2, F | Medium |
+| E-06 | Crop and rotate | adjust the section | P0 | W11 | H§12.1 | High |
+| E-07 | Save and copy in one action | finish quickly | P0 | W11 | H§12.1, H§7.5 | High |
+| E-08 | Select, move, scale, copy, delete objects | normal editing | P0 | W11 | H§12.2, H§12.1 | High |
+| E-09 | Speech bubble and text box with fill | explanations in the image | P1 | W11 | H§12.2, F | High |
+| E-10 | Polygon, freehand, brackets | free marking | P1 | W11 | H§12.2 | Medium |
+| E-11 | Magnifier with zoom factor | emphasize a detail | P1 | W11 | H§12.2 | Medium |
+| E-12 | Insert stamps and own images; ScreenCraft needs its own graphics | add symbols | P1 | W11 | H§12.2, RL | High |
+| E-13 | Cut out a region, move the parts together | shorten long images | P1 | W11 | H§12.1 | Medium |
+| E-14 | Resize, canvas fixed or automatic | adjust dimensions | P1 | W11 | H§12.1 | Medium |
+| E-15 | Effects: border, rounded corners, torn edge, reflection, shadow, grayscale, rotation (some PRO) | enhance images | P1 | W11 | H§12.1, F, P | High |
+| E-16 | Watermark (PRO) | labeling | P2 | W11 | H§7.5, P | Medium |
+| E-17 | Own presets for tool properties | consistent style | P1 | W11 | H§12.2 | Medium |
+| E-18 | Previous and next image, full screen, open other images | work through quickly | P1 | W11 | H§12.1, H§12.5, H§12.7 | Medium |
+| E-19 | Print, edit metadata | output and upkeep | P2 | W11 | H§12.1 | Medium |
+| E-20 | Replace the base image, keep annotations (PRO) | same explanation for a new version | P2 | W11 | H§12.3 | Medium |
+| E-21 | Detect and blur sensitive data, for example email addresses, card numbers, IP addresses, API keys (PRO) | protect data | P2 | W11 | H§12.4, P, R228 | High |
+| E-22 | Automatic alignment and snapping | tidy arrangement | P1 | W11 | H§16 | Medium |
+| E-23 | Automatic saving | avoid data loss | P1 | W11 | H§16, R240 | Medium |
+| E-24 | Remove background without an extra download | cut out the subject | P2 | W11 | R240 | High |
+| E-25 | Change an image with cloud AI (PRO) | change an image by instruction | P2 | W11 + Internet | H§12.1, F, P | Medium |
 
-## Dokumente und Weitergabe
+## Documents and sharing
 
-| ID | Funktion | Nutzerziel | Prio | Plattform | Beleg | Sicherheit |
+| ID | Feature | User goal | Prio | Platform | Evidence | Confidence |
 |---|---|---|---|---|---|---|
-| D-01 | Dokument aus ausgewählten Bildern mit Titel und Beschreibung, Reihenfolge änderbar, Ausgabe PDF, DOCX, HTML, GIF (PRO) | Anleitung schnell erzeugen | P1 | W11 | H§14, F, P | Hoch |
-| D-02 | Vorlage, Querformat, Seitenumbruch | Layout steuern | P2 | W11 | H§14, H§14.2 | Mittel |
-| S-01 | Lokal speichern oder ziehen | ohne Dienst weitergeben | P0 | W11 | H§15.1 | Hoch |
-| S-02 | Als E-Mail-Anhang senden | direkt teilen | P1 | W11 + Mailprogramm | F, H§6.3 | Mittel |
-| S-03 | FTP, SFTP, Dateikopie, eigenes Skript | eigene Infrastruktur | P1 | W11 | F, H§4.4.3 | Mittel |
-| S-04 | Cloud-Speicher: Google Drive, OneDrive, OneNote, Dropbox, Amazon S3, Cloudinary, Evernote | vorhandene Konten | P2 | W11 + Konto | F, H§4.4.3, H§6.3 | Mittel |
-| S-05 | Linear | Fehler an Aufgaben hängen | P2 | W11 + Konto | F, H§4.4.3 | Mittel |
-| S-06 | Verlauf der Freigaben mit URL | Link wiederfinden | P2 | W11 | H§15.2.2 | Mittel |
-| S-07 | Fortschritt und URL in der Zwischenablage nach Upload | Link sofort einfügen | P2 | W11 | H§15.2 | Mittel |
+| D-01 | Document from selected images with title and description, order changeable, output PDF, DOCX, HTML, GIF (PRO) | create a guide quickly | P1 | W11 | H§14, F, P | High |
+| D-02 | Template, landscape, page break | control the layout | P2 | W11 | H§14, H§14.2 | Medium |
+| S-01 | Save locally or drag | share without a service | P0 | W11 | H§15.1 | High |
+| S-02 | Send as an email attachment | share directly | P1 | W11 + Mail program | F, H§6.3 | Medium |
+| S-03 | FTP, SFTP, file copy, own script | own infrastructure | P1 | W11 | F, H§4.4.3 | Medium |
+| S-04 | Cloud storage: Google Drive, OneDrive, OneNote, Dropbox, Amazon S3, Cloudinary, Evernote | existing accounts | P2 | W11 + Account | F, H§4.4.3, H§6.3 | Medium |
+| S-05 | Linear | attach bugs to tasks | P2 | W11 + Account | F, H§4.4.3 | Medium |
+| S-06 | Share history with URL | find a link again | P2 | W11 | H§15.2.2 | Medium |
+| S-07 | Progress and URL in the clipboard after upload | paste the link immediately | P2 | W11 | H§15.2 | Medium |
 
 ## Android
 
-| ID | Funktion | Nutzerziel | Prio | Plattform | Beleg | Sicherheit |
+| ID | Feature | User goal | Prio | Platform | Evidence | Confidence |
 |---|---|---|---|---|---|---|
-| A-01 | Bild von per USB verbundenem Android-Gerät, mehrere Geräte, Debug-Modus nötig (PRO); Video ausgeschlossen | mobile Apps dokumentieren | P2 | W11 + Android 4.4 oder neuer | H§9, F, P | Hoch |
+| A-01 | Image from an Android device connected via USB, several devices, debug mode required (PRO); video excluded | document mobile apps | P2 | W11 + Android 4.4 or newer | H§9, F, P | High |
 
-## Formate
+## Formats
 
-| Art | Formate | Standard | Beleg | Sicherheit |
+| Type | Formats | Default | Evidence | Confidence |
 |---|---|---|---|---|
-| Bild | PNG, JPEG, GIF, TIFF, BMP, WebP, JPEG XL | PNG | H§6.4, H§11.1 | Hoch |
-| Dokument | PDF, DOCX, HTML, animiertes GIF | PDF | H§6.4, H§14 | Hoch |
-| Video | ausgeschlossen (X-08); dokumentiert waren MP4, MKV (AV1), GIF, APNG, animiertes WebP, WMV, OGV, WEBM | – | H§6.4, H§8.8 | Mittel |
-| Untertitel | ausgeschlossen (X-08); dokumentiert war SRT | – | H§8.11 | Hoch |
-| Bearbeitungsstand | eigenes offenes Format; the reference product's own file format wird nicht unterstützt | – | H§10.3, Produktentscheidung | Hoch |
+| Image | PNG, JPEG, GIF, TIFF, BMP, WebP, JPEG XL | PNG | H§6.4, H§11.1 | High |
+| Document | PDF, DOCX, HTML, animated GIF | PDF | H§6.4, H§14 | High |
+| Video | excluded (X-08); documented were MP4, MKV (AV1), GIF, APNG, animated WebP, WMV, OGV, WEBM | – | H§6.4, H§8.8 | Medium |
+| Subtitles | excluded (X-08); documented was SRT | – | H§8.11 | High |
+| Editing state | own open format; the reference product's own file format is not supported | – | H§10.3, product decision | High |
 
-Nur P0: PNG und JPEG als Export, das eigene Format als Bearbeitungsstand.
+P0 only: PNG and JPEG as export, our own format as editing state.
 
-## Tastenkürzel
+## Keyboard shortcuts
 
-Dokumentierte Standardbelegung. Ob der Nachbau sie übernimmt, wird in Phase 4 entschieden. Ob Kürzel änderbar sind, klärt OQ-18. Videokürzel sind ausgeschlossen.
+Documented default assignment. Whether ScreenCraft adopts it is decided in phase 4. Whether shortcuts can be changed is settled by OQ-18. Video shortcuts are excluded.
 
-| Aktion | Kürzel | Beleg |
+| Action | Shortcut | Evidence |
 |---|---|---|
-| Bildaufnahme | Druck | H§6.5.1 |
-| Video mit letztem Bereich (X) | Strg+Druck | H§6.5.1 |
-| Hauptfenster öffnen | Win+Druck | H§6.5.1 |
-| Letzter Bereich | Umschalt+Druck | H§6.5.2 |
-| Vollbild | Strg+Alt+Umschalt+Druck | H§6.5.2 |
-| Scroll-Aufnahme von Hand | Win+Umschalt+Druck | H§6.5.2 |
-| Video mit neuem Bereich (X) | Strg+Umschalt+Druck | H§6.5.2 |
-| Webcam ein/aus (X) | Win+F7 | H§8.4 |
-| Video-Zoom ein/aus (X) | Win+F8 | H§8.5 |
+| Image capture | PrintScreen | H§6.5.1 |
+| Video with last region (X) | Ctrl+PrintScreen | H§6.5.1 |
+| Open main window | Win+PrintScreen | H§6.5.1 |
+| Last region | Shift+PrintScreen | H§6.5.2 |
+| Full screen | Ctrl+Alt+Shift+PrintScreen | H§6.5.2 |
+| Manual scrolling capture | Win+Shift+PrintScreen | H§6.5.2 |
+| Video with new region (X) | Ctrl+Shift+PrintScreen | H§6.5.2 |
+| Webcam on/off (X) | Win+F7 | H§8.4 |
+| Video zoom on/off (X) | Win+F8 | H§8.5 |
 
-Im Aufnahmemodus sowie in Editor und Hauptfenster gibt es weitere Kürzel (H§7.1, H§10.2, H§10.5, H§11.1, H§12.1, H§12.5).
+Capture mode, the editor and the main window have further shortcuts (H§7.1, H§10.2, H§10.5, H§11.1, H§12.1, H§12.5).
 
-## Einstellungen
+## Settings
 
-Der Einstellungsdialog des Referenzprodukts ist ausgeschlossen (X-09). H§16 beschreibt erweiterte Einstellungen zu Audio, Scroll-Aufnahme, GPU-Nutzung, Editor, Hauptfenster, Video, Zwischenablage, Druck und Android. Daraus ergeben sich nur Grundwerte, die der Nachbau trotzdem braucht, etwa Tastenkürzel, Speicherordner, Dateiname und automatisches Aufräumen. Wie sie festgelegt werden, klärt OQ-18. Schlüsselnamen werden nicht übernommen.
+The settings dialog of the reference product is excluded (X-09). H§16 describes advanced settings for audio, scrolling capture, GPU use, editor, main window, video, clipboard, printing and Android. Only basic values that ScreenCraft still needs follow from this, such as keyboard shortcuts, save folder, file name and automatic cleanup. How they are set is settled by OQ-18. Key names are not adopted.
 
-## Ausgeschlossen
+## Excluded
 
-| ID | Funktion | Grund | Beleg |
+| ID | Feature | Reason | Evidence |
 |---|---|---|---|
-| X-01 | Alle Social-Media-Anbindungen, zum Beispiel Facebook und Instagram | Nutzervorgabe | Nutzerauftrag; beide Dienste sind in den ausgewerteten Quellen nicht als Freigabeziel genannt |
-| X-02 | YouTube und Imgur | YouTube entfällt mit Video (X-08); Imgur vorläufig, Einstufung offen (OQ-05) | F, H§4.4.3 |
-| X-03 | Referenzprodukt Cloud | Dienst des Herstellers | H§15.2.1 |
-| X-04 | Lizenzaktivierung, FREE/PRO, Branding | Nicht nötig, keine Nachbildung von Lizenzprüfungen | H§5, P |
-| X-05 | Zwangsupdates, Nutzungsstatistik an den Hersteller | Nicht Teil des Nutzerziels | L II, Datenschutzerklärung: (vendor website) |
-| X-06 | Name, Logo, Icons, Stempel, Texte | Nutzervorgabe | L V |
-| X-07 | Dateiformat the reference product's own file format | Nicht dokumentiert (OQ-07) | H§10.3 |
-| X-08 | Alle Videofunktionen: V-01 bis V-18, Videoteile von A-01 und B-06, Videoformate und -kürzel | Nutzervorgabe 2026-11-30 | Nutzerauftrag |
-| X-09 | Einstellungsdialog und Einstellungsexport (B-08); Grundwerte siehe OQ-18 | Nutzervorgabe 2026-11-30 | Nutzerauftrag |
-| X-10 | Quick-Capture-Menü; genaue Abgrenzung offen (OQ-19) | Nutzervorgabe 2026-11-30 | Nutzerauftrag |
+| X-01 | All social media integrations, for example Facebook and Instagram | User decision | User request; neither service is named as a sharing target in the evaluated sources |
+| X-02 | YouTube and Imgur | YouTube drops out with video (X-08); Imgur provisional, classification open (OQ-05) | F, H§4.4.3 |
+| X-03 | The vendor's cloud service | Service of the vendor | H§15.2.1 |
+| X-04 | License activation, FREE/PRO, branding | Not needed, no replication of license checks | H§5, P |
+| X-05 | Forced updates, usage statistics sent to the vendor | Not part of the user goal | L II, privacy policy: the vendor's official website |
+| X-06 | Name, logo, icons, stamps, texts | User decision | L V |
+| X-07 | The reference product's own file format | Not documented (OQ-07) | H§10.3 |
+| X-08 | All video features: V-01 to V-18, video parts of A-01 and B-06, video formats and shortcuts | User decision 2026-11-30 | User request |
+| X-09 | Settings dialog and settings export (B-08); basic values see OQ-18 | User decision 2026-11-30 | User request |
+| X-10 | Quick-capture menu; exact boundary open (OQ-19) | User decision 2026-11-30 | User request |

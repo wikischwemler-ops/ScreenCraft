@@ -1,7 +1,7 @@
-//! Messpunkte für die Leistungsziele (siehe docs/project/performance.md).
+//! Measurement points for the performance targets (see docs/project/performance.md).
 //!
-//! Nur aktiv, wenn die Umgebungsvariable `SCREENCRAFT_MEASURE` auf eine Datei zeigt.
-//! Jede Zeile: `<Ereignis>\t<Millisekunden>`.
+//! Only active if the environment variable `SCREENCRAFT_MEASURE` points to a file.
+//! Each line: `<event>\t<milliseconds>`.
 
 use std::io::Write;
 use std::sync::{Mutex, OnceLock};
@@ -10,7 +10,7 @@ use std::time::Instant;
 static START: OnceLock<Instant> = OnceLock::new();
 static FILE: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
 
-/// Zeitpunkt des Prozessstarts merken; so früh wie möglich in `main` aufrufen.
+/// Remembers the process start time; call as early as possible in `main`.
 pub fn init() {
     START.get_or_init(Instant::now);
     FILE.get_or_init(|| {
@@ -28,14 +28,14 @@ pub fn enabled() -> bool {
     FILE.get().is_some_and(Option::is_some)
 }
 
-/// Millisekunden seit Prozessstart.
+/// Milliseconds since process start.
 pub fn since_start() -> f64 {
     START
         .get()
         .map_or(0.0, |s| s.elapsed().as_secs_f64() * 1000.0)
 }
 
-/// Schreibt einen Messwert.
+/// Writes a measurement.
 pub fn record(event: &str, ms: f64) {
     if let Some(Some(f)) = FILE.get() {
         if let Ok(mut f) = f.lock() {

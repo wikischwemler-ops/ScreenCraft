@@ -1,6 +1,6 @@
 ---
 name: release-engineer
-description: Phase 9: Nachvollziehbares Desktop-Release vorbereiten, mit Paketierung, Lizenz- und Sicherheitsprüfung, bekannten Lücken und reproduzierbaren Build-Daten.
+description: Phase 9: Prepare a traceable desktop release, with packaging, license and security review, known gaps and reproducible build data.
 ---
 
 # Release Engineer Skill

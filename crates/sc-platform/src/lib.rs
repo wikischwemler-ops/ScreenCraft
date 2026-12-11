@@ -1,21 +1,26 @@
-//! Windows-spezifische Teile von ScreenCraft (WP-08).
+//! Windows-specific parts of ScreenCraft (WP-08).
 //!
-//! Alle Koordinaten sind physische Bildschirmpixel. Der Prozess muss DPI-bewusst
-//! sein, siehe `enable_dpi_awareness`.
+//! All coordinates are physical screen pixels. The process must be DPI-aware,
+//! see `enable_dpi_awareness`.
 
 use sc_core::geometry::Rect;
 
+pub mod autostart;
 pub mod capture;
+pub mod hotkeys;
 pub mod instance;
 pub mod style;
+pub mod tray_pin;
 pub mod windows_list;
 
-/// Ein Bildschirm mit seiner Fläche in virtuellen Desktop-Koordinaten.
+/// A monitor with its area in virtual desktop coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Monitor {
     pub rect: Rect,
+    /// Work area without the taskbar.
+    pub work: Rect,
     pub primary: bool,
-    /// Skalierung (1.0 = 96 DPI).
+    /// Scaling (1.0 = 96 DPI).
     pub scale: f32,
 }
 

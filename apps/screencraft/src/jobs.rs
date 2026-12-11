@@ -1,4 +1,4 @@
-//! Hintergrundarbeiten, damit der UI-Thread nie auf Datei- oder Zwischenablagezugriffe wartet.
+//! Background work, so the UI thread never waits for file or clipboard access.
 
 use crate::app::Event;
 use crate::egui;
@@ -6,7 +6,7 @@ use image::RgbaImage;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 
-/// Ergebnis einer Hintergrundarbeit.
+/// Result of a background job.
 #[derive(Default)]
 pub struct JobResult {
     pub message: String,
@@ -39,7 +39,7 @@ impl JobResult {
     }
 }
 
-/// Startet `work` in einem eigenen Thread und meldet das Ergebnis über den Ereigniskanal.
+/// Starts `work` on its own thread and reports the result through the event channel.
 pub fn spawn<F>(tx: &Sender<Event>, ctx: &egui::Context, work: F)
 where
     F: FnOnce() -> JobResult + Send + 'static,
@@ -53,7 +53,7 @@ where
     });
 }
 
-/// Legt ein Bild in die Zwischenablage.
+/// Puts an image on the clipboard.
 pub fn copy_image(img: &RgbaImage) -> anyhow::Result<()> {
     let mut cb = arboard::Clipboard::new()?;
     cb.set_image(arboard::ImageData {
@@ -64,13 +64,13 @@ pub fn copy_image(img: &RgbaImage) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Legt Text in die Zwischenablage.
+/// Puts text on the clipboard.
 pub fn copy_text(text: &str) -> anyhow::Result<()> {
     arboard::Clipboard::new()?.set_text(text.to_owned())?;
     Ok(())
 }
 
-/// Liest ein Bild aus der Zwischenablage.
+/// Reads an image from the clipboard.
 pub fn paste_image() -> anyhow::Result<RgbaImage> {
     let data = arboard::Clipboard::new()?.get_image()?;
     RgbaImage::from_raw(

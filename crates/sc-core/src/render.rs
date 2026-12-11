@@ -1,6 +1,6 @@
-//! Rastert Annotationen in ein Bild (REQ-18, ADR-03).
+//! Rasterizes annotations into an image (REQ-18, ADR-03).
 //!
-//! Derselbe Renderer erzeugt die Anzeige im Editor und die gespeicherte Datei.
+//! The same renderer produces the editor display and the saved file.
 
 use crate::document::{step_radius, Color, Item, Project, Pt, Shape};
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
@@ -11,15 +11,15 @@ use tiny_skia::{
     Stroke, Transform,
 };
 
-/// Kantenlänge der Blöcke beim Verpixeln.
+/// Edge length of the blocks when pixelating.
 pub const BLUR_BLOCK: u32 = 12;
 
-/// Rendert Bild und alle Objekte.
+/// Renders the image and all objects.
 pub fn render(project: &Project) -> RgbaImage {
     render_items(project.base.as_ref(), &project.annotations.items)
 }
 
-/// Rendert die angegebenen Objekte auf eine Kopie von `base`.
+/// Renders the given objects onto a copy of `base`.
 pub fn render_items(base: &RgbaImage, items: &[Item]) -> RgbaImage {
     let (w, h) = base.dimensions();
     let Some(mut pm) = Pixmap::new(w.max(1), h.max(1)) else {
@@ -200,7 +200,7 @@ fn draw_arrow(pm: &mut Pixmap, from: Pt, to: Pt, color: Color, width: f32) {
     }
 }
 
-/// Verpixelt einen Bereich in Blöcken (REQ-18 Weichzeichnen).
+/// Pixelates a region in blocks (REQ-18 blur).
 fn pixelate(pm: &mut Pixmap, a: Pt, b: Pt, block: u32) {
     let (w, h) = (pm.width() as i64, pm.height() as i64);
     let x0 = (a.x.min(b.x).floor() as i64).clamp(0, w);
@@ -248,7 +248,7 @@ fn pixelate(pm: &mut Pixmap, a: Pt, b: Pt, block: u32) {
     }
 }
 
-/// Systemschrift, einmal geladen. `None`, wenn keine gefunden wird.
+/// System font, loaded once. `None` if none is found.
 pub fn font() -> Option<&'static FontVec> {
     static FONT: OnceLock<Option<FontVec>> = OnceLock::new();
     FONT.get_or_init(|| {
@@ -262,7 +262,7 @@ pub fn font() -> Option<&'static FontVec> {
     .as_ref()
 }
 
-/// Breite und Höhe eines (mehrzeiligen) Texts.
+/// Width and height of a (multi-line) text.
 pub fn measure_text(text: &str, size: f32) -> Option<(f32, f32)> {
     let font = font()?.as_scaled(PxScale::from(size));
     let line_h = font.height() + font.line_gap();
@@ -285,7 +285,7 @@ pub fn measure_text(text: &str, size: f32) -> Option<(f32, f32)> {
     Some((max_w, font.height() + (lines.max(1) - 1) as f32 * line_h))
 }
 
-/// Zeichnet Text mit linker oberer Ecke bei `(x, y)`.
+/// Draws text with its top left corner at `(x, y)`.
 fn draw_text(pm: &mut Pixmap, text: &str, x: f32, y: f32, size: f32, color: Color) {
     let Some(font) = font() else { return };
     let scaled = font.as_scaled(PxScale::from(size));
@@ -336,28 +336,28 @@ mod tests {
     use super::*;
     use crate::document::Project;
 
-    fn grau() -> RgbaImage {
+    fn gray() -> RgbaImage {
         RgbaImage::from_pixel(120, 80, image::Rgba([200, 200, 200, 255]))
     }
 
-    fn mit(shape: Shape, color: Color) -> RgbaImage {
-        let mut p = Project::new(grau());
+    fn with_shape(shape: Shape, color: Color) -> RgbaImage {
+        let mut p = Project::new(gray());
         p.annotations.add(shape, color, 4.0);
         render(&p)
     }
 
-    fn veraendert(img: &RgbaImage) -> usize {
+    fn changed_pixels(img: &RgbaImage) -> usize {
         img.pixels().filter(|p| p.0 != [200, 200, 200, 255]).count()
     }
 
     #[test]
-    fn ohne_objekte_unveraendert() {
-        let p = Project::new(grau());
-        assert_eq!(render(&p), grau());
+    fn unchanged_without_objects() {
+        let p = Project::new(gray());
+        assert_eq!(render(&p), gray());
     }
 
     #[test]
-    fn jede_form_zeichnet() {
+    fn every_shape_draws() {
         let a = Pt::new(10.0, 10.0);
         let b = Pt::new(90.0, 60.0);
         let shapes = [
@@ -375,14 +375,14 @@ mod tests {
             },
         ];
         for s in shapes {
-            let img = mit(s.clone(), Color::RED);
-            assert!(veraendert(&img) > 50, "{s:?} zeichnet nichts");
+            let img = with_shape(s.clone(), Color::RED);
+            assert!(changed_pixels(&img) > 50, "{s:?} draws nothing");
         }
     }
 
     #[test]
-    fn pfeilspitze_liegt_am_ziel() {
-        let img = mit(
+    fn arrowhead_is_at_target() {
+        let img = with_shape(
             Shape::Arrow {
                 from: Pt::new(10.0, 40.0),
                 to: Pt::new(100.0, 40.0),
@@ -394,8 +394,8 @@ mod tests {
     }
 
     #[test]
-    fn markierung_laesst_bild_durchscheinen() {
-        let mut base = grau();
+    fn highlight_lets_image_show_through() {
+        let mut base = gray();
         base.put_pixel(50, 30, image::Rgba([0, 0, 0, 255]));
         let mut p = Project::new(base);
         p.annotations.add(
@@ -408,12 +408,12 @@ mod tests {
         );
         let img = render(&p);
         assert_eq!(img.get_pixel(50, 30).0, [0, 0, 0, 255]);
-        let hell = img.get_pixel(60, 40).0;
-        assert!(hell[2] < 100 && hell[0] > 150, "{hell:?}");
+        let lit = img.get_pixel(60, 40).0;
+        assert!(lit[2] < 100 && lit[0] > 150, "{lit:?}");
     }
 
     #[test]
-    fn weichzeichnen_entfernt_details() {
+    fn blur_removes_details() {
         let base = RgbaImage::from_fn(96, 48, |x, y| {
             if (x + y) % 2 == 0 {
                 image::Rgba([0, 0, 0, 255])
@@ -447,32 +447,32 @@ mod tests {
     }
 
     #[test]
-    fn text_wird_gezeichnet_wenn_schrift_vorhanden() {
+    fn text_is_drawn_if_font_available() {
         if font().is_none() {
-            eprintln!("keine Systemschrift, Test übersprungen");
+            eprintln!("no system font, test skipped");
             return;
         }
-        let ohne = mit(
+        let plain = with_shape(
             Shape::Text {
                 pos: Pt::new(5.0, 5.0),
-                text: "Hallo\nWelt".into(),
+                text: "Hello\nWorld".into(),
                 size: 20.0,
                 background: false,
             },
             Color::BLACK,
         );
-        assert!(veraendert(&ohne) > 30);
-        let mit_hg = mit(
+        assert!(changed_pixels(&plain) > 30);
+        let with_bg = with_shape(
             Shape::Text {
                 pos: Pt::new(5.0, 5.0),
-                text: "Hallo".into(),
+                text: "Hello".into(),
                 size: 20.0,
                 background: true,
             },
             Color::RED,
         );
-        assert!(veraendert(&mit_hg) > veraendert(&ohne));
-        let (w, h) = measure_text("Hallo\nWelt", 20.0).unwrap();
+        assert!(changed_pixels(&with_bg) > changed_pixels(&plain));
+        let (w, h) = measure_text("Hello\nWorld", 20.0).unwrap();
         assert!(w > 20.0 && h > 30.0);
     }
 }

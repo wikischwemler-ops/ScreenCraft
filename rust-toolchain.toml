@@ -1,4 +1,4 @@
 [toolchain]
-# GNU-Toolchain, weil auf dem Build-Rechner die MSVC-C++-Werkzeuge fehlen (ADR-04).
+# GNU toolchain, because the build machine has no MSVC C++ tools (ADR-04).
 channel = "stable-x86_64-pc-windows-gnu"
 components = ["rustfmt", "clippy"]

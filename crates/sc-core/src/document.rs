@@ -1,4 +1,4 @@
-//! Annotationen und Bearbeitungsstand (REQ-18 bis REQ-21).
+//! Annotations and edit state (REQ-18 to REQ-21).
 
 use crate::geometry::Rect;
 use anyhow::{bail, Context, Result};
@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Formatversion des Bearbeitungsstands.
+/// Format version of the edit state.
 pub const PROJECT_VERSION: u32 = 1;
-/// Unterordner der Ablage für Bearbeitungsstände.
+/// Subfolder of the storage folder for edit states.
 pub const PROJECT_DIR: &str = ".screencraft";
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -41,14 +41,14 @@ impl Color {
     pub const WHITE: Color = Color::rgb(255, 255, 255);
     pub const BLACK: Color = Color::rgb(0, 0, 0);
 
-    /// Relative Helligkeit, 0 bis 1.
+    /// Relative luminance, 0 to 1.
     pub fn luminance(&self) -> f32 {
         (0.2126 * f32::from(self.r) + 0.7152 * f32::from(self.g) + 0.0722 * f32::from(self.b))
             / 255.0
     }
 }
 
-/// Form eines Objekts. Koordinaten in Bildpixeln.
+/// Shape of an object. Coordinates in image pixels.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Shape {
@@ -91,7 +91,7 @@ pub enum Shape {
     },
 }
 
-/// Ein Objekt mit Stil.
+/// An object with style.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Item {
     pub id: u64,
@@ -100,13 +100,13 @@ pub struct Item {
     pub width: f32,
 }
 
-/// Größe des Schrittnummer-Kreises für eine Strichstärke.
+/// Size of the step number circle for a stroke width.
 pub fn step_radius(width: f32) -> f32 {
     12.0 + width * 2.0
 }
 
 impl Item {
-    /// Begrenzungsrechteck in Bildpixeln (für Auswahl und Treffertest).
+    /// Bounding rectangle in image pixels (for selection and hit testing).
     pub fn bounds(&self) -> (Pt, Pt) {
         let pad = self.width / 2.0 + 2.0;
         let (a, b) = match &self.shape {
@@ -207,7 +207,7 @@ fn dist_to_segment(p: Pt, a: Pt, b: Pt) -> f32 {
     ((p.x - cx).powi(2) + (p.y - cy).powi(2)).sqrt()
 }
 
-/// Objektliste eines Bilds.
+/// Object list of an image.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Annotations {
     pub items: Vec<Item>,
@@ -215,7 +215,7 @@ pub struct Annotations {
 }
 
 impl Annotations {
-    /// Fügt ein Objekt hinzu und liefert seine ID.
+    /// Adds an object and returns its ID.
     pub fn add(&mut self, shape: Shape, color: Color, width: f32) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
@@ -242,7 +242,7 @@ impl Annotations {
         self.items.len() != before
     }
 
-    /// Oberstes Objekt am Punkt.
+    /// Topmost object at the point.
     pub fn hit_test(&self, p: Pt) -> Option<u64> {
         self.items.iter().rev().find(|i| i.hit(p)).map(|i| i.id)
     }
@@ -253,7 +253,7 @@ impl Annotations {
         }
     }
 
-    /// Nächste freie Schrittnummer (REQ-18).
+    /// Next free step number (REQ-18).
     pub fn next_step_number(&self) -> u32 {
         self.items
             .iter()
@@ -267,7 +267,7 @@ impl Annotations {
     }
 }
 
-/// Bild plus Annotationen: der vollständige Bearbeitungszustand.
+/// Image plus annotations: the complete edit state.
 #[derive(Debug, Clone)]
 pub struct Project {
     pub base: Arc<RgbaImage>,
@@ -298,7 +298,7 @@ impl Project {
         self.base.height()
     }
 
-    /// Beschneidet Bild und verschiebt Objekte, sodass sie an ihrer Bildposition bleiben (REQ-20).
+    /// Crops the image and moves objects so they stay at their image position (REQ-20).
     pub fn crop(&mut self, rect: Rect) -> bool {
         let bounds = Rect::new(0, 0, self.width(), self.height());
         let Some(r) = rect.intersect(&bounds) else {
@@ -317,7 +317,7 @@ impl Project {
         true
     }
 
-    /// Pfade des Bearbeitungsstands zu einem Bild.
+    /// Paths of the edit state for an image.
     pub fn paths_for(image_path: &Path) -> Option<(PathBuf, PathBuf)> {
         let dir = image_path.parent()?.join(PROJECT_DIR);
         let name = image_path.file_name()?.to_string_lossy().into_owned();
@@ -327,7 +327,7 @@ impl Project {
         ))
     }
 
-    /// Öffnet ein Bild; liegt ein passender Bearbeitungsstand vor, werden die Objekte wieder änderbar.
+    /// Opens an image; if a matching edit state exists, the objects become editable again.
     pub fn open(image_path: &Path) -> Result<Self> {
         if let Some((orig, json)) = Self::paths_for(image_path) {
             if orig.exists() && json.exists() {
@@ -357,7 +357,7 @@ impl Project {
         })
     }
 
-    /// Schreibt Originalbild und Objekte neben das Bild (REQ-21).
+    /// Writes the original image and objects next to the image (REQ-21).
     pub fn save_project(&self, image_path: &Path) -> Result<()> {
         let (orig, json) =
             Self::paths_for(image_path).context("Path without folder or file name")?;
@@ -377,7 +377,7 @@ impl Project {
     }
 }
 
-/// Entfernt den Bearbeitungsstand zu einem Bild, falls vorhanden.
+/// Removes the edit state for an image, if present.
 pub fn remove_project_files(image_path: &Path) {
     if let Some((orig, json)) = Project::paths_for(image_path) {
         let _ = std::fs::remove_file(orig);
@@ -385,7 +385,7 @@ pub fn remove_project_files(image_path: &Path) {
     }
 }
 
-/// Benennt den Bearbeitungsstand mit um.
+/// Renames the edit state along with the image.
 pub fn rename_project_files(old: &Path, new: &Path) {
     if let (Some((o1, j1)), Some((o2, j2))) = (Project::paths_for(old), Project::paths_for(new)) {
         let _ = std::fs::rename(o1, o2);
@@ -416,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn schrittnummern_zaehlen_weiter() {
+    fn step_numbers_keep_counting() {
         let mut a = Annotations::default();
         assert_eq!(a.next_step_number(), 1);
         a.add(
@@ -439,7 +439,7 @@ mod tests {
     }
 
     #[test]
-    fn treffertest_findet_oberstes_objekt() {
+    fn hit_test_finds_topmost_object() {
         let mut a = Annotations::default();
         let unten = a.add(
             Shape::Rect {
@@ -465,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn zuschneiden_behaelt_bildposition_der_objekte() {
+    fn crop_keeps_image_position_of_objects() {
         let mut p = Project::new(img(100, 80));
         let id = p.annotations.add(
             Shape::Step {
@@ -486,10 +486,10 @@ mod tests {
     }
 
     #[test]
-    fn bearbeitungsstand_rundlauf() {
+    fn edit_state_round_trip() {
         let dir = std::env::temp_dir().join(format!("sc-project-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let image_path = dir.join("bild.png");
+        let image_path = dir.join("image.png");
         img(40, 30).save(&image_path).unwrap();
 
         let mut p = Project::open(&image_path).unwrap();
@@ -497,7 +497,7 @@ mod tests {
         p.annotations.add(
             Shape::Text {
                 pos: Pt::new(3.0, 4.0),
-                text: "Hallo".into(),
+                text: "Hello".into(),
                 size: 18.0,
                 background: true,
             },

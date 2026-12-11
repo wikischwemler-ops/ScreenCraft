@@ -1,4 +1,4 @@
-//! Zustand und Ereignisschleife von ScreenCraft.
+//! State and event loop of ScreenCraft.
 
 use crate::editor::Editor;
 use crate::egui;
@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-/// Aufnahmearten und Fensteraktionen, die Kürzel und Schaltflächen auslösen.
+/// Capture types and window actions triggered by shortcuts and buttons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
     Region,
@@ -25,10 +25,13 @@ pub enum Action {
     MainWindow,
 }
 
-/// Nachrichten an den UI-Thread.
+/// Messages to the UI thread.
 pub enum Event {
     Hotkey(Action, Instant),
     ShowMain,
+    OpenFolder,
+    EditConfig,
+    ToggleAutostart,
     Quit,
     Job(JobResult),
     Thumb(Thumb),
@@ -46,6 +49,7 @@ pub struct ScreenCraftApp {
     tx: Sender<Event>,
     rx: Receiver<Event>,
     config: Config,
+    config_path: PathBuf,
     _integration: Integration,
     ws: WorkspaceUi,
     main_visible: bool,
@@ -53,11 +57,11 @@ pub struct ScreenCraftApp {
     editors: Vec<Editor>,
     last_region: Option<Rect>,
     delayed_until: Option<Instant>,
-    /// Aufnahme, die startet, sobald das Hauptfenster ausgeblendet ist.
+    /// Capture that starts as soon as the main window is hidden.
     pending: Option<(Pending, Instant, Instant)>,
     quit: bool,
     startup_logged: bool,
-    /// Ab wann das verborgene Auswahlfenster vorbereitet wird (nach dem ersten Bild).
+    /// From when the hidden selection window is prepared (after the first frame).
     warm_overlay_at: Instant,
 }
 
@@ -67,15 +71,16 @@ impl ScreenCraftApp {
         crate::theme::install(&ctx);
         let (tx, rx) = channel();
 
-        // SCREENCRAFT_CONFIG erlaubt eine abweichende Konfiguration, z. B. für Tests.
+        // SCREENCRAFT_CONFIG allows a different configuration, e.g. for tests.
         let config_path = std::env::var_os("SCREENCRAFT_CONFIG")
             .map(PathBuf::from)
             .unwrap_or_else(config::default_config_path);
         let loaded = config::load_or_create(&config_path);
+        // On the very first start show the main window once so the user finds ScreenCraft.
         let config = loaded.config;
         let integration = integration::setup(&tx, &ctx, &config.hotkeys);
 
-        // Zweite Instanz weckt diese (REQ-01).
+        // A second instance wakes this one (REQ-01).
         {
             let tx = tx.clone();
             let ctx = ctx.clone();
@@ -105,6 +110,7 @@ impl ScreenCraftApp {
             tx,
             rx,
             config,
+            config_path,
             _integration: integration,
             ws,
             main_visible: !start_hidden,
@@ -129,6 +135,30 @@ impl ScreenCraftApp {
                 Event::Hotkey(Action::LastRegion, t0) => self.start(Pending::LastRegion, t0),
                 Event::ShowMain => self.show_main(),
                 Event::Quit => self.quit = true,
+                Event::OpenFolder => self.handle_ui(ctx, UiAction::OpenFolder),
+                Event::EditConfig => {
+                    if let Err(e) = open::that_detached(&self.config_path) {
+                        self.ws
+                            .set_status(format!("Cannot open configuration: {e}"), true);
+                    } else {
+                        self.ws
+                            .info("Changes apply after restarting ScreenCraft".into());
+                    }
+                }
+                Event::ToggleAutostart => {
+                    let on = !sc_platform::autostart::is_enabled();
+                    match sc_platform::autostart::set_enabled(on) {
+                        Ok(()) => self.ws.set_status(
+                            if on {
+                                "ScreenCraft starts with Windows".into()
+                            } else {
+                                "Autostart turned off".into()
+                            },
+                            false,
+                        ),
+                        Err(e) => self.ws.set_status(format!("Autostart: {e:#}"), true),
+                    }
+                }
                 Event::Thumb(t) => self.ws.accept_thumb(ctx, t),
                 Event::EditorLoaded(path, project) => {
                     self.editors
@@ -171,8 +201,8 @@ impl ScreenCraftApp {
         }
     }
 
-    /// Startet eine Aufnahme. Ist das Hauptfenster offen, wird es zuerst ausgeblendet,
-    /// damit es nicht im Bild landet.
+    /// Starts a capture. If the main window is open, it is hidden first
+    /// so that it does not end up in the image.
     fn start(&mut self, kind: Pending, t0: Instant) {
         if self.overlay.is_active() {
             return;
@@ -207,16 +237,16 @@ impl ScreenCraftApp {
     }
 
     fn execute(&mut self, ctx: &egui::Context, kind: Pending, t0: Instant) {
-        let (cx, cy) = sc_platform::cursor_pos();
-        let monitor = sc_platform::monitor_at(cx, cy);
         let with_cursor = self.config.include_cursor;
         match kind {
-            Pending::Region => match self.overlay.begin(ctx, monitor, with_cursor, t0) {
+            Pending::Region => match self.overlay.begin(ctx, with_cursor, t0) {
                 Ok(()) => {}
                 Err(e) => self.ws.set_status(format!("Capture failed: {e:#}"), true),
             },
             Pending::Fullscreen => {
-                self.capture_direct(ctx, monitor.rect, with_cursor);
+                // all monitors together
+                let desk = crate::overlay::desktop_bounds(&sc_platform::monitors());
+                self.capture_direct(ctx, desk, with_cursor);
             }
             Pending::LastRegion => match self.last_region {
                 Some(r) => self.capture_direct(ctx, r, with_cursor),
@@ -232,7 +262,7 @@ impl ScreenCraftApp {
         }
     }
 
-    /// Speichern, Aufräumen und Kopieren laufen im Hintergrund (REQ-10, REQ-14).
+    /// Saving, cleanup and copying run in the background (REQ-10, REQ-14).
     fn store_capture(&mut self, ctx: &egui::Context, img: image::RgbaImage) {
         let dir = self.ws.dir.clone();
         let keep = self.config.keep_last;
@@ -257,10 +287,7 @@ impl ScreenCraftApp {
                     }
                 }
             }
-            measure::record(
-                "speichern_und_kopieren_ms",
-                t.elapsed().as_secs_f64() * 1000.0,
-            );
+            measure::record("save_and_copy_ms", t.elapsed().as_secs_f64() * 1000.0);
             let name = path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -476,10 +503,11 @@ impl eframe::App for ScreenCraftApp {
             }
         }
 
-        // Das Hauptfenster bleibt bestehen und wird nur verborgen (schnelles Öffnen, REQ-01).
+        // The main window is removed on close and created anew on open.
+        // Showing and hiding via command was unreliable (window stayed black or did not come back).
         let visible = self.main_visible;
-        let (actions, keep_open) = self.ws.show(ctx, visible);
         if visible {
+            let (actions, keep_open) = self.ws.show(ctx, true);
             if !keep_open {
                 self.main_visible = false;
             }
@@ -488,7 +516,7 @@ impl eframe::App for ScreenCraftApp {
             }
             if !self.startup_logged {
                 self.startup_logged = true;
-                measure::record("start_bis_hauptfenster_ms", measure::since_start());
+                measure::record("start_to_main_window_ms", measure::since_start());
             }
         }
 

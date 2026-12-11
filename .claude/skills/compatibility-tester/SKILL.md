@@ -1,6 +1,6 @@
 ---
 name: compatibility-tester
-description: Phase 8: Funktionsweise Übereinstimmung mit dokumentiertem, erlaubtem Referenzverhalten messen. Erstellt Kompatibilitätsmatrix, Testbericht und Regressionstests.
+description: Phase 8: Measure feature-level agreement with documented, authorized reference behavior. Produces a compatibility matrix, a test report and regression tests.
 ---
 
 # Compatibility Tester Skill
