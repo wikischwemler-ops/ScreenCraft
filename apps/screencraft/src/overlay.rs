@@ -77,6 +77,17 @@ impl Overlay {
         self.active
     }
 
+    /// How long the capture mode has been open.
+    pub fn active_for(&self) -> std::time::Duration {
+        self.t0.elapsed()
+    }
+
+    /// Ends a capture mode that got stuck.
+    pub fn cancel(&mut self) {
+        self.active = false;
+        self.drag = None;
+    }
+
     /// Freezes all monitors and shows the capture mode.
     pub fn begin(&mut self, ctx: &egui::Context, include_cursor: bool, t0: Instant) -> Result<()> {
         let t = Instant::now();

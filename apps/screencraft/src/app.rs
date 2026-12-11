@@ -144,6 +144,15 @@ impl ScreenCraftApp {
     fn drain_events(&mut self, ctx: &egui::Context) {
         while let Ok(ev) = self.rx.try_recv() {
             match ev {
+                Event::Hotkey(a, _)
+                    if {
+                        sc_platform::hotkeys::diag(format_args!(
+                            "app got {a:?} (overlay active: {}, pending: {})",
+                            self.overlay.is_active(),
+                            self.pending.is_some()
+                        ));
+                        false
+                    } => {}
                 Event::Hotkey(Action::MainWindow, _) => self.toggle_main(),
                 Event::Hotkey(Action::Region, t0) => self.start(Pending::Region, t0),
                 Event::Hotkey(Action::Fullscreen, t0) => self.start(Pending::Fullscreen, t0),
@@ -235,6 +244,10 @@ impl ScreenCraftApp {
     }
 
     fn show_main(&mut self) {
+        sc_platform::hotkeys::diag(format_args!(
+            "show main (was visible: {})",
+            self.main_visible
+        ));
         self.main_visible = true;
         self.ws.request_focus = true;
     }
@@ -251,7 +264,14 @@ impl ScreenCraftApp {
     /// so that it does not end up in the image.
     fn start(&mut self, kind: Pending, t0: Instant) {
         if self.overlay.is_active() {
-            return;
+            // a capture mode that hangs (window never shown) must not block every later press
+            if self.overlay.active_for() > Duration::from_secs(30) {
+                sc_platform::hotkeys::diag(format_args!("capture mode hung, reset"));
+                self.overlay.cancel();
+            } else {
+                sc_platform::hotkeys::diag(format_args!("ignored: capture mode already open"));
+                return;
+            }
         }
         let wait = if self.main_visible {
             self.main_visible = false;
@@ -469,8 +489,11 @@ impl ScreenCraftApp {
             }
             UiAction::ShowInExplorer(path) => {
                 use std::os::windows::process::CommandExt;
+                // Explorer only understands backslashes; "D:/x/y.png" opened the desktop.
+                let full = std::path::absolute(&path).unwrap_or(path);
+                let win = full.to_string_lossy().replace('/', "\\");
                 let r = std::process::Command::new("explorer.exe")
-                    .raw_arg(format!("/select,\"{}\"", path.display()))
+                    .raw_arg(format!("/select,\"{win}\""))
                     .spawn();
                 if let Err(e) = r {
                     self.ws
@@ -585,6 +608,7 @@ impl eframe::App for ScreenCraftApp {
         if visible {
             let (actions, keep_open) = self.ws.show(ctx, true);
             if !keep_open {
+                sc_platform::hotkeys::diag(format_args!("main window closed"));
                 self.main_visible = false;
             }
             for a in actions {
@@ -594,6 +618,8 @@ impl eframe::App for ScreenCraftApp {
                 self.startup_logged = true;
                 measure::record("start_to_main_window_ms", measure::since_start());
             }
+        } else {
+            self.ws.mark_hidden();
         }
 
         let mut saved = false;

@@ -26,4 +26,7 @@ pub struct Monitor {
 
 pub use capture::capture_rect;
 #[cfg(windows)]
-pub use capture::{capture_rect_pair, cursor_pos, enable_dpi_awareness, monitor_at, monitors};
+pub use capture::{
+    capture_rect_pair, cursor_pos, enable_dpi_awareness, foreground_is_foreign, left_button_down,
+    monitor_at, monitors,
+};
