@@ -1,9 +1,9 @@
-//! Bilder aneinanderfügen (REQ-15).
+//! Stitching images together (REQ-15).
 
 use image::{Rgba, RgbaImage};
 
-/// Fügt Bilder untereinander (`vertical`) oder nebeneinander zusammen, bündig links bzw. oben,
-/// auf weißem Grund. `None` bei leerer Liste.
+/// Joins images one below the other (`vertical`) or side by side, aligned left or top,
+/// on a white background. `None` for an empty list.
 pub fn stitch(images: &[RgbaImage], vertical: bool) -> Option<RgbaImage> {
     if images.is_empty() {
         return None;
@@ -34,7 +34,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn untereinander_und_nebeneinander() {
+    fn vertical_and_horizontal() {
         let a = RgbaImage::from_pixel(10, 5, Rgba([255, 0, 0, 255]));
         let b = RgbaImage::from_pixel(4, 8, Rgba([0, 0, 255, 255]));
         let v = stitch(&[a.clone(), b.clone()], true).unwrap();

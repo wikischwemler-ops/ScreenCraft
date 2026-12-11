@@ -1,7 +1,7 @@
-//! Eigener Symbolsatz, als Vektorlinien gezeichnet (keine fremden Grafiken).
+//! Own icon set, drawn as vector lines (no third-party graphics).
 //!
-//! Jedes Symbol ist auf ein Raster von 24 × 24 Einheiten ausgelegt und wird auf das
-//! Zielrechteck skaliert.
+//! Each icon is designed on a grid of 24 × 24 units and is scaled to the
+//! target rectangle.
 
 use crate::egui::{self, Color32, Pos2, Rect, Shape, Stroke, Vec2};
 
@@ -48,7 +48,7 @@ pub enum Icon {
     Spark,
 }
 
-/// Zeichnet ein Symbol in `rect`.
+/// Draws an icon in `rect`.
 pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
     let s = rect.width().min(rect.height()) / 24.0;
     let o = rect.center() - Vec2::splat(12.0 * s);
@@ -350,7 +350,7 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
     painter.extend(shapes);
 }
 
-/// Hilfsfunktion: Symbol zentriert in einem Quadrat der Kantenlänge `size` um `center`.
+/// Helper: icon centered in a square of edge length `size` around `center`.
 pub fn paint_at(painter: &egui::Painter, center: Pos2, size: f32, icon: Icon, color: Color32) {
     paint(
         painter,

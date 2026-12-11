@@ -1,37 +1,37 @@
-# Leistungsziele und Messwerte
+# Performance targets and measurements
 
-Stand: 2026-12-11. Ziel des Nutzers: ScreenCraft soll sich flüssiger anfühlen als das Referenzprodukt. Verglichen wird gegen feste Zielwerte. Das Referenzprodukt wurde nicht vergleichend gemessen, weil eine erneute Beobachtung nicht freigegeben war.
+Status: 2026-12-11. User goal: ScreenCraft should feel smoother than the reference product. The comparison is against fixed target values. The reference product was not measured for comparison because a new observation was not approved.
 
-## Messverfahren
+## Measurement method
 
-- Release-Build (`cargo build --release`), Windows 11 Pro x64, drei Bildschirme mit 1920 × 1200 bei 100 %.
-- ScreenCraft schreibt Messpunkte in eine Datei, wenn `SCREENCRAFT_MEASURE` gesetzt ist (`apps/screencraft/src/measure.rs`).
-- Tastenkürzel wurden per `keybd_event` ausgelöst. Bereich, Editor und Speichern wurden über echte Mauseingaben bedient.
-- Alle Werte sind gemessen, nicht geschätzt.
+- Release build (`cargo build --release`), Windows 11 Pro x64, three screens at 1920 × 1200 at 100 %.
+- ScreenCraft writes measurement points to a file when `SCREENCRAFT_MEASURE` is set (`apps/screencraft/src/measure.rs`).
+- Keyboard shortcuts were triggered via `keybd_event`. Region, editor and saving were operated with real mouse input.
+- All values are measured, not estimated.
 
-## Zielwerte und Ergebnis
+## Targets and results
 
-| Messpunkt | Ziel | Gemessen | Bewertung |
+| Measurement point | Target | Measured | Assessment |
 |---|---|---|---|
-| Start bis Hauptfenster sichtbar (`start_bis_hauptfenster_ms`) | ≤ 400 ms | 194–367 ms (7 Starts), zuletzt 210 und 212 ms | erfüllt |
-| Tastenkürzel bis Auswahlrahmen, Hauptfenster verborgen (`kuerzel_bis_auswahlrahmen_ms`) | ≤ 100 ms | 61–77 ms (15 Läufe) | erfüllt |
-| Tastenkürzel bis Auswahlrahmen, Hauptfenster offen | ≤ 350 ms | 252–323 ms (enthält 180 ms Wartezeit, bis das Hauptfenster verschwunden ist) | erfüllt |
-| Bildschirm aufnehmen, 1920 × 1200 mit und ohne Mauszeiger (`bildschirm_aufnehmen_ms`) | ≤ 80 ms | 48–71 ms, einmal 128 ms | überwiegend erfüllt |
-| UI-Rechenzeit je Frame beim Zeichnen im Editor (`editor_zeichnen_ui_cpu_*`) | ≤ 4 ms | Mittel 0,28–0,35 ms, Spitze 0,52 ms | erfüllt |
-| Bildabstand beim Zeichnen (`editor_zeichnen_bildintervall_ms`) | ≤ 25 ms | 19,9–22,7 ms | erfüllt; begrenzt durch die Rate der Mausereignisse, nicht durch Rechenzeit |
-| Fertiges Bild rendern, Hintergrund-Thread (`editor_rendern_ms`) | ≤ 16 ms | 5,6–9,5 ms bei 1037 × 693 | erfüllt |
-| Speichern und Kopieren nach Aufnahme, Hintergrund (`speichern_und_kopieren_ms`) | nicht im UI-Thread | 3–35 ms im Hintergrund | erfüllt |
-| Speichern und Kopieren im Editor, Hintergrund (`editor_speichern_kopieren_ms`) | nicht im UI-Thread | 89 ms im Hintergrund | erfüllt |
+| Startup until main window visible (`start_to_main_window_ms`) | ≤ 400 ms | 194–367 ms (7 starts), most recently 210 and 212 ms | met |
+| Shortcut until selection frame, main window hidden (`hotkey_to_selection_frame_ms`) | ≤ 100 ms | 61–77 ms (15 runs) | met |
+| Shortcut until selection frame, main window open | ≤ 350 ms | 252–323 ms (includes 180 ms wait until the main window has disappeared) | met |
+| Capture screen, 1920 × 1200 with and without mouse pointer (`screen_capture_ms`) | ≤ 80 ms | 48–71 ms, once 128 ms | mostly met |
+| UI compute time per frame while drawing in the editor (`editor_paint_ui_cpu_*`) | ≤ 4 ms | mean 0.28–0.35 ms, peak 0.52 ms | met |
+| Frame interval while drawing (`editor_paint_frame_interval_ms`) | ≤ 25 ms | 19.9–22.7 ms | met; limited by the rate of mouse events, not by compute time |
+| Render final image, background thread (`editor_render_ms`) | ≤ 16 ms | 5.6–9.5 ms at 1037 × 693 | met |
+| Save and copy after capture, background (`save_and_copy_ms`) | not on the UI thread | 3–35 ms in the background | met |
+| Save and copy in the editor, background (`editor_save_copy_ms`) | not on the UI thread | 89 ms in the background | met |
 
-## Maßnahmen
+## Measures
 
-- Das Auswahlfenster wird nach dem Start einmal vorbereitet und bleibt außerhalb des Bildschirms bereit. Ein neues Fenster samt Grafikkontext je Aufnahme kostete 350–450 ms.
-- Der Bildschirm wird nur einmal gelesen. Die Fassung mit Mauszeiger entsteht durch Einzeichnen in eine Kopie, statt durch eine zweite Aufnahme.
-- Das Hauptfenster wird nur verborgen, nie zerstört, und öffnet dadurch ohne Verzögerung.
-- Speichern, Kopieren, Aufräumen, Vorschaubilder und das Rendern im Editor laufen in Hintergrund-Threads. Der UI-Thread zeichnet während eines Vorgangs nur eine leichte Vorschau.
+- The selection window is prepared once after startup and stays ready off screen. A new window with its graphics context per capture cost 350–450 ms.
+- The screen is read only once. The version with the mouse pointer is created by drawing it into a copy instead of a second capture.
+- The main window is only hidden, never destroyed, and therefore opens without delay.
+- Saving, copying, cleanup, thumbnails and rendering in the editor run in background threads. During an operation the UI thread only draws a lightweight preview.
 
-## Nicht gemessen
+## Not measured
 
-- Verhalten bei 150 % oder gemischter Skalierung.
-- Bilder über 4K im Editor.
-- Vergleich mit dem Referenzprodukt.
+- Behavior at 150 % or mixed scaling.
+- Images larger than 4K in the editor.
+- Comparison with the reference product.

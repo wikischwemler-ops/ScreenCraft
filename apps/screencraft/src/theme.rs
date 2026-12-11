@@ -1,7 +1,7 @@
-//! Designsystem: Farben, Schrift, Grundformen.
+//! Design system: colors, fonts, basic shapes.
 //!
-//! Dunkles, ruhiges Grundthema mit einem Indigo-Cyan-Akzent. Alle Bausteine der
-//! Oberfläche holen ihre Farben von hier, damit das Bild einheitlich bleibt.
+//! Dark, calm base theme with an indigo-cyan accent. All building blocks of the
+//! UI take their colors from here so the look stays consistent.
 
 use crate::egui::{
     self, epaint, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Pos2, Rect,
@@ -26,7 +26,7 @@ pub const R_SM: u8 = 6;
 pub const R_MD: u8 = 10;
 pub const R_LG: u8 = 14;
 
-/// Schriftgrößen.
+/// Font sizes.
 pub fn font(size: f32) -> FontId {
     FontId::proportional(size)
 }
@@ -35,7 +35,7 @@ pub fn strong(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("strong".into()))
 }
 
-/// Richtet Schriften und Farben ein. Nutzt die Windows-Systemschrift Segoe UI, falls vorhanden.
+/// Sets up fonts and colors. Uses the Windows system font Segoe UI if available.
 pub fn install(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
@@ -125,11 +125,11 @@ pub fn install(ctx: &egui::Context) {
     });
 }
 
-/// Farbverlauf von links nach rechts in einem abgerundeten Rechteck.
+/// Left-to-right gradient in a rounded rectangle.
 pub fn gradient_rect(painter: &egui::Painter, rect: Rect, radius: f32, from: Color32, to: Color32) {
     let steps = 24;
     let mut mesh = epaint::Mesh::default();
-    // Mitte: Streifen ohne Rundung, Ränder: kleine Kreise für die Ecken
+    // middle: strip without rounding, edges: small circles for the corners
     let inner = rect.shrink2(Vec2::new(radius, 0.0));
     for i in 0..=steps {
         let t = i as f32 / steps as f32;
@@ -163,7 +163,7 @@ pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
     )
 }
 
-/// Weicher Schatten unter einer Karte.
+/// Soft shadow under a card.
 pub fn shadow(painter: &egui::Painter, rect: Rect, radius: u8, strength: f32) {
     let s = epaint::Shadow {
         offset: [0, (4.0 + 6.0 * strength) as i8],

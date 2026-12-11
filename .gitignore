@@ -2,12 +2,12 @@
 /target
 /dist
 
-# Lokale Belege aus der Beobachtung: Bildschirmfotos, Testaufnahmen, Rohdaten.
-# Ins Repository gehört nur die Belegliste in Textform (docs/project/evidence-ledger.md).
+# Local observation evidence: screenshots, test captures, raw data.
+# Only the text evidence ledger belongs in the repository (docs/project/evidence-ledger.md).
 /evidence/
 /beobachtung/
 
-# Geheimnisse und lokale Daten
+# Secrets and local data
 .env
 *.db
 *.sqlite
@@ -16,5 +16,5 @@
 
 .DS_Store
 
-# Lokale Testumgebung (Konfiguration, Testaufnahmen, Messprotokolle)
+# Local test area (configuration, test captures, measurement logs)
 /.lokal/

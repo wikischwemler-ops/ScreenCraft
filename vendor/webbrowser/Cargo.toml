@@ -1,12 +1,12 @@
-# Ersatz für das Crate webbrowser (von egui-winit für Links verwendet).
-# Grund: webbrowser bindet shlwapi per raw-dylib bzw. als Importbibliothek, die der
-# GNU-Toolchain ohne zusätzliche MinGW-Installation fehlt (ADR-06).
-# ScreenCraft zeigt keine Weblinks in der Oberfläche; der Ersatz öffnet http(s)-Adressen
-# über den Windows-Explorer.
+# Replacement for the webbrowser crate (used by egui-winit for links).
+# Reason: webbrowser links shlwapi via raw-dylib or as an import library that the
+# GNU toolchain lacks without an additional MinGW installation (ADR-06).
+# ScreenCraft shows no web links in its UI; the replacement opens http(s) addresses
+# via Windows Explorer.
 [package]
 name = "webbrowser"
 version = "1.0.5"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "ScreenCraft-Ersatz für webbrowser::open"
+description = "ScreenCraft replacement for webbrowser::open"
 publish = false

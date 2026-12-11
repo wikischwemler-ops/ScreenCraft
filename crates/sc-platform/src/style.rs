@@ -1,7 +1,7 @@
-//! Fensterrahmen im ScreenCraft-Stil unter Windows 11: dunkle Titelleiste in der
-//! Farbe der Oberfläche und abgerundete Ecken.
+//! Window frames in ScreenCraft style on Windows 11: dark title bar in the
+//! color of the UI and rounded corners.
 
-/// Wendet den Stil auf alle sichtbaren Fenster dieses Prozesses an. Billig, darf öfter laufen.
+/// Applies the style to all visible windows of this process. Cheap, may run often.
 #[cfg(windows)]
 pub fn style_own_windows() {
     use windows::Win32::{
@@ -16,7 +16,7 @@ pub fn style_own_windows() {
 
     unsafe extern "system" fn cb(hwnd: HWND, own: LPARAM) -> BOOL {
         let mut pid = 0u32;
-        // SAFETY: `hwnd` kommt von EnumWindows; alle Attribute sind einfache Werte.
+        // SAFETY: `hwnd` comes from EnumWindows; all attributes are plain values.
         unsafe {
             GetWindowThreadProcessId(hwnd, Some(&mut pid));
             if pid as isize != own.0 || !IsWindowVisible(hwnd).as_bool() {
@@ -26,7 +26,7 @@ pub fn style_own_windows() {
                 let _ = DwmSetWindowAttribute(hwnd, attr, (&v as *const u32).cast(), 4);
             };
             set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
-            // COLORREF ist 0x00BBGGRR; Farbe der Seitenleiste
+            // COLORREF is 0x00BBGGRR; color of the sidebar
             set(DWMWA_CAPTION_COLOR, 0x001D_1613);
             set(DWMWA_BORDER_COLOR, 0x003E_302A);
             set(DWMWA_TEXT_COLOR, 0x00F2_EBE8);
@@ -34,7 +34,7 @@ pub fn style_own_windows() {
         }
         TRUE
     }
-    // SAFETY: Callback liest nur den übergebenen Wert.
+    // SAFETY: the callback only reads the passed value.
     unsafe {
         let own = GetCurrentProcessId() as isize;
         let _ = EnumWindows(Some(cb), LPARAM(own));

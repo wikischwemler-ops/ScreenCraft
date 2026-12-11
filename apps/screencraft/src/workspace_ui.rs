@@ -1,7 +1,7 @@
-//! Hauptfenster (REQ-12 bis REQ-17).
+//! Main window (REQ-12 to REQ-17).
 //!
-//! Aufbau: Seitenleiste mit Aufnahmekacheln, Galerie nach Tagen gruppiert, schwebende
-//! Auswahlleiste, Toasts. Unter 860 Punkten Breite schrumpft die Seitenleiste auf Symbole.
+//! Layout: sidebar with capture tiles, gallery grouped by day, floating
+//! selection bar, toasts. Below 860 points of width the sidebar shrinks to icons.
 
 use crate::app::{Action, Event};
 use crate::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
@@ -18,7 +18,7 @@ use std::time::SystemTime;
 const LARGE: u32 = 1600;
 const THUMB_PX: u32 = 480;
 
-/// Fertig dekodiertes Vorschaubild aus dem Hintergrund.
+/// Fully decoded thumbnail from the background.
 pub struct Thumb {
     pub path: PathBuf,
     pub modified: SystemTime,
@@ -27,7 +27,7 @@ pub struct Thumb {
     pub image: egui::ColorImage,
 }
 
-/// Aktionen, die das Hauptfenster an die App meldet.
+/// Actions the main window reports to the app.
 pub enum UiAction {
     Capture(Action),
     Delayed,
@@ -63,7 +63,7 @@ pub struct WorkspaceUi {
     filter: String,
     toasts: Toasts,
     pub notices: Vec<String>,
-    /// Kürzel für Bereich, Vollbild, letzter Bereich, Hauptfenster.
+    /// Shortcuts for region, full screen, last region, main window.
     pub shortcuts: [String; 4],
     pub delay_seconds: u32,
     pub qr: Option<Vec<String>>,
@@ -74,11 +74,12 @@ pub struct WorkspaceUi {
     id: egui::ViewportId,
     card_width: f32,
     focus_frames: u8,
+    shown: bool,
 }
 
 impl WorkspaceUi {
     pub fn new(dir: PathBuf, tx: Sender<Event>, ctx: egui::Context) -> Self {
-        // Vorschaubilder in zwei Hintergrund-Threads dekodieren, damit das Fenster sofort steht.
+        // Decode thumbnails on two background threads so the window is ready immediately.
         let (wtx, wrx) = channel::<(PathBuf, SystemTime, bool)>();
         let wrx = std::sync::Arc::new(std::sync::Mutex::new(wrx));
         for _ in 0..2 {
@@ -141,6 +142,7 @@ impl WorkspaceUi {
             id: egui::ViewportId::from_hash_of("screencraft-main"),
             card_width: 230.0,
             focus_frames: 0,
+            shown: false,
         }
     }
 
@@ -206,12 +208,15 @@ impl WorkspaceUi {
         }
     }
 
-    /// Zeigt das Hauptfenster. Es wird nie zerstört, nur verborgen; so öffnet es sofort.
-    /// Liefert Aktionen und ob es sichtbar bleiben soll.
+    /// Shows the main window. It is never destroyed, only hidden; so it opens instantly.
+    /// Returns actions and whether it should stay visible.
     pub fn show(&mut self, ctx: &egui::Context, visible: bool) -> (Vec<UiAction>, bool) {
+        // As in the reference product: bottom right above the notification area of the primary monitor.
+        let (pos, size) = popup_place();
         let builder = egui::ViewportBuilder::default()
             .with_title("ScreenCraft")
-            .with_inner_size([1180.0, 760.0])
+            .with_position(pos)
+            .with_inner_size(size)
             .with_min_inner_size([560.0, 420.0])
             .with_icon(std::sync::Arc::new(egui::IconData {
                 rgba: crate::icon::rgba(64),
@@ -223,8 +228,8 @@ impl WorkspaceUi {
         } else {
             builder.with_visible(false)
         };
-        // Nach dem Einblenden einige Frames lang Sichtbarkeit und Fokus anfordern; der erste
-        // Befehl kann vor dem ersten Zeichnen des Fensters verloren gehen.
+        // After showing, request visibility and focus for a few frames; the first
+        // command can get lost before the window is first painted.
         if visible && std::mem::take(&mut self.request_focus) {
             self.focus_frames = 3;
         }
@@ -233,8 +238,15 @@ impl WorkspaceUi {
         }
         let focus = self.focus_frames > 0;
         self.focus_frames = self.focus_frames.saturating_sub(1);
+        let hide_now = !visible && self.shown;
+        self.shown = visible;
         ctx.show_viewport_immediate(self.id, builder, |ctx, _| {
             if !visible {
+                // The change in the builder alone does not hide the window; without this
+                // command a black window remained after closing.
+                if hide_now {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                }
                 return (Vec::new(), false);
             }
             if focus {
@@ -246,9 +258,6 @@ impl WorkspaceUi {
             let mut actions = Vec::new();
             self.ui(ctx, &mut actions);
             let close = ctx.input(|i| i.viewport().close_requested());
-            if close {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            }
             (actions, !close)
         })
     }
@@ -279,7 +288,7 @@ impl WorkspaceUi {
         self.dialogs(ctx, actions);
         self.toasts.show(ctx);
 
-        // Tastatur (REQ-12, REQ-13)
+        // keyboard (REQ-12, REQ-13)
         if !dialog_open && !typing {
             let (del, f2, copy, paste, all, enter, esc) = ctx.input(|i| {
                 (
@@ -330,7 +339,7 @@ impl WorkspaceUi {
 
     fn sidebar(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>, compact: bool) {
         let w = if compact { 76.0 } else { 268.0 };
-        egui::SidePanel::left("seitenleiste")
+        egui::SidePanel::left("sidebar")
             .exact_width(w)
             .resizable(false)
             .frame(
@@ -339,7 +348,7 @@ impl WorkspaceUi {
                     .inner_margin(egui::Margin::symmetric(14, 18)),
             )
             .show(ctx, |ui| {
-                // Marke
+                // brand
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
                     theme::gradient_rect(ui.painter(), r, 10.0, theme::ACCENT, theme::ACCENT_2);
@@ -472,7 +481,7 @@ impl WorkspaceUi {
                     }),
             )
             .show(ctx, |ui| {
-                // Kopfzeile
+                // header row
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Library").font(theme::strong(24.0)));
                     let n = self.entries.len();
@@ -534,7 +543,7 @@ impl WorkspaceUi {
                         let mut col = 0.0;
                         let mut row_rect: Option<Rect> = None;
                         for e in &list {
-                            let g = day_label(e.modified);
+                            let g = day_label(e.taken);
                             if g != last_group {
                                 if row_rect.is_some() {
                                     ui.add_space(ch + 10.0);
@@ -600,7 +609,7 @@ impl WorkspaceUi {
             theme::R_LG,
             theme::lerp_color(theme::SURFACE, theme::SURFACE_HI, hover * 0.6),
         );
-        // Bildfläche
+        // image area
         let img_area = Rect::from_min_max(
             r.min + Vec2::splat(8.0),
             Pos2::new(r.right() - 8.0, r.top() + 8.0 + (r.width() - 16.0) * 0.62),
@@ -621,7 +630,7 @@ impl WorkspaceUi {
                 Some(t.dims)
             }
             None => {
-                // Platzhalter mit sanftem Schimmer
+                // placeholder with a soft shimmer
                 let tt = ui.input(|i| i.time) as f32;
                 let a = 0.5 + 0.5 * (tt * 3.0).sin();
                 painter.rect_filled(
@@ -641,7 +650,7 @@ impl WorkspaceUi {
                 None
             }
         };
-        // Text
+        // text
         let ty = img_area.bottom() + 10.0;
         let name = e.name.clone();
         let max_w = r.width() - 20.0;
@@ -658,7 +667,7 @@ impl WorkspaceUi {
             theme::strong(13.0),
             theme::TEXT,
         );
-        let mut meta = relative_time(e.modified);
+        let mut meta = relative_time(e.taken);
         if let Some((w, h)) = dims {
             meta = format!("{w} × {h}   ·   {meta}");
         }
@@ -670,7 +679,7 @@ impl WorkspaceUi {
             theme::MUTED,
         );
 
-        // Auswahlrahmen mit Verlauf und Häkchen
+        // selection frame with gradient and check mark
         if sel_t > 0.0 {
             let ring = r.expand(1.5);
             painter.rect_stroke(
@@ -687,7 +696,7 @@ impl WorkspaceUi {
             icons::paint_at(&painter, c, 14.0 * sel_t, Icon::Check, Color32::WHITE);
         }
 
-        // Schnellaktionen beim Überfahren
+        // quick actions on hover
         let mut quick_hit = false;
         if hover > 0.05 {
             let items = [
@@ -842,10 +851,10 @@ impl WorkspaceUi {
         });
     }
 
-    /// Schwebende Auswahlleiste unten in der Mitte.
+    /// Floating selection bar at the bottom center.
     fn selection_bar(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>) {
         let shown = ctx.animate_bool_with_time(
-            egui::Id::new("auswahlleiste"),
+            egui::Id::new("selection-bar"),
             !self.selected.is_empty(),
             0.16,
         );
@@ -858,7 +867,7 @@ impl WorkspaceUi {
         let side = if screen.width() < 860.0 { 76.0 } else { 268.0 };
         let center_x = side + (screen.width() - side) / 2.0;
         let y = screen.bottom() - 22.0 + (1.0 - shown) * 40.0;
-        egui::Area::new(egui::Id::new("auswahlleiste-area"))
+        egui::Area::new(egui::Id::new("selection-bar-area"))
             .order(egui::Order::Foreground)
             .pivot(Align2::CENTER_BOTTOM)
             .fixed_pos(Pos2::new(center_x, y))
@@ -1107,7 +1116,21 @@ impl WorkspaceUi {
             let tex_id = tex.as_ref().map(|t| (t.id(), t.size_vec2()));
             let screen = ctx.screen_rect();
             let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-            egui::Area::new(egui::Id::new("vorschau"))
+            // browsing: arrow keys or buttons on the left and right
+            let idx = self.entries.iter().position(|e| e.path == path);
+            let count = self.entries.len();
+            let prev = idx.filter(|&i| i > 0).map(|i| i - 1);
+            let next = idx.filter(|&i| i + 1 < count).map(|i| i + 1);
+            let mut go: Option<usize> = None;
+            ctx.input(|i| {
+                if i.key_pressed(egui::Key::ArrowLeft) {
+                    go = prev.or(go);
+                }
+                if i.key_pressed(egui::Key::ArrowRight) {
+                    go = next.or(go);
+                }
+            });
+            egui::Area::new(egui::Id::new("preview"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(screen.min)
                 .show(ctx, |ui| {
@@ -1156,14 +1179,71 @@ impl WorkspaceUi {
                         theme::strong(14.0),
                         theme::TEXT,
                     );
+                    if let Some(i) = idx {
+                        p.text(
+                            Pos2::new(r.center().x, r.top() + 50.0),
+                            Align2::CENTER_CENTER,
+                            format!("{} / {}", i + 1, count),
+                            theme::font(12.0),
+                            theme::MUTED,
+                        );
+                    }
                     p.text(
                         Pos2::new(r.center().x, r.bottom() - 26.0),
                         Align2::CENTER_CENTER,
-                        "Click or press Esc to close",
+                        "← → to browse · click or Esc to close",
                         theme::font(12.0),
                         theme::FAINT,
                     );
-                    if resp.clicked() {
+                    let mut on_button = false;
+                    for (left, target) in [(true, prev), (false, next)] {
+                        let c = Pos2::new(
+                            if left {
+                                r.left() + 44.0
+                            } else {
+                                r.right() - 44.0
+                            },
+                            r.center().y,
+                        );
+                        let br = Rect::from_center_size(c, Vec2::splat(48.0));
+                        let id = egui::Id::new(("preview-browse", left));
+                        let b = ui.interact(br, id, Sense::click());
+                        let enabled = target.is_some();
+                        on_button |= b.hovered();
+                        let fill = if enabled && b.hovered() {
+                            theme::ACCENT
+                        } else {
+                            Color32::from_rgba_unmultiplied(
+                                255,
+                                255,
+                                255,
+                                if enabled { 28 } else { 10 },
+                            )
+                        };
+                        p.circle_filled(c, 24.0, fill);
+                        let col = if enabled {
+                            Color32::WHITE
+                        } else {
+                            theme::FAINT
+                        };
+                        let d = if left { -1.0 } else { 1.0 };
+                        let s = Stroke::new(2.5_f32, col);
+                        p.line_segment(
+                            [c + Vec2::new(-4.0 * d, -9.0), c + Vec2::new(5.0 * d, 0.0)],
+                            s,
+                        );
+                        p.line_segment(
+                            [c + Vec2::new(5.0 * d, 0.0), c + Vec2::new(-4.0 * d, 9.0)],
+                            s,
+                        );
+                        if enabled {
+                            let b = b.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if b.clicked() {
+                                go = target;
+                            }
+                        }
+                    }
+                    if resp.clicked() && !on_button {
                         close = true;
                     }
                 });
@@ -1172,14 +1252,18 @@ impl WorkspaceUi {
                     self.request(&e, true);
                 }
             }
-            if close {
+            if let Some(i) = go {
+                let p = self.entries[i].path.clone();
+                self.selected = vec![p.clone()];
+                self.large = Some((p, None));
+            } else if close {
                 self.large = None;
             }
         }
     }
 }
 
-/// Dialog in der Fenstermitte mit abgedunkeltem Hintergrund.
+/// Dialog in the window center with a dimmed background.
 fn modal(ctx: &egui::Context, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     let screen = ctx.screen_rect();
     ctx.layer_painter(egui::LayerId::new(
@@ -1292,4 +1376,25 @@ fn human_size(bytes: u64) -> String {
     } else {
         format!("{:.0} KB", (b / 1024.0).max(1.0))
     }
+}
+
+/// Position and size of the main window: bottom right on the work area of the
+/// primary monitor, directly above the taskbar (logical points).
+fn popup_place() -> ([f32; 2], [f32; 2]) {
+    const MARGIN: f32 = 12.0;
+    let monitors = sc_platform::monitors();
+    let Some(m) = monitors.iter().find(|m| m.primary).or(monitors.first()) else {
+        return ([MARGIN, MARGIN], [1080.0, 700.0]);
+    };
+    let s = m.scale.max(0.5);
+    let (wx, wy) = (m.work.x as f32 / s, m.work.y as f32 / s);
+    let (ww, wh) = (m.work.w as f32 / s, m.work.h as f32 / s);
+    let w = 1080.0_f32.min(ww - 2.0 * MARGIN);
+    // Title bar and frame are added to the inner size.
+    const CHROME: f32 = 40.0;
+    let h = 700.0_f32.min(wh - 2.0 * MARGIN - CHROME);
+    (
+        [wx + ww - w - MARGIN, wy + wh - h - CHROME - MARGIN],
+        [w, h],
+    )
 }

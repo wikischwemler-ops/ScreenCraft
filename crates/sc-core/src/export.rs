@@ -1,4 +1,4 @@
-//! Bildformate schreiben (REQ-22).
+//! Writing image formats (REQ-22).
 
 use anyhow::{Context, Result};
 use image::codecs::jpeg::JpegEncoder;
@@ -59,13 +59,13 @@ impl Format {
     }
 }
 
-/// Speichert ein Bild; das Format ergibt sich aus der Endung, sonst PNG.
+/// Saves an image; the format follows from the extension, otherwise PNG.
 pub fn save(img: &RgbaImage, path: &Path, jpeg_quality: u8) -> Result<()> {
     let format = Format::from_path(path).unwrap_or(Format::Png);
     save_as(img, path, format, jpeg_quality)
 }
 
-/// Speichert ein Bild im angegebenen Format.
+/// Saves an image in the given format.
 pub fn save_as(img: &RgbaImage, path: &Path, format: Format, jpeg_quality: u8) -> Result<()> {
     let ctx = || format!("{} cannot be written", path.display());
     match format {
@@ -94,7 +94,7 @@ pub fn save_as(img: &RgbaImage, path: &Path, format: Format, jpeg_quality: u8) -
     }
 }
 
-/// Entfernt Transparenz, indem auf Weiß gemischt wird (für JPEG).
+/// Removes transparency by blending onto white (for JPEG).
 pub fn flatten_on_white(img: &RgbaImage) -> RgbImage {
     RgbImage::from_fn(img.width(), img.height(), |x, y| {
         let [r, g, b, a] = img.get_pixel(x, y).0;
@@ -109,19 +109,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn alle_formate_rundlaufend() {
+    fn all_formats_round_trip() {
         let dir = std::env::temp_dir().join(format!("sc-export-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let img = RgbaImage::from_fn(31, 17, |x, y| {
             image::Rgba([x as u8 * 8, y as u8 * 15, 77, 255])
         });
         for f in Format::ALL {
-            let path = dir.join(format!("bild.{}", f.extension()));
+            let path = dir.join(format!("image.{}", f.extension()));
             save(&img, &path, 95).unwrap();
             let back = image::open(&path).unwrap().to_rgba8();
             assert_eq!(back.dimensions(), (31, 17), "{f:?}");
             if f != Format::Jpeg {
-                assert_eq!(back, img, "{f:?} verlustbehaftet");
+                assert_eq!(back, img, "{f:?} lossy");
             }
             assert_eq!(Format::from_path(&path), Some(f));
         }
@@ -129,7 +129,7 @@ mod tests {
     }
 
     #[test]
-    fn transparenz_wird_fuer_jpeg_weiss() {
+    fn transparency_becomes_white_for_jpeg() {
         let img = RgbaImage::from_pixel(2, 2, image::Rgba([0, 0, 0, 0]));
         assert_eq!(flatten_on_white(&img).get_pixel(0, 0).0, [255, 255, 255]);
     }

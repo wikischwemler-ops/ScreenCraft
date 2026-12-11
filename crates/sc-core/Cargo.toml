@@ -1,6 +1,6 @@
 [package]
 name = "sc-core"
-description = "Domänenlogik von ScreenCraft, unabhängig von Oberfläche und Windows-API"
+description = "ScreenCraft domain logic, independent of the UI and the Windows API"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

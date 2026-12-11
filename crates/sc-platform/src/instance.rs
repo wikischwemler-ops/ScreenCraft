@@ -1,10 +1,10 @@
-//! Einzelinstanz (REQ-01): Eine zweite Instanz weckt die erste und beendet sich.
+//! Single instance (REQ-01): a second instance wakes the first one and exits.
 
-/// Ergebnis beim Start.
+/// Result at startup.
 pub enum Instance {
-    /// Diese Instanz ist die erste. Das Signal kommt, wenn eine weitere startet.
+    /// This instance is the first one. The signal arrives when another one starts.
     First(ShowSignal),
-    /// Eine Instanz läuft schon; sie wurde benachrichtigt.
+    /// An instance is already running; it has been notified.
     AlreadyRunning,
 }
 
@@ -27,27 +27,27 @@ mod imp {
         s.encode_utf16().chain(Some(0)).collect()
     }
 
-    /// Ereignis, mit dem weitere Instanzen die erste wecken.
+    /// Event with which further instances wake the first one.
     pub struct ShowSignal {
         event: isize,
         _mutex: isize,
     }
 
     impl ShowSignal {
-        /// Blockiert, bis eine weitere Instanz startet. Für einen eigenen Thread gedacht.
+        /// Blocks until another instance starts. Meant for a dedicated thread.
         pub fn wait(&self) {
-            // SAFETY: das Handle lebt so lange wie `self`.
+            // SAFETY: the handle lives as long as `self`.
             unsafe {
                 WaitForSingleObject(HANDLE(self.event as *mut _), INFINITE);
             }
         }
 
-        /// Rohwert für die Übergabe an einen Thread.
+        /// Raw value for handing over to a thread.
         pub fn into_waiter(self) -> impl Fn() + Send + 'static {
             let event = self.event;
             std::mem::forget(self);
             move || {
-                // SAFETY: Handle wird nie geschlossen (lebt bis Prozessende).
+                // SAFETY: the handle is never closed (lives until the process ends).
                 unsafe {
                     WaitForSingleObject(HANDLE(event as *mut _), INFINITE);
                 }
@@ -57,7 +57,7 @@ mod imp {
 
     impl Drop for ShowSignal {
         fn drop(&mut self) {
-            // SAFETY: Handles stammen aus CreateEventW/CreateMutexW.
+            // SAFETY: handles come from CreateEventW/CreateMutexW.
             unsafe {
                 let _ = CloseHandle(HANDLE(self.event as *mut _));
                 let _ = CloseHandle(HANDLE(self._mutex as *mut _));
@@ -65,16 +65,16 @@ mod imp {
         }
     }
 
-    /// Prüft, ob ScreenCraft schon läuft. `name` trennt z. B. Tests von der App.
+    /// Checks whether ScreenCraft is already running. `name` separates e.g. tests from the app.
     pub fn acquire(name: &str) -> Instance {
         let mutex_name = wide(&format!("Local\\{name}.Mutex"));
         let event_name = wide(&format!("Local\\{name}.Show"));
-        // SAFETY: Namen sind nullterminiert und leben während der Aufrufe.
+        // SAFETY: names are null-terminated and live during the calls.
         unsafe {
             let mutex = CreateMutexW(None, true, PCWSTR(mutex_name.as_ptr()));
             let already = GetLastError() == ERROR_ALREADY_EXISTS;
             let Ok(mutex) = mutex else {
-                // Ohne Mutex lieber normal starten als gar nicht.
+                // Without a mutex, better to start normally than not at all.
                 return first_without_signal();
             };
             if already {
@@ -111,10 +111,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zweite_instanz_wird_erkannt_und_weckt_die_erste() {
+    fn second_instance_is_detected_and_wakes_the_first() {
         let name = format!("ScreenCraftTest{}", std::process::id());
         let Instance::First(sig) = acquire(&name) else {
-            panic!("erste Instanz erwartet");
+            panic!("first instance expected");
         };
         let waiter = sig.into_waiter();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -124,6 +124,6 @@ mod tests {
         });
         assert!(matches!(acquire(&name), Instance::AlreadyRunning));
         rx.recv_timeout(std::time::Duration::from_secs(5))
-            .expect("erste Instanz wurde nicht geweckt");
+            .expect("first instance was not woken");
     }
 }

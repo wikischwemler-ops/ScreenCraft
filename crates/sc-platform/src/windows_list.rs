@@ -1,15 +1,15 @@
-//! Sichtbare Fenster für die Auswahl per Klick (REQ-05).
+//! Visible windows for selection by click (REQ-05).
 
 use sc_core::geometry::Rect;
 
-/// Sichtbares Fenster mit seinem Rahmen ohne Schatten.
+/// Visible window with its frame without shadow.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowInfo {
     pub rect: Rect,
     pub title: String,
 }
 
-/// Oberstes Fenster an einem Punkt; die Liste ist von oben nach unten sortiert.
+/// Topmost window at a point; the list is sorted from top to bottom.
 pub fn window_at(windows: &[WindowInfo], x: i32, y: i32) -> Option<&WindowInfo> {
     windows.iter().find(|w| w.rect.contains(x, y))
 }
@@ -36,23 +36,23 @@ mod imp {
         out: Vec<WindowInfo>,
     }
 
-    /// Sichtbare Hauptfenster anderer Programme in Z-Reihenfolge (oberstes zuerst).
+    /// Visible main windows of other programs in Z order (topmost first).
     pub fn visible_windows() -> Vec<WindowInfo> {
         unsafe extern "system" fn cb(hwnd: HWND, data: LPARAM) -> BOOL {
-            // SAFETY: `data` zeigt auf den Ctx aus `visible_windows`.
+            // SAFETY: `data` points to the Ctx from `visible_windows`.
             let ctx = unsafe { &mut *(data.0 as *mut Ctx) };
-            // SAFETY: `hwnd` kommt von EnumWindows.
+            // SAFETY: `hwnd` comes from EnumWindows.
             if let Some(w) = unsafe { inspect(hwnd, ctx.own_pid) } {
                 ctx.out.push(w);
             }
             TRUE
         }
         let mut ctx = Ctx {
-            // SAFETY: einfacher Win32-Aufruf.
+            // SAFETY: simple Win32 call.
             own_pid: unsafe { GetCurrentProcessId() },
             out: Vec::new(),
         };
-        // SAFETY: Callback greift nur während des Aufrufs auf `ctx` zu.
+        // SAFETY: the callback accesses `ctx` only during the call.
         unsafe {
             let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut Ctx as isize));
         }
@@ -60,7 +60,7 @@ mod imp {
     }
 
     unsafe fn inspect(hwnd: HWND, own_pid: u32) -> Option<WindowInfo> {
-        // SAFETY: alle Aufrufe lesen nur Eigenschaften eines gültigen Fensters.
+        // SAFETY: all calls only read properties of a valid window.
         unsafe {
             if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
                 return None;
@@ -112,26 +112,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn oberstes_fenster_gewinnt() {
+    fn topmost_window_wins() {
         let ws = [
             WindowInfo {
                 rect: Rect::new(100, 100, 50, 50),
-                title: "oben".into(),
+                title: "top".into(),
             },
             WindowInfo {
                 rect: Rect::new(0, 0, 500, 500),
-                title: "unten".into(),
+                title: "bottom".into(),
             },
         ];
-        assert_eq!(window_at(&ws, 120, 120).unwrap().title, "oben");
-        assert_eq!(window_at(&ws, 10, 10).unwrap().title, "unten");
+        assert_eq!(window_at(&ws, 120, 120).unwrap().title, "top");
+        assert_eq!(window_at(&ws, 10, 10).unwrap().title, "bottom");
         assert!(window_at(&ws, 900, 900).is_none());
     }
 
     #[cfg(windows)]
     #[test]
-    fn fensterliste_laeuft() {
-        // Auf einem Desktop gibt es fast immer ein Fenster; geprüft wird nur, dass es nicht abstürzt.
+    fn window_list_runs() {
+        // A desktop almost always has a window; this only checks that it does not crash.
         let ws = visible_windows();
         assert!(ws.iter().all(|w| w.rect.w >= 8 && w.rect.h >= 8));
     }

@@ -1,10 +1,10 @@
-# Drittanbieter-Komponenten
+# Third-party components
 
-Erzeugt aus `cargo metadata` für das Ziel x86_64-pc-windows-gnu (Stand 0.1.0). Alle Komponenten werden als Rust-Crates statisch eingebunden.
+Generated from `cargo metadata` for the target x86_64-pc-windows-gnu (as of 0.1.0). All components are statically linked as Rust crates.
 
-Zusätzlich im Repository: `vendor/windows-link` und `vendor/webbrowser` (eigene Ersatz-Crates, MIT OR Apache-2.0, siehe ADR-06).
+Also in the repository: `vendor/windows-link` and `vendor/webbrowser` (our own replacement crates, MIT OR Apache-2.0, see ADR-06).
 
-| Crate | Version | Lizenz | Quelle |
+| Crate | Version | License | Source |
 |---|---|---|---|
 | ab_glyph | 0.2.32 | Apache-2.0 | https://github.com/alexheretic/ab-glyph |
 | ab_glyph_rasterizer | 0.1.10 | Apache-2.0 | https://github.com/alexheretic/ab-glyph |

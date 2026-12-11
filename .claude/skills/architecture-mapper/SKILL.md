@@ -1,6 +1,6 @@
 ---
 name: architecture-mapper
-description: Phase 5: Eigenständige Rust-Architektur für den freigegebenen Funktionsumfang entwerfen, mit Modulgrenzen, Abhängigkeits- und Lizenzprüfung und Entscheidungsprotokollen.
+description: Phase 5: Design an independent Rust architecture for the approved feature set, with module boundaries, dependency and license review, and decision records.
 ---
 
 # Architecture Mapper Skill
