@@ -1,0 +1,251 @@
+//! Ablage: Aufnahmen lesen, speichern, umbenennen, löschen, aufräumen (REQ-10 bis REQ-14).
+
+use crate::document::{remove_project_files, rename_project_files};
+use crate::naming;
+use anyhow::{bail, Context, Result};
+use image::RgbaImage;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// Bildendungen, die das Hauptfenster anzeigt.
+pub const IMAGE_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "gif"];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub path: PathBuf,
+    pub name: String,
+    pub modified: SystemTime,
+    pub size: u64,
+}
+
+pub fn is_image(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Alle Bilder im Ordner, neueste zuerst (REQ-12).
+pub fn list(dir: &Path) -> Result<Vec<Entry>> {
+    let mut out = Vec::new();
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+        Err(e) => return Err(e).with_context(|| format!("{} not readable", dir.display())),
+    };
+    for entry in rd.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() || !is_image(&path) {
+            continue;
+        }
+        out.push(Entry {
+            name: entry.file_name().to_string_lossy().into_owned(),
+            modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+            size: meta.len(),
+            path,
+        });
+    }
+    out.sort_by(|a, b| {
+        b.modified
+            .cmp(&a.modified)
+            .then_with(|| b.name.cmp(&a.name))
+    });
+    Ok(out)
+}
+
+/// Filter nach Namensbestandteil, ohne Groß-/Kleinschreibung (REQ-12).
+pub fn filter<'a>(entries: &'a [Entry], text: &str) -> Vec<&'a Entry> {
+    let needle = text.trim().to_lowercase();
+    entries
+        .iter()
+        .filter(|e| needle.is_empty() || e.name.to_lowercase().contains(&needle))
+        .collect()
+}
+
+/// Speichert eine neue Aufnahme als PNG mit Namensschema (REQ-10).
+pub fn save_new(dir: &Path, img: &RgbaImage, now: chrono::NaiveDateTime) -> Result<PathBuf> {
+    std::fs::create_dir_all(dir).with_context(|| format!("{} cannot be created", dir.display()))?;
+    let path = naming::unique_path(dir, &naming::base_name(now), "png");
+    img.save_with_format(&path, image::ImageFormat::Png)
+        .with_context(|| format!("{} cannot be written", path.display()))?;
+    Ok(path)
+}
+
+/// Benennt eine Datei um. Ohne Endung bleibt die alte; vorhandene Dateien werden nie überschrieben.
+pub fn rename(path: &Path, new_name: &str) -> Result<PathBuf> {
+    let new_name = new_name.trim();
+    if new_name.is_empty() {
+        bail!("Name must not be empty");
+    }
+    if new_name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) {
+        bail!("Name contains invalid characters");
+    }
+    let mut target = path.with_file_name(new_name);
+    if Path::new(new_name).extension().is_none() {
+        if let Some(ext) = path.extension() {
+            target.set_extension(ext);
+        }
+    }
+    if target == path {
+        return Ok(target);
+    }
+    if target.exists() {
+        bail!("{} already exists", target.display());
+    }
+    std::fs::rename(path, &target)
+        .with_context(|| format!("{} cannot be renamed", path.display()))?;
+    rename_project_files(path, &target);
+    Ok(target)
+}
+
+/// Verschiebt Dateien samt Bearbeitungsstand in den Papierkorb.
+pub fn delete(paths: &[PathBuf]) -> Result<()> {
+    for p in paths {
+        trash::delete(p).with_context(|| format!("{} cannot be deleted", p.display()))?;
+        remove_project_files(p);
+    }
+    Ok(())
+}
+
+/// Ermittelt, welche ScreenCraft-Aufnahmen über `keep_last` hinaus fallen (REQ-14).
+/// Fremde Dateien werden nie erfasst. `keep_last == 0` heißt: nichts löschen.
+pub fn cleanup_candidates(entries: &[Entry], keep_last: u32) -> Vec<PathBuf> {
+    if keep_last == 0 {
+        return Vec::new();
+    }
+    let mut own: Vec<&Entry> = entries
+        .iter()
+        .filter(|e| naming::is_screencraft_name(&e.name))
+        .collect();
+    // Namen enthalten den Zeitstempel; absteigend = neueste zuerst.
+    own.sort_by(|a, b| b.name.cmp(&a.name));
+    own.into_iter()
+        .skip(keep_last as usize)
+        .map(|e| e.path.clone())
+        .collect()
+}
+
+/// Kopiert Bilddateien in die Ablage, ohne vorhandene zu überschreiben (REQ-13).
+pub fn import_files(dir: &Path, files: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    std::fs::create_dir_all(dir)?;
+    let mut out = Vec::new();
+    for f in files.iter().filter(|f| is_image(f)) {
+        let stem = f
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Image".into());
+        let ext = f
+            .extension()
+            .map(|s| s.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_else(|| "png".into());
+        let target = naming::unique_path(dir, &stem, &ext);
+        std::fs::copy(f, &target).with_context(|| format!("{} cannot be copied", f.display()))?;
+        out.push(target);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    struct Tmp(PathBuf);
+    impl Tmp {
+        fn new(tag: &str) -> Self {
+            let p = std::env::temp_dir().join(format!("sc-ws-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&p);
+            std::fs::create_dir_all(&p).unwrap();
+            Tmp(p)
+        }
+    }
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn entry(name: &str, secs: u64) -> Entry {
+        Entry {
+            path: PathBuf::from(name),
+            name: name.into(),
+            modified: SystemTime::UNIX_EPOCH + Duration::from_secs(secs),
+            size: 1,
+        }
+    }
+
+    #[test]
+    fn liste_nur_bilder_neueste_zuerst() {
+        let t = Tmp::new("liste");
+        let img = RgbaImage::new(2, 2);
+        img.save(t.0.join("a.png")).unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+        img.save(t.0.join("b.PNG")).unwrap();
+        std::fs::write(t.0.join("notiz.txt"), "x").unwrap();
+        std::fs::create_dir(t.0.join("ordner.png")).unwrap();
+        let names: Vec<_> = list(&t.0).unwrap().into_iter().map(|e| e.name).collect();
+        assert_eq!(names, ["b.PNG", "a.png"]);
+        assert!(list(&t.0.join("fehlt")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn filter_ignoriert_gross_klein() {
+        let es = [entry("Rechnung.png", 1), entry("urlaub.jpg", 2)];
+        assert_eq!(filter(&es, "RECH").len(), 1);
+        assert_eq!(filter(&es, "  ").len(), 2);
+        assert!(filter(&es, "xyz").is_empty());
+    }
+
+    #[test]
+    fn aufraeumen_nur_eigene_ueber_grenze() {
+        let es = [
+            entry("ScreenCraft_2026-11-30_10-00-00.png", 1),
+            entry("ScreenCraft_2026-11-30_12-00-00.png", 2),
+            entry("ScreenCraft_2026-11-30_11-00-00.png", 3),
+            entry("Urlaub.png", 0),
+        ];
+        assert!(cleanup_candidates(&es, 0).is_empty());
+        let weg = cleanup_candidates(&es, 2);
+        assert_eq!(weg, [PathBuf::from("ScreenCraft_2026-11-30_10-00-00.png")]);
+        assert!(cleanup_candidates(&es, 10).is_empty());
+    }
+
+    #[test]
+    fn umbenennen_ohne_ueberschreiben() {
+        let t = Tmp::new("rename");
+        let a = t.0.join("a.png");
+        let b = t.0.join("b.png");
+        std::fs::write(&a, "a").unwrap();
+        std::fs::write(&b, "b").unwrap();
+        assert!(rename(&a, "b").is_err());
+        assert!(rename(&a, "x/y").is_err());
+        assert!(rename(&a, " ").is_err());
+        let c = rename(&a, "neu").unwrap();
+        assert_eq!(c, t.0.join("neu.png"));
+        assert!(c.exists() && !a.exists());
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "b");
+    }
+
+    #[test]
+    fn neue_aufnahme_und_import() {
+        let t = Tmp::new("save");
+        let now = chrono::NaiveDate::from_ymd_opt(2026, 11, 30)
+            .unwrap()
+            .and_hms_opt(8, 0, 0)
+            .unwrap();
+        let p1 = save_new(&t.0, &RgbaImage::new(3, 3), now).unwrap();
+        let p2 = save_new(&t.0, &RgbaImage::new(3, 3), now).unwrap();
+        assert_ne!(p1, p2);
+        assert!(naming::is_screencraft_name(
+            &p2.file_name().unwrap().to_string_lossy()
+        ));
+
+        let src = Tmp::new("src");
+        let f = src.0.join("Foto.png");
+        RgbaImage::new(1, 1).save(&f).unwrap();
+        std::fs::write(src.0.join("x.txt"), "x").unwrap();
+        let imported = import_files(&t.0, &[f.clone(), f.clone(), src.0.join("x.txt")]).unwrap();
+        assert_eq!(imported.len(), 2);
+        assert!(imported[1].ends_with("Foto_2.png"));
+    }
+}

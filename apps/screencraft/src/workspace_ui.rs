@@ -1,0 +1,1295 @@
+//! Hauptfenster (REQ-12 bis REQ-17).
+//!
+//! Aufbau: Seitenleiste mit Aufnahmekacheln, Galerie nach Tagen gruppiert, schwebende
+//! Auswahlleiste, Toasts. Unter 860 Punkten Breite schrumpft die Seitenleiste auf Symbole.
+
+use crate::app::{Action, Event};
+use crate::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
+use crate::icons::{self, Icon};
+use crate::theme;
+use crate::widgets::{self, Kind, ToastKind, Toasts};
+use chrono::{DateTime, Local};
+use sc_core::workspace::{self, Entry};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Sender};
+use std::time::SystemTime;
+
+const LARGE: u32 = 1600;
+const THUMB_PX: u32 = 480;
+
+/// Fertig dekodiertes Vorschaubild aus dem Hintergrund.
+pub struct Thumb {
+    pub path: PathBuf,
+    pub modified: SystemTime,
+    pub large: bool,
+    pub dims: (u32, u32),
+    pub image: egui::ColorImage,
+}
+
+/// Aktionen, die das Hauptfenster an die App meldet.
+pub enum UiAction {
+    Capture(Action),
+    Delayed,
+    Hide,
+    Paste,
+    Edit(Vec<PathBuf>),
+    Copy(PathBuf),
+    SaveAs(PathBuf),
+    Rename(PathBuf, String),
+    Delete(Vec<PathBuf>),
+    OpenWith(PathBuf),
+    OpenFolder,
+    OpenLink(String),
+    Stitch(Vec<PathBuf>, bool),
+    Qr(PathBuf),
+    Document(Vec<PathBuf>, String),
+    Import(Vec<PathBuf>),
+}
+
+struct ThumbTex {
+    modified: SystemTime,
+    tex: egui::TextureHandle,
+    dims: (u32, u32),
+}
+
+pub struct WorkspaceUi {
+    pub dir: PathBuf,
+    entries: Vec<Entry>,
+    thumbs: HashMap<PathBuf, ThumbTex>,
+    requested: HashSet<(PathBuf, bool)>,
+    worker: Sender<(PathBuf, SystemTime, bool)>,
+    selected: Vec<PathBuf>,
+    filter: String,
+    toasts: Toasts,
+    pub notices: Vec<String>,
+    /// Kürzel für Bereich, Vollbild, letzter Bereich, Hauptfenster.
+    pub shortcuts: [String; 4],
+    pub delay_seconds: u32,
+    pub qr: Option<Vec<String>>,
+    pub request_focus: bool,
+    rename: Option<(PathBuf, String, bool)>,
+    doc_title: Option<String>,
+    large: Option<(PathBuf, Option<egui::TextureHandle>)>,
+    id: egui::ViewportId,
+    card_width: f32,
+    focus_frames: u8,
+}
+
+impl WorkspaceUi {
+    pub fn new(dir: PathBuf, tx: Sender<Event>, ctx: egui::Context) -> Self {
+        // Vorschaubilder in zwei Hintergrund-Threads dekodieren, damit das Fenster sofort steht.
+        let (wtx, wrx) = channel::<(PathBuf, SystemTime, bool)>();
+        let wrx = std::sync::Arc::new(std::sync::Mutex::new(wrx));
+        for _ in 0..2 {
+            let wrx = wrx.clone();
+            let tx = tx.clone();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || loop {
+                let job = match wrx.lock() {
+                    Ok(rx) => rx.recv(),
+                    Err(_) => break,
+                };
+                let Ok((path, modified, large)) = job else {
+                    break;
+                };
+                let max = if large { LARGE } else { THUMB_PX };
+                let Ok(img) = image::open(&path) else {
+                    continue;
+                };
+                let dims = (img.width(), img.height());
+                let small = if img.width() > max || img.height() > max {
+                    img.thumbnail(max, max)
+                } else {
+                    img
+                }
+                .to_rgba8();
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [small.width() as usize, small.height() as usize],
+                    small.as_raw(),
+                );
+                let thumb = Thumb {
+                    path,
+                    modified,
+                    large,
+                    dims,
+                    image,
+                };
+                if tx.send(Event::Thumb(thumb)).is_err() {
+                    break;
+                }
+                ctx.request_repaint();
+            });
+        }
+        Self {
+            dir,
+            entries: Vec::new(),
+            thumbs: HashMap::new(),
+            requested: HashSet::new(),
+            worker: wtx,
+            selected: Vec::new(),
+            filter: String::new(),
+            toasts: Toasts::default(),
+            notices: Vec::new(),
+            shortcuts: Default::default(),
+            delay_seconds: 3,
+            qr: None,
+            request_focus: true,
+            rename: None,
+            doc_title: None,
+            large: None,
+            id: egui::ViewportId::from_hash_of("screencraft-main"),
+            card_width: 230.0,
+            focus_frames: 0,
+        }
+    }
+
+    pub fn refresh(&mut self) {
+        match workspace::list(&self.dir) {
+            Ok(e) => self.entries = e,
+            Err(e) => self.set_status(format!("Capture folder not readable: {e:#}"), true),
+        }
+        let current: HashMap<&PathBuf, SystemTime> =
+            self.entries.iter().map(|e| (&e.path, e.modified)).collect();
+        self.selected.retain(|p| current.contains_key(p));
+        self.thumbs
+            .retain(|p, t| current.get(p) == Some(&t.modified));
+        let thumbs = &self.thumbs;
+        self.requested
+            .retain(|(p, large)| *large || thumbs.contains_key(p));
+    }
+
+    pub fn select_only(&mut self, path: PathBuf) {
+        self.selected = vec![path];
+    }
+
+    pub fn set_status(&mut self, text: String, error: bool) {
+        self.toasts.push(
+            text,
+            if error {
+                ToastKind::Error
+            } else {
+                ToastKind::Success
+            },
+        );
+    }
+
+    pub fn info(&mut self, text: String) {
+        self.toasts.push(text, ToastKind::Info);
+    }
+
+    pub fn accept_thumb(&mut self, ctx: &egui::Context, t: Thumb) {
+        let name = t.path.to_string_lossy().into_owned();
+        if t.large {
+            if let Some((p, slot)) = &mut self.large {
+                if *p == t.path {
+                    *slot = Some(ctx.load_texture(name, t.image, egui::TextureOptions::LINEAR));
+                }
+            }
+            self.requested.remove(&(t.path, true));
+            return;
+        }
+        let tex = ctx.load_texture(name, t.image, egui::TextureOptions::LINEAR);
+        self.thumbs.insert(
+            t.path,
+            ThumbTex {
+                modified: t.modified,
+                tex,
+                dims: t.dims,
+            },
+        );
+    }
+
+    fn request(&mut self, e: &Entry, large: bool) {
+        if self.requested.insert((e.path.clone(), large)) {
+            let _ = self.worker.send((e.path.clone(), e.modified, large));
+        }
+    }
+
+    /// Zeigt das Hauptfenster. Es wird nie zerstört, nur verborgen; so öffnet es sofort.
+    /// Liefert Aktionen und ob es sichtbar bleiben soll.
+    pub fn show(&mut self, ctx: &egui::Context, visible: bool) -> (Vec<UiAction>, bool) {
+        let builder = egui::ViewportBuilder::default()
+            .with_title("ScreenCraft")
+            .with_inner_size([1180.0, 760.0])
+            .with_min_inner_size([560.0, 420.0])
+            .with_icon(std::sync::Arc::new(egui::IconData {
+                rgba: crate::icon::rgba(64),
+                width: 64,
+                height: 64,
+            }));
+        let builder = if visible {
+            builder
+        } else {
+            builder.with_visible(false)
+        };
+        // Nach dem Einblenden einige Frames lang Sichtbarkeit und Fokus anfordern; der erste
+        // Befehl kann vor dem ersten Zeichnen des Fensters verloren gehen.
+        if visible && std::mem::take(&mut self.request_focus) {
+            self.focus_frames = 3;
+        }
+        if !visible {
+            self.focus_frames = 0;
+        }
+        let focus = self.focus_frames > 0;
+        self.focus_frames = self.focus_frames.saturating_sub(1);
+        ctx.show_viewport_immediate(self.id, builder, |ctx, _| {
+            if !visible {
+                return (Vec::new(), false);
+            }
+            if focus {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                sc_platform::style::style_own_windows();
+            }
+            let mut actions = Vec::new();
+            self.ui(ctx, &mut actions);
+            let close = ctx.input(|i| i.viewport().close_requested());
+            if close {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            }
+            (actions, !close)
+        })
+    }
+
+    fn ui(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>) {
+        let dropped: Vec<PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        if !dropped.is_empty() {
+            actions.push(UiAction::Import(dropped));
+        }
+        let dialog_open = self.rename.is_some()
+            || self.doc_title.is_some()
+            || self.large.is_some()
+            || self.qr.is_some();
+        let typing = ctx.memory(|m| m.focused().is_some());
+        let width = ctx.screen_rect().width();
+        let compact = width < 860.0;
+
+        self.sidebar(ctx, actions, compact);
+        self.gallery(ctx, actions, compact);
+        self.selection_bar(ctx, actions);
+        self.drop_hint(ctx);
+        self.dialogs(ctx, actions);
+        self.toasts.show(ctx);
+
+        // Tastatur (REQ-12, REQ-13)
+        if !dialog_open && !typing {
+            let (del, f2, copy, paste, all, enter, esc) = ctx.input(|i| {
+                (
+                    i.key_pressed(egui::Key::Delete),
+                    i.key_pressed(egui::Key::F2),
+                    i.modifiers.command && i.key_pressed(egui::Key::C),
+                    i.modifiers.command && i.key_pressed(egui::Key::V)
+                        || i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))),
+                    i.modifiers.command && i.key_pressed(egui::Key::A),
+                    i.key_pressed(egui::Key::Enter),
+                    i.key_pressed(egui::Key::Escape),
+                )
+            });
+            if del && !self.selected.is_empty() {
+                actions.push(UiAction::Delete(self.selected.clone()));
+            }
+            if f2 && self.selected.len() == 1 {
+                self.start_rename();
+            }
+            if copy && self.selected.len() == 1 {
+                actions.push(UiAction::Copy(self.selected[0].clone()));
+            }
+            if paste {
+                actions.push(UiAction::Paste);
+            }
+            if all {
+                self.selected = self.visible_entries().into_iter().map(|e| e.path).collect();
+            }
+            if enter && !self.selected.is_empty() {
+                actions.push(UiAction::Edit(self.selected.clone()));
+            }
+            if esc {
+                if self.selected.is_empty() {
+                    actions.push(UiAction::Hide);
+                } else {
+                    self.selected.clear();
+                }
+            }
+        }
+    }
+
+    fn visible_entries(&self) -> Vec<Entry> {
+        workspace::filter(&self.entries, &self.filter)
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    fn sidebar(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>, compact: bool) {
+        let w = if compact { 76.0 } else { 268.0 };
+        egui::SidePanel::left("seitenleiste")
+            .exact_width(w)
+            .resizable(false)
+            .frame(
+                egui::Frame::NONE
+                    .fill(theme::PANEL)
+                    .inner_margin(egui::Margin::symmetric(14, 18)),
+            )
+            .show(ctx, |ui| {
+                // Marke
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+                    theme::gradient_rect(ui.painter(), r, 10.0, theme::ACCENT, theme::ACCENT_2);
+                    icons::paint_at(ui.painter(), r.center(), 22.0, Icon::Region, Color32::WHITE);
+                    if !compact {
+                        ui.vertical(|ui| {
+                            ui.add_space(-2.0);
+                            ui.label(egui::RichText::new("ScreenCraft").font(theme::strong(18.0)));
+                            ui.add_space(-6.0);
+                            ui.label(
+                                egui::RichText::new("Capture · Annotate · Share")
+                                    .font(theme::font(11.5))
+                                    .color(theme::MUTED),
+                            );
+                        });
+                    }
+                });
+                ui.add_space(22.0);
+                if !compact {
+                    section(ui, "CAPTURE");
+                }
+                let [region, full, last, _] = &self.shortcuts;
+                let tiles = [
+                    (
+                        Icon::Region,
+                        "Capture region",
+                        region.as_str(),
+                        true,
+                        UiAction::Capture(Action::Region),
+                    ),
+                    (
+                        Icon::Fullscreen,
+                        "Full screen",
+                        full.as_str(),
+                        false,
+                        UiAction::Capture(Action::Fullscreen),
+                    ),
+                    (
+                        Icon::Repeat,
+                        "Last region",
+                        last.as_str(),
+                        false,
+                        UiAction::Capture(Action::LastRegion),
+                    ),
+                ];
+                for (icon, title, key, primary, action) in tiles {
+                    if widgets::capture_tile(ui, icon, title, key, primary, compact).clicked() {
+                        actions.push(action);
+                    }
+                    ui.add_space(4.0);
+                }
+                let delay = format!("{} s", self.delay_seconds);
+                if widgets::capture_tile(ui, Icon::Timer, "Delayed capture", &delay, false, compact)
+                    .clicked()
+                {
+                    actions.push(UiAction::Delayed);
+                }
+                ui.add_space(18.0);
+                if !compact {
+                    section(ui, "LIBRARY");
+                }
+                let row = |ui: &mut egui::Ui, icon: Icon, text: &str, tip: &str| {
+                    if compact {
+                        widgets::icon_button(ui, icon, tip, true, false)
+                    } else {
+                        widgets::button(ui, Some(icon), text, Kind::Ghost, true).on_hover_text(tip)
+                    }
+                };
+                if row(
+                    ui,
+                    Icon::Paste,
+                    "Paste image",
+                    "Paste an image from the clipboard (Ctrl+V)",
+                )
+                .clicked()
+                {
+                    actions.push(UiAction::Paste);
+                }
+                if row(
+                    ui,
+                    Icon::Folder,
+                    "Open folder",
+                    &self.dir.display().to_string(),
+                )
+                .clicked()
+                {
+                    actions.push(UiAction::OpenFolder);
+                }
+
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    if !compact {
+                        let n = self.entries.len();
+                        let size: u64 = self.entries.iter().map(|e| e.size).sum();
+                        ui.label(
+                            egui::RichText::new(format!("{n} captures · {}", human_size(size)))
+                                .font(theme::font(12.0))
+                                .color(theme::FAINT),
+                        );
+                        if !self.shortcuts[3].is_empty() {
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Show this window: {}",
+                                    self.shortcuts[3]
+                                ))
+                                .font(theme::font(12.0))
+                                .color(theme::FAINT),
+                            );
+                        }
+                        for n in &self.notices {
+                            notice(ui, n);
+                        }
+                    } else if !self.notices.is_empty() {
+                        let tip = self.notices.join("\n");
+                        widgets::icon_button(ui, Icon::Spark, &tip, true, false);
+                    }
+                });
+            });
+    }
+
+    fn gallery(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>, compact: bool) {
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::NONE
+                    .fill(theme::BG)
+                    .inner_margin(egui::Margin {
+                        left: 26,
+                        right: 26,
+                        top: 20,
+                        bottom: 0,
+                    }),
+            )
+            .show(ctx, |ui| {
+                // Kopfzeile
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("Library").font(theme::strong(24.0)));
+                    let n = self.entries.len();
+                    let (r, _) = ui.allocate_exact_size(
+                        Vec2::new(14.0 + 8.0 * n.to_string().len() as f32, 22.0),
+                        Sense::hover(),
+                    );
+                    ui.painter().rect_filled(r, 11.0, theme::SURFACE_HI);
+                    ui.painter().text(
+                        r.center(),
+                        Align2::CENTER_CENTER,
+                        n.to_string(),
+                        theme::font(12.0),
+                        theme::MUTED,
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if widgets::icon_button(
+                            ui,
+                            Icon::ZoomIn,
+                            "Larger cards",
+                            self.card_width < 420.0,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            self.card_width = (self.card_width + 50.0).min(420.0);
+                        }
+                        if widgets::icon_button(
+                            ui,
+                            Icon::ZoomOut,
+                            "Smaller cards",
+                            self.card_width > 160.0,
+                            false,
+                        )
+                        .clicked()
+                        {
+                            self.card_width = (self.card_width - 50.0).max(160.0);
+                        }
+                        let sw = if compact { 180.0 } else { 300.0 };
+                        widgets::search_field(ui, &mut self.filter, sw);
+                    });
+                });
+                ui.add_space(14.0);
+
+                let list = self.visible_entries();
+                if list.is_empty() {
+                    self.empty_state(ui, actions);
+                    return;
+                }
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        let avail = ui.available_width() - 4.0;
+                        let gap = 16.0;
+                        let cols = ((avail + gap) / (self.card_width + gap)).floor().max(1.0);
+                        let cw = ((avail - gap * (cols - 1.0)) / cols).floor();
+                        let ch = cw * 0.62 + 58.0;
+                        let mut last_group = String::new();
+                        let mut col = 0.0;
+                        let mut row_rect: Option<Rect> = None;
+                        for e in &list {
+                            let g = day_label(e.modified);
+                            if g != last_group {
+                                if row_rect.is_some() {
+                                    ui.add_space(ch + 10.0);
+                                }
+                                ui.add_space(if last_group.is_empty() { 2.0 } else { 18.0 });
+                                ui.label(
+                                    egui::RichText::new(&g)
+                                        .font(theme::strong(13.0))
+                                        .color(theme::MUTED),
+                                );
+                                ui.add_space(6.0);
+                                last_group = g;
+                                col = 0.0;
+                                row_rect = None;
+                            }
+                            if col == 0.0 {
+                                if row_rect.is_some() {
+                                    ui.add_space(ch + gap);
+                                }
+                                let top = ui.cursor().top();
+                                row_rect = Some(Rect::from_min_size(
+                                    Pos2::new(ui.cursor().left(), top),
+                                    Vec2::new(avail, ch),
+                                ));
+                            }
+                            let Some(rr) = row_rect else { continue };
+                            let rect = Rect::from_min_size(
+                                Pos2::new(rr.left() + col * (cw + gap), rr.top()),
+                                Vec2::new(cw, ch),
+                            );
+                            self.card(ui, rect, e, actions);
+                            col += 1.0;
+                            if col >= cols {
+                                col = 0.0;
+                            }
+                        }
+                        if row_rect.is_some() {
+                            ui.add_space(ch + 120.0);
+                        }
+                    });
+            });
+    }
+
+    fn card(&mut self, ui: &mut egui::Ui, rect: Rect, e: &Entry, actions: &mut Vec<UiAction>) {
+        let id = ui.id().with(("karte", &e.path));
+        let resp = ui.interact(rect, id, Sense::click());
+        if !ui.is_rect_visible(rect) {
+            return;
+        }
+        let hover = ui
+            .ctx()
+            .animate_bool_with_time(id.with("h"), resp.hovered(), 0.12);
+        let selected = self.selected.contains(&e.path);
+        let sel_t = ui
+            .ctx()
+            .animate_bool_with_time(id.with("s"), selected, 0.12);
+        let r = rect.translate(Vec2::new(0.0, -3.0 * hover));
+        let painter = ui.painter_at(rect.expand(30.0));
+
+        theme::shadow(&painter, r, theme::R_LG, 0.15 + 0.55 * hover);
+        painter.rect_filled(
+            r,
+            theme::R_LG,
+            theme::lerp_color(theme::SURFACE, theme::SURFACE_HI, hover * 0.6),
+        );
+        // Bildfläche
+        let img_area = Rect::from_min_max(
+            r.min + Vec2::splat(8.0),
+            Pos2::new(r.right() - 8.0, r.top() + 8.0 + (r.width() - 16.0) * 0.62),
+        );
+        painter.rect_filled(img_area, theme::R_MD, theme::BG);
+        let dims = match self.thumbs.get(&e.path) {
+            Some(t) => {
+                let ts = t.tex.size_vec2();
+                let s = (img_area.width() / ts.x).min(img_area.height() / ts.y);
+                let ir = Rect::from_center_size(img_area.center(), ts * s * (1.0 + 0.03 * hover));
+                let clip = painter.with_clip_rect(img_area);
+                clip.image(
+                    t.tex.id(),
+                    ir,
+                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    Color32::WHITE,
+                );
+                Some(t.dims)
+            }
+            None => {
+                // Platzhalter mit sanftem Schimmer
+                let tt = ui.input(|i| i.time) as f32;
+                let a = 0.5 + 0.5 * (tt * 3.0).sin();
+                painter.rect_filled(
+                    img_area.shrink(1.0),
+                    theme::R_MD,
+                    theme::SURFACE_HI.gamma_multiply(0.4 + 0.3 * a),
+                );
+                icons::paint_at(
+                    &painter,
+                    img_area.center(),
+                    28.0,
+                    Icon::Images,
+                    theme::FAINT,
+                );
+                self.request(e, false);
+                ui.ctx().request_repaint();
+                None
+            }
+        };
+        // Text
+        let ty = img_area.bottom() + 10.0;
+        let name = e.name.clone();
+        let max_w = r.width() - 20.0;
+        let galley = painter.layout_no_wrap(name, theme::strong(13.0), theme::TEXT);
+        let shown = if galley.size().x > max_w {
+            elide(&e.name, max_w, &painter)
+        } else {
+            e.name.clone()
+        };
+        painter.text(
+            Pos2::new(r.left() + 10.0, ty),
+            Align2::LEFT_TOP,
+            shown,
+            theme::strong(13.0),
+            theme::TEXT,
+        );
+        let mut meta = relative_time(e.modified);
+        if let Some((w, h)) = dims {
+            meta = format!("{w} × {h}   ·   {meta}");
+        }
+        painter.text(
+            Pos2::new(r.left() + 10.0, ty + 19.0),
+            Align2::LEFT_TOP,
+            meta,
+            theme::font(12.0),
+            theme::MUTED,
+        );
+
+        // Auswahlrahmen mit Verlauf und Häkchen
+        if sel_t > 0.0 {
+            let ring = r.expand(1.5);
+            painter.rect_stroke(
+                ring,
+                theme::R_LG + 1,
+                Stroke::new(
+                    2.5_f32,
+                    theme::lerp_color(theme::ACCENT, theme::ACCENT_2, 0.5).gamma_multiply(sel_t),
+                ),
+                StrokeKind::Outside,
+            );
+            let c = Pos2::new(r.left() + 20.0, r.top() + 20.0);
+            painter.circle_filled(c, 11.0 * sel_t, theme::ACCENT);
+            icons::paint_at(&painter, c, 14.0 * sel_t, Icon::Check, Color32::WHITE);
+        }
+
+        // Schnellaktionen beim Überfahren
+        let mut quick_hit = false;
+        if hover > 0.05 {
+            let items = [
+                (Icon::Edit, "Edit"),
+                (Icon::Copy, "Copy"),
+                (Icon::Trash, "Delete"),
+            ];
+            let size = 30.0;
+            let total = items.len() as f32 * size + 8.0;
+            let bar = Rect::from_min_size(
+                Pos2::new(img_area.right() - total - 6.0, img_area.top() + 6.0),
+                Vec2::new(total, size + 8.0),
+            );
+            painter.rect_filled(
+                bar,
+                theme::R_MD,
+                Color32::from_rgba_unmultiplied(10, 12, 18, (210.0 * hover) as u8),
+            );
+            for (i, (icon, tip)) in items.iter().enumerate() {
+                let br = Rect::from_min_size(
+                    Pos2::new(bar.left() + 4.0 + i as f32 * size, bar.top() + 4.0),
+                    Vec2::splat(size),
+                );
+                let bresp = ui
+                    .interact(br, id.with(*tip), Sense::click())
+                    .on_hover_text(*tip);
+                let hc = if bresp.hovered() {
+                    theme::ACCENT_2
+                } else {
+                    Color32::WHITE
+                };
+                if bresp.hovered() {
+                    painter.rect_filled(br.shrink(2.0), theme::R_SM, Color32::from_white_alpha(20));
+                }
+                icons::paint_at(&painter, br.center(), 17.0, *icon, hc.gamma_multiply(hover));
+                if bresp.clicked() {
+                    quick_hit = true;
+                    match *icon {
+                        Icon::Edit => actions.push(UiAction::Edit(vec![e.path.clone()])),
+                        Icon::Copy => actions.push(UiAction::Copy(e.path.clone())),
+                        _ => actions.push(UiAction::Delete(vec![e.path.clone()])),
+                    }
+                }
+            }
+        }
+
+        if resp.clicked() && !quick_hit {
+            let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
+            if ctrl {
+                if let Some(pos) = self.selected.iter().position(|p| *p == e.path) {
+                    self.selected.remove(pos);
+                } else {
+                    self.selected.push(e.path.clone());
+                }
+            } else if shift && !self.selected.is_empty() {
+                let list: Vec<PathBuf> =
+                    self.visible_entries().into_iter().map(|x| x.path).collect();
+                let a = list.iter().position(|p| Some(p) == self.selected.last());
+                let b = list.iter().position(|p| *p == e.path);
+                if let (Some(a), Some(b)) = (a, b) {
+                    for p in &list[a.min(b)..=a.max(b)] {
+                        if !self.selected.contains(p) {
+                            self.selected.push(p.clone());
+                        }
+                    }
+                }
+            } else {
+                self.selected = vec![e.path.clone()];
+            }
+        }
+        if resp.double_clicked() && !quick_hit {
+            actions.push(UiAction::Edit(vec![e.path.clone()]));
+        }
+        resp.context_menu(|ui| {
+            if !self.selected.contains(&e.path) {
+                self.selected = vec![e.path.clone()];
+            }
+            let item = |ui: &mut egui::Ui, icon: Icon, text: &str| {
+                widgets::button(ui, Some(icon), text, Kind::Ghost, true).clicked()
+            };
+            if item(ui, Icon::Edit, "Edit") {
+                actions.push(UiAction::Edit(self.selected.clone()));
+                ui.close_menu();
+            }
+            if item(ui, Icon::Copy, "Copy") {
+                actions.push(UiAction::Copy(e.path.clone()));
+                ui.close_menu();
+            }
+            if item(ui, Icon::SaveAs, "Save as …") {
+                actions.push(UiAction::SaveAs(e.path.clone()));
+                ui.close_menu();
+            }
+            if item(ui, Icon::Rename, "Rename") {
+                self.selected = vec![e.path.clone()];
+                self.start_rename();
+                ui.close_menu();
+            }
+            if item(ui, Icon::Eye, "Preview") {
+                self.large = Some((e.path.clone(), None));
+                ui.close_menu();
+            }
+            if item(ui, Icon::External, "Open with …") {
+                actions.push(UiAction::OpenWith(e.path.clone()));
+                ui.close_menu();
+            }
+            if item(ui, Icon::Qr, "Read QR code") {
+                actions.push(UiAction::Qr(e.path.clone()));
+                ui.close_menu();
+            }
+            ui.separator();
+            if widgets::button(ui, Some(Icon::Trash), "Delete", Kind::Danger, true).clicked() {
+                actions.push(UiAction::Delete(self.selected.clone()));
+                ui.close_menu();
+            }
+        });
+    }
+
+    fn empty_state(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
+        let searching = !self.entries.is_empty();
+        ui.vertical_centered(|ui| {
+            ui.add_space((ui.available_height() * 0.18).max(20.0));
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(120.0), Sense::hover());
+            let t = ui.input(|i| i.time) as f32;
+            let pulse = 1.0 + 0.04 * (t * 1.6).sin();
+            let p = ui.painter();
+            p.circle_filled(r.center(), 60.0 * pulse, theme::ACCENT.gamma_multiply(0.12));
+            p.circle_filled(r.center(), 44.0, theme::ACCENT.gamma_multiply(0.22));
+            let inner = Rect::from_center_size(r.center(), Vec2::splat(64.0));
+            theme::gradient_rect(p, inner, 18.0, theme::ACCENT, theme::ACCENT_2);
+            icons::paint_at(p, inner.center(), 34.0, if searching { Icon::Search } else { Icon::Region }, Color32::WHITE);
+            ui.ctx().request_repaint();
+            ui.add_space(22.0);
+            let (title, text) = if searching {
+                ("Nothing matches", "Try another search term.")
+            } else {
+                ("Capture your first screenshot", "Grab a region, a window or the whole screen. It lands here, ready to annotate and share.")
+            };
+            ui.label(egui::RichText::new(title).font(theme::strong(22.0)));
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new(text).font(theme::font(14.0)).color(theme::MUTED));
+            ui.add_space(20.0);
+            if !searching {
+                if widgets::button(ui, Some(Icon::Region), "Capture region", Kind::Primary, true).clicked() {
+                    actions.push(UiAction::Capture(Action::Region));
+                }
+                ui.add_space(10.0);
+                let key = &self.shortcuts[0];
+                if !key.is_empty() {
+                    ui.label(egui::RichText::new(format!("or press {key} anywhere")).font(theme::font(12.5)).color(theme::FAINT));
+                }
+            }
+        });
+    }
+
+    /// Schwebende Auswahlleiste unten in der Mitte.
+    fn selection_bar(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>) {
+        let shown = ctx.animate_bool_with_time(
+            egui::Id::new("auswahlleiste"),
+            !self.selected.is_empty(),
+            0.16,
+        );
+        if shown <= 0.0 {
+            return;
+        }
+        let sel = self.selected.clone();
+        let (one, many) = (sel.len() == 1, sel.len() >= 2);
+        let screen = ctx.screen_rect();
+        let side = if screen.width() < 860.0 { 76.0 } else { 268.0 };
+        let center_x = side + (screen.width() - side) / 2.0;
+        let y = screen.bottom() - 22.0 + (1.0 - shown) * 40.0;
+        egui::Area::new(egui::Id::new("auswahlleiste-area"))
+            .order(egui::Order::Foreground)
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(Pos2::new(center_x, y))
+            .show(ctx, |ui| {
+                ui.set_opacity(shown);
+                egui::Frame::NONE
+                    .fill(theme::SURFACE)
+                    .stroke(Stroke::new(1.0_f32, theme::BORDER))
+                    .corner_radius(18)
+                    .shadow(egui::epaint::Shadow {
+                        offset: [0, 12],
+                        blur: 36,
+                        spread: 0,
+                        color: Color32::from_black_alpha(150),
+                    })
+                    .inner_margin(egui::Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.add_space(6.0);
+                            ui.label(
+                                egui::RichText::new(format!("{} selected", sel.len()))
+                                    .font(theme::strong(13.0)),
+                            );
+                            ui.add_space(6.0);
+                            if widgets::button(ui, Some(Icon::Edit), "Edit", Kind::Primary, true)
+                                .clicked()
+                            {
+                                actions.push(UiAction::Edit(sel.clone()));
+                            }
+                            let ib = |ui: &mut egui::Ui, icon, tip: &str, en| {
+                                widgets::icon_button(ui, icon, tip, en, false).clicked()
+                            };
+                            if ib(ui, Icon::Copy, "Copy (Ctrl+C)", one) {
+                                actions.push(UiAction::Copy(sel[0].clone()));
+                            }
+                            if ib(ui, Icon::SaveAs, "Save as …", one) {
+                                actions.push(UiAction::SaveAs(sel[0].clone()));
+                            }
+                            if ib(ui, Icon::Rename, "Rename (F2)", one) {
+                                self.start_rename();
+                            }
+                            if ib(ui, Icon::Eye, "Preview", one) {
+                                self.large = Some((sel[0].clone(), None));
+                            }
+                            if ib(ui, Icon::External, "Open with …", one) {
+                                actions.push(UiAction::OpenWith(sel[0].clone()));
+                            }
+                            if ib(ui, Icon::Qr, "Read QR code", one) {
+                                actions.push(UiAction::Qr(sel[0].clone()));
+                            }
+                            divider(ui);
+                            if ib(ui, Icon::StackV, "Stack vertically", many) {
+                                actions.push(UiAction::Stitch(sel.clone(), true));
+                            }
+                            if ib(ui, Icon::StackH, "Side by side", many) {
+                                actions.push(UiAction::Stitch(sel.clone(), false));
+                            }
+                            if ib(ui, Icon::Document, "Create HTML document", true) {
+                                self.doc_title = Some("Guide".into());
+                            }
+                            divider(ui);
+                            if ib(ui, Icon::Trash, "Delete (Del)", true) {
+                                actions.push(UiAction::Delete(sel.clone()));
+                            }
+                            if ib(ui, Icon::Close, "Clear selection (Esc)", true) {
+                                self.selected.clear();
+                            }
+                        });
+                    });
+            });
+    }
+
+    fn drop_hint(&self, ctx: &egui::Context) {
+        let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
+        let a = ctx.animate_bool_with_time(egui::Id::new("drop"), hovering, 0.12);
+        if a <= 0.0 {
+            return;
+        }
+        let p = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("drop-layer"),
+        ));
+        let r = ctx.screen_rect().shrink(14.0);
+        p.rect_filled(
+            r,
+            theme::R_LG,
+            Color32::from_rgba_unmultiplied(13, 15, 20, (220.0 * a) as u8),
+        );
+        let dash = Stroke::new(2.0_f32, theme::ACCENT_2.gamma_multiply(a));
+        p.add(egui::Shape::dashed_line(
+            &[
+                r.left_top(),
+                r.right_top(),
+                r.right_bottom(),
+                r.left_bottom(),
+                r.left_top(),
+            ],
+            dash,
+            10.0,
+            8.0,
+        ));
+        icons::paint_at(
+            &p,
+            r.center() - Vec2::new(0.0, 26.0),
+            44.0,
+            Icon::Images,
+            theme::ACCENT_2.gamma_multiply(a),
+        );
+        p.text(
+            r.center() + Vec2::new(0.0, 22.0),
+            Align2::CENTER_CENTER,
+            "Drop images to add them to your library",
+            theme::strong(16.0),
+            theme::TEXT.gamma_multiply(a),
+        );
+    }
+
+    fn start_rename(&mut self) {
+        if let Some(p) = self.selected.first() {
+            let stem = p
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.rename = Some((p.clone(), stem, true));
+        }
+    }
+
+    fn dialogs(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>) {
+        if let Some((path, name, first)) = &mut self.rename {
+            let mut done = None;
+            modal(ctx, "Rename", |ui| {
+                ui.label(
+                    egui::RichText::new("Without an extension the format stays the same.")
+                        .color(theme::MUTED),
+                );
+                ui.add_space(6.0);
+                let r = ui.add(
+                    egui::TextEdit::singleline(name)
+                        .desired_width(360.0)
+                        .font(theme::font(15.0)),
+                );
+                if *first {
+                    r.request_focus();
+                    *first = false;
+                }
+                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if widgets::button(ui, Some(Icon::Check), "Rename", Kind::Primary, true)
+                        .clicked()
+                        || enter
+                    {
+                        done = Some(true);
+                    }
+                    if widgets::button(ui, None, "Cancel", Kind::Secondary, true).clicked()
+                        || ui.input(|i| i.key_pressed(egui::Key::Escape))
+                    {
+                        done = Some(false);
+                    }
+                });
+            });
+            if let Some(ok) = done {
+                if ok {
+                    actions.push(UiAction::Rename(path.clone(), name.clone()));
+                }
+                self.rename = None;
+            }
+        }
+
+        if let Some(title) = &mut self.doc_title {
+            let mut done = None;
+            let n = self.selected.len();
+            modal(ctx, "Create document", |ui| {
+                ui.label(
+                    egui::RichText::new(format!(
+                        "An HTML page with {n} image(s) in selection order."
+                    ))
+                    .color(theme::MUTED),
+                );
+                ui.add_space(6.0);
+                ui.add(
+                    egui::TextEdit::singleline(title)
+                        .desired_width(360.0)
+                        .font(theme::font(15.0))
+                        .hint_text("Title"),
+                );
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if widgets::button(ui, Some(Icon::Document), "Create", Kind::Primary, true)
+                        .clicked()
+                    {
+                        done = Some(true);
+                    }
+                    if widgets::button(ui, None, "Cancel", Kind::Secondary, true).clicked() {
+                        done = Some(false);
+                    }
+                });
+            });
+            if let Some(ok) = done {
+                if ok {
+                    actions.push(UiAction::Document(self.selected.clone(), title.clone()));
+                }
+                self.doc_title = None;
+            }
+        }
+
+        if let Some(found) = self.qr.clone() {
+            let mut close = false;
+            modal(ctx, "QR code", |ui| {
+                for text in &found {
+                    egui::Frame::NONE
+                        .fill(theme::BG)
+                        .corner_radius(theme::R_MD)
+                        .inner_margin(10)
+                        .show(ui, |ui| {
+                            ui.set_max_width(420.0);
+                            ui.add(egui::Label::new(egui::RichText::new(text).monospace()).wrap());
+                        });
+                    if sc_core::qr::is_web_link(text)
+                        && widgets::button(
+                            ui,
+                            Some(Icon::External),
+                            "Open in browser",
+                            Kind::Secondary,
+                            true,
+                        )
+                        .clicked()
+                    {
+                        actions.push(UiAction::OpenLink(text.clone()));
+                    }
+                }
+                ui.label(
+                    egui::RichText::new("The content is on the clipboard.").color(theme::MUTED),
+                );
+                if widgets::button(ui, None, "Close", Kind::Secondary, true).clicked() {
+                    close = true;
+                }
+            });
+            if close {
+                self.qr = None;
+            }
+        }
+
+        if let Some((path, tex)) = &self.large {
+            let path = path.clone();
+            let tex_id = tex.as_ref().map(|t| (t.id(), t.size_vec2()));
+            let screen = ctx.screen_rect();
+            let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+            egui::Area::new(egui::Id::new("vorschau"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(screen.min)
+                .show(ctx, |ui| {
+                    let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
+                    let p = ui.painter();
+                    p.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(6, 8, 12, 235));
+                    match tex_id {
+                        Some((id, size)) => {
+                            let area = r.shrink2(Vec2::new(40.0, 60.0));
+                            let s = (area.width() / size.x).min(area.height() / size.y).min(1.0);
+                            let ir = Rect::from_center_size(area.center(), size * s);
+                            theme::shadow(p, ir, 4, 1.0);
+                            p.image(
+                                id,
+                                ir,
+                                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                                Color32::WHITE,
+                            );
+                        }
+                        None => {
+                            let t = ui.input(|i| i.time) as f32;
+                            p.circle_stroke(
+                                r.center(),
+                                18.0,
+                                Stroke::new(3.0_f32, theme::SURFACE_HI),
+                            );
+                            let a = t * 5.0;
+                            p.line_segment(
+                                [
+                                    r.center() + Vec2::angled(a) * 18.0,
+                                    r.center() + Vec2::angled(a + 0.9) * 18.0,
+                                ],
+                                Stroke::new(3.0_f32, theme::ACCENT_2),
+                            );
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    p.text(
+                        Pos2::new(r.center().x, r.top() + 28.0),
+                        Align2::CENTER_CENTER,
+                        name,
+                        theme::strong(14.0),
+                        theme::TEXT,
+                    );
+                    p.text(
+                        Pos2::new(r.center().x, r.bottom() - 26.0),
+                        Align2::CENTER_CENTER,
+                        "Click or press Esc to close",
+                        theme::font(12.0),
+                        theme::FAINT,
+                    );
+                    if resp.clicked() {
+                        close = true;
+                    }
+                });
+            if tex_id.is_none() {
+                if let Some(e) = self.entries.iter().find(|e| e.path == path).cloned() {
+                    self.request(&e, true);
+                }
+            }
+            if close {
+                self.large = None;
+            }
+        }
+    }
+}
+
+/// Dialog in der Fenstermitte mit abgedunkeltem Hintergrund.
+fn modal(ctx: &egui::Context, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let screen = ctx.screen_rect();
+    ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::new("modal-dim"),
+    ))
+    .rect_filled(screen, 0.0, Color32::from_black_alpha(140));
+    egui::Window::new(title)
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .frame(egui::Frame::window(&ctx.style()).inner_margin(22))
+        .show(ctx, |ui| {
+            ui.label(egui::RichText::new(title).font(theme::strong(18.0)));
+            ui.add_space(4.0);
+            add(ui);
+        });
+}
+
+fn section(ui: &mut egui::Ui, text: &str) {
+    ui.label(
+        egui::RichText::new(text)
+            .font(theme::strong(11.0))
+            .color(theme::FAINT)
+            .extra_letter_spacing(1.2),
+    );
+    ui.add_space(2.0);
+}
+
+fn divider(ui: &mut egui::Ui) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(9.0, 26.0), Sense::hover());
+    ui.painter().vline(
+        r.center().x,
+        r.y_range(),
+        Stroke::new(1.0_f32, theme::BORDER),
+    );
+}
+
+fn notice(ui: &mut egui::Ui, text: &str) {
+    egui::Frame::NONE
+        .fill(Color32::from_rgb(52, 40, 20))
+        .stroke(Stroke::new(1.0_f32, Color32::from_rgb(120, 86, 30)))
+        .corner_radius(theme::R_MD)
+        .inner_margin(10)
+        .show(ui, |ui| {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(text)
+                        .font(theme::font(12.0))
+                        .color(Color32::from_rgb(251, 191, 36)),
+                )
+                .wrap(),
+            );
+        });
+}
+
+fn elide(text: &str, max_w: f32, painter: &egui::Painter) -> String {
+    let mut s: String = text.to_owned();
+    while !s.is_empty() {
+        s.pop();
+        let candidate = format!("{s}…");
+        if painter
+            .layout_no_wrap(candidate.clone(), theme::strong(13.0), theme::TEXT)
+            .size()
+            .x
+            <= max_w
+        {
+            return candidate;
+        }
+    }
+    "…".into()
+}
+
+fn day_label(t: SystemTime) -> String {
+    let d: DateTime<Local> = t.into();
+    let today = Local::now().date_naive();
+    let day = d.date_naive();
+    if day == today {
+        "Today".into()
+    } else if Some(day) == today.pred_opt() {
+        "Yesterday".into()
+    } else {
+        d.format("%A, %B %-d, %Y").to_string()
+    }
+}
+
+fn relative_time(t: SystemTime) -> String {
+    let secs = SystemTime::now()
+        .duration_since(t)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    match secs {
+        0..=44 => "just now".into(),
+        45..=3599 => format!("{} min ago", (secs + 30) / 60),
+        3600..=43_199 => format!("{} h ago", secs / 3600),
+        _ => {
+            let d: DateTime<Local> = t.into();
+            d.format("%H:%M").to_string()
+        }
+    }
+}
+
+fn human_size(bytes: u64) -> String {
+    let b = bytes as f64;
+    if b >= 1024.0 * 1024.0 * 1024.0 {
+        format!("{:.1} GB", b / 1024.0 / 1024.0 / 1024.0)
+    } else if b >= 1024.0 * 1024.0 {
+        format!("{:.1} MB", b / 1024.0 / 1024.0)
+    } else {
+        format!("{:.0} KB", (b / 1024.0).max(1.0))
+    }
+}
