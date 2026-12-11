@@ -67,7 +67,7 @@ impl Overlay {
             windows: Vec::new(),
             drag: None,
             cursor: None,
-            show_help: true,
+            show_help: false,
             t0: Instant::now(),
             logged: true,
         }

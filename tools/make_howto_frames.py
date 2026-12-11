@@ -62,7 +62,7 @@ def desktop(d):
 
 
 def tray_icon(d, cx, cy, s):
-    d.rounded_rectangle([cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2], radius=s * 0.22, fill=(45, 90, 220))
+    d.rounded_rectangle([cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2], radius=s * 0.22, fill=(234, 96, 24))
     k = s * 0.18
     for sx, sy in [(-1, -1), (1, -1), (-1, 1), (1, 1)]:
         px, py = cx + sx * s * 0.28, cy + sy * s * 0.28
