@@ -59,6 +59,9 @@ pub struct ScreenCraftApp {
     delayed_until: Option<Instant>,
     /// Capture that starts as soon as the main window is hidden.
     pending: Option<(Pending, Instant, Instant)>,
+    /// The capture was started from the open main window: show it again afterwards,
+    /// otherwise a click on a capture button looks like nothing happened.
+    reopen_main: bool,
     quit: bool,
     startup_logged: bool,
     /// From when the hidden selection window is prepared (after the first frame).
@@ -110,6 +113,8 @@ impl ScreenCraftApp {
         ];
         ws.delay_seconds = config.delay_seconds;
         ws.config_path = config_path.clone();
+        ws.load_window_state();
+        ws.auto_open = config.show_main_window_after_capture;
         if open_settings {
             ws.settings.open_with(&config);
         }
@@ -128,6 +133,7 @@ impl ScreenCraftApp {
             last_region: None,
             delayed_until: None,
             pending: None,
+            reopen_main: false,
             quit: false,
             startup_logged: start_hidden,
             warm_overlay_at: Instant::now()
@@ -218,6 +224,7 @@ impl ScreenCraftApp {
             cfg.hotkeys.main_window.clone(),
         ];
         self.ws.delay_seconds = cfg.delay_seconds;
+        self.ws.auto_open = cfg.show_main_window_after_capture;
         self.config = cfg;
         self.ws.refresh();
         if problems.is_empty() {
@@ -248,6 +255,7 @@ impl ScreenCraftApp {
         }
         let wait = if self.main_visible {
             self.main_visible = false;
+            self.reopen_main = true;
             Duration::from_millis(180)
         } else {
             Duration::ZERO
@@ -297,7 +305,12 @@ impl ScreenCraftApp {
     fn capture_direct(&mut self, ctx: &egui::Context, rect: Rect, with_cursor: bool) {
         match sc_platform::capture_rect(rect, with_cursor) {
             Ok(img) => self.store_capture(ctx, img),
-            Err(e) => self.ws.set_status(format!("Capture failed: {e:#}"), true),
+            Err(e) => {
+                self.ws.set_status(format!("Capture failed: {e:#}"), true);
+                if std::mem::take(&mut self.reopen_main) {
+                    self.show_main();
+                }
+            }
         }
     }
 
@@ -305,7 +318,8 @@ impl ScreenCraftApp {
     fn store_capture(&mut self, ctx: &egui::Context, img: image::RgbaImage) {
         let dir = self.ws.dir.clone();
         let keep = self.config.keep_last;
-        let show = self.config.show_main_window_after_capture;
+        let show =
+            self.config.show_main_window_after_capture || std::mem::take(&mut self.reopen_main);
         jobs::spawn(&self.tx, ctx, move || {
             let t = Instant::now();
             let path = match workspace::save_new(&dir, &img, chrono::Local::now().naive_local()) {
@@ -447,6 +461,22 @@ impl ScreenCraftApp {
                     self.ws.set_status(format!("Cannot open folder: {e}"), true);
                 }
             }
+            UiAction::SetAutoOpen(on) => {
+                self.config.show_main_window_after_capture = on;
+                if let Err(e) = config::save(&self.config_path, &self.config) {
+                    self.ws.set_status(format!("Setting not saved: {e}"), true);
+                }
+            }
+            UiAction::ShowInExplorer(path) => {
+                use std::os::windows::process::CommandExt;
+                let r = std::process::Command::new("explorer.exe")
+                    .raw_arg(format!("/select,\"{}\"", path.display()))
+                    .spawn();
+                if let Err(e) = r {
+                    self.ws
+                        .set_status(format!("Cannot open Explorer: {e}"), true);
+                }
+            }
             UiAction::OpenLink(url) => {
                 if qr::is_web_link(&url) {
                     let _ = open::that_detached(url.trim());
@@ -527,7 +557,12 @@ impl eframe::App for ScreenCraftApp {
         }
         if warm || self.overlay.is_active() {
             match self.overlay.show(ctx) {
-                OverlayOutcome::Running | OverlayOutcome::Cancelled => {}
+                OverlayOutcome::Running => {}
+                OverlayOutcome::Cancelled => {
+                    if std::mem::take(&mut self.reopen_main) {
+                        self.show_main();
+                    }
+                }
                 OverlayOutcome::Captured { image, rect } => {
                     self.last_region = Some(rect);
                     self.store_capture(ctx, image);

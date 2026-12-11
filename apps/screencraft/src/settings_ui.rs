@@ -42,7 +42,7 @@ const GLOBAL: [(&str, &str); 4] = [
 ];
 
 /// Fixed shortcuts inside ScreenCraft (shown for reference).
-const FIXED: [(&str, &str); 11] = [
+const FIXED: &[(&str, &str)] = &[
     ("Library", "Enter = edit · Del = delete · F2 = rename"),
     (
         "Library",
@@ -61,11 +61,27 @@ const FIXED: [(&str, &str); 11] = [
     ("While capturing", "H = help · Esc or right-click = cancel"),
     (
         "Editor tools",
-        "V select · A arrow · L line · R rectangle · E ellipse · T text",
+        "V select · A arrow · L line · R rectangle · U rounded · E ellipse",
     ),
     (
         "Editor tools",
-        "N step · H highlight · B obscure · F freehand · X crop",
+        "T text · K speech bubble · N step · H highlight · P highlighter pen",
+    ),
+    (
+        "Editor tools",
+        "F freehand · B pixelate · Q blur · O spotlight · M magnifier · X crop",
+    ),
+    (
+        "Editor",
+        "Shift = straight lines / squares / move on one axis · double-click text = edit",
+    ),
+    (
+        "Editor",
+        "Ctrl+C / Ctrl+X / Ctrl+V = copy, cut, paste the selected object",
+    ),
+    (
+        "Library",
+        "Arrow keys = select · Space = preview · Enter = edit · Del = delete · F2 = rename",
     ),
     (
         "Editor",
@@ -116,7 +132,14 @@ impl SettingsUi {
             .resizable(false)
             .fixed_size(Vec2::new(620.0_f32.min(screen.width() - 40.0), height))
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(22))
+            // above the dimming layer; otherwise the whole window looked greyed out
+            .order(egui::Order::Foreground)
+            .frame(
+                egui::Frame::window(&ctx.style())
+                    .fill(theme::PANEL)
+                    .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
+                    .inner_margin(22),
+            )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Settings").font(theme::strong(18.0)));
@@ -328,7 +351,7 @@ impl SettingsUi {
                     .num_columns(2)
                     .spacing([16.0, 4.0])
                     .show(ui, |ui| {
-                        for (area, keys) in FIXED {
+                        for &(area, keys) in FIXED {
                             ui.label(
                                 RichText::new(area)
                                     .font(theme::font(12.0))
@@ -475,8 +498,8 @@ fn slot_mut(d: &mut Config, i: usize) -> &mut String {
 fn heading(ui: &mut egui::Ui, text: &str) {
     ui.label(
         RichText::new(text)
-            .font(theme::strong(11.0))
-            .color(theme::FAINT)
+            .font(theme::strong(11.5))
+            .color(theme::ACCENT_2)
             .extra_letter_spacing(1.2),
     );
     ui.add_space(2.0);
@@ -486,7 +509,7 @@ fn hint(ui: &mut egui::Ui, text: &str) {
     ui.label(
         RichText::new(text)
             .font(theme::font(12.0))
-            .color(theme::MUTED),
+            .color(Color32::from_rgb(178, 186, 204)),
     );
 }
 

@@ -2974,6 +2974,8 @@ dependencies = [
  "rfd",
  "sc-core",
  "sc-platform",
+ "serde",
+ "serde_json",
  "tray-icon",
 ]
 

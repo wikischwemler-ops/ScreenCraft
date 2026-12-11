@@ -40,6 +40,8 @@ pub enum UiAction {
     Delete(Vec<PathBuf>),
     OpenWith(PathBuf),
     OpenFolder,
+    /// Opens Explorer with the file selected.
+    ShowInExplorer(PathBuf),
     OpenLink(String),
     Stitch(Vec<PathBuf>, bool),
     Qr(PathBuf),
@@ -47,6 +49,26 @@ pub enum UiAction {
     Import(Vec<PathBuf>),
     OpenSettings,
     SaveSettings(crate::settings_ui::Saved),
+    /// Switch "open after capture" changed.
+    SetAutoOpen(bool),
+}
+
+/// Position of the main window: docked above the notification area, or free.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct WindowState {
+    docked: bool,
+    pos: Option<[f32; 2]>,
+    size: Option<[f32; 2]>,
+}
+
+impl Default for WindowState {
+    fn default() -> Self {
+        Self {
+            docked: true,
+            pos: None,
+            size: None,
+        }
+    }
 }
 
 struct ThumbTex {
@@ -77,8 +99,18 @@ pub struct WorkspaceUi {
     large: Option<(PathBuf, Option<egui::TextureHandle>)>,
     id: egui::ViewportId,
     card_width: f32,
+    /// Card to scroll into view after keyboard navigation.
+    scroll_to: Option<PathBuf>,
+    /// Columns of the last grid layout (for arrow-key navigation).
+    grid_cols: usize,
     focus_frames: u8,
     shown: bool,
+    /// Docked or free window, saved next to the configuration.
+    window: WindowState,
+    window_saved: WindowState,
+    window_changed: Option<std::time::Instant>,
+    /// Mirror of the setting "open the main window after a capture".
+    pub auto_open: bool,
 }
 
 impl WorkspaceUi {
@@ -147,8 +179,14 @@ impl WorkspaceUi {
             large: None,
             id: egui::ViewportId::from_hash_of("screencraft-main"),
             card_width: 230.0,
+            scroll_to: None,
+            grid_cols: 3,
             focus_frames: 0,
             shown: false,
+            window: WindowState::default(),
+            window_saved: WindowState::default(),
+            window_changed: None,
+            auto_open: false,
         }
     }
 
@@ -208,6 +246,30 @@ impl WorkspaceUi {
         );
     }
 
+    fn window_file(&self) -> PathBuf {
+        self.config_path.with_file_name("window.json")
+    }
+
+    /// Reads the docked/free window state (after `config_path` is set).
+    pub fn load_window_state(&mut self) {
+        if let Ok(text) = std::fs::read_to_string(self.window_file()) {
+            if let Ok(w) = serde_json::from_str::<WindowState>(&text) {
+                self.window = w.clone();
+                self.window_saved = w;
+            }
+        }
+    }
+
+    fn save_window_state(&mut self) {
+        if self.window != self.window_saved {
+            if let Ok(text) = serde_json::to_string_pretty(&self.window) {
+                let _ = std::fs::write(self.window_file(), text);
+            }
+            self.window_saved = self.window.clone();
+        }
+        self.window_changed = None;
+    }
+
     fn request(&mut self, e: &Entry, large: bool) {
         if self.requested.insert((e.path.clone(), large)) {
             let _ = self.worker.send((e.path.clone(), e.modified, large));
@@ -218,7 +280,15 @@ impl WorkspaceUi {
     /// Returns actions and whether it should stay visible.
     pub fn show(&mut self, ctx: &egui::Context, visible: bool) -> (Vec<UiAction>, bool) {
         // As in the reference product: bottom right above the notification area of the primary monitor.
-        let (pos, size) = popup_place();
+        let (dock_pos, dock_size) = popup_place(self.window.size);
+        let (pos, size) = if self.window.docked {
+            (dock_pos, self.window.size.unwrap_or(dock_size))
+        } else {
+            (
+                self.window.pos.unwrap_or(dock_pos),
+                self.window.size.unwrap_or(dock_size),
+            )
+        };
         let builder = egui::ViewportBuilder::default()
             .with_title("ScreenCraft")
             .with_position(pos)
@@ -241,6 +311,9 @@ impl WorkspaceUi {
         }
         if !visible {
             self.focus_frames = 0;
+            if self.window_changed.is_some() {
+                self.save_window_state();
+            }
         }
         let focus = self.focus_frames > 0;
         self.focus_frames = self.focus_frames.saturating_sub(1);
@@ -261,11 +334,66 @@ impl WorkspaceUi {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 sc_platform::style::style_own_windows();
             }
+            self.track_window(ctx, pos);
             let mut actions = Vec::new();
             self.ui(ctx, &mut actions);
             let close = ctx.input(|i| i.viewport().close_requested());
             (actions, !close)
         })
+    }
+
+    /// Docked: the window stays in the corner (moving it snaps back).
+    /// Free: position and size are remembered.
+    fn track_window(&mut self, ctx: &egui::Context, dock_pos: [f32; 2]) {
+        let (outer, inner) = ctx.input(|i| (i.viewport().outer_rect, i.viewport().inner_rect));
+        let (Some(outer), Some(inner)) = (outer, inner) else {
+            return;
+        };
+        let size = [inner.width().round(), inner.height().round()];
+        if self.window.docked && self.window.size.is_none() {
+            self.window.size = Some(size);
+            self.window_saved.size = Some(size);
+        }
+        if self.window.docked {
+            let moved =
+                (outer.min.x - dock_pos[0]).abs() > 3.0 || (outer.min.y - dock_pos[1]).abs() > 3.0;
+            let resized = self.window.size.is_some_and(|s| s != size);
+            if resized {
+                // size changed by the user: keep it and re-anchor in the corner
+                self.window.size = Some(size);
+                self.window_changed = Some(std::time::Instant::now());
+                let (p, _) = popup_place(Some(size));
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(p[0], p[1])));
+            } else if moved {
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(
+                    dock_pos[0],
+                    dock_pos[1],
+                )));
+            }
+        } else {
+            let pos = [outer.min.x.round(), outer.min.y.round()];
+            if self.window.pos != Some(pos) || self.window.size != Some(size) {
+                self.window.pos = Some(pos);
+                self.window.size = Some(size);
+                self.window_changed = Some(std::time::Instant::now());
+            }
+        }
+        if let Some(t) = self.window_changed {
+            if t.elapsed().as_millis() > 800 {
+                self.save_window_state();
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(900));
+            }
+        }
+    }
+
+    fn set_docked(&mut self, ctx: &egui::Context, docked: bool) {
+        self.window.docked = docked;
+        if docked {
+            let (p, _) = popup_place(self.window.size);
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(p[0], p[1])));
+        }
+        self.save_window_state();
     }
 
     fn ui(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>) {
@@ -337,6 +465,46 @@ impl WorkspaceUi {
                     self.selected.clear();
                 }
             }
+            // browse the library with the arrow keys, Space opens the preview
+            let (l, r, u, d, space) = ctx.input(|i| {
+                (
+                    i.key_pressed(egui::Key::ArrowLeft),
+                    i.key_pressed(egui::Key::ArrowRight),
+                    i.key_pressed(egui::Key::ArrowUp),
+                    i.key_pressed(egui::Key::ArrowDown),
+                    i.key_pressed(egui::Key::Space),
+                )
+            });
+            let step: i64 = if l {
+                -1
+            } else if r {
+                1
+            } else if u {
+                -(self.grid_cols.max(1) as i64)
+            } else if d {
+                self.grid_cols.max(1) as i64
+            } else {
+                0
+            };
+            if step != 0 {
+                let list: Vec<PathBuf> =
+                    self.visible_entries().into_iter().map(|x| x.path).collect();
+                if !list.is_empty() {
+                    let cur = self
+                        .selected
+                        .last()
+                        .and_then(|p| list.iter().position(|x| x == p));
+                    let next = match cur {
+                        Some(c) => (c as i64 + step).clamp(0, list.len() as i64 - 1) as usize,
+                        None => 0,
+                    };
+                    self.selected = vec![list[next].clone()];
+                    self.scroll_to = Some(list[next].clone());
+                }
+            }
+            if space && self.selected.len() == 1 {
+                self.large = Some((self.selected[0].clone(), None));
+            }
         }
     }
 
@@ -364,6 +532,20 @@ impl WorkspaceUi {
                     theme::gradient_rect(ui.painter(), r, 10.0, theme::ACCENT, theme::ACCENT_2);
                     icons::paint_at(ui.painter(), r.center(), 22.0, Icon::Region, Color32::WHITE);
                     if !compact {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (icon, tip) = if self.window.docked {
+                                (
+                                    Icon::Undock,
+                                    "Undock: the window can then be moved; its position is remembered",
+                                )
+                            } else {
+                                (Icon::Dock, "Dock in the corner above the taskbar")
+                            };
+                            if widgets::icon_button(ui, icon, tip, true, false).clicked() {
+                                let d = !self.window.docked;
+                                self.set_docked(ctx, d);
+                            }
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.vertical(|ui| {
                             ui.add_space(-2.0);
                             ui.label(egui::RichText::new("ScreenCraft").font(theme::strong(18.0)));
@@ -373,6 +555,8 @@ impl WorkspaceUi {
                                     .font(theme::font(11.5))
                                     .color(theme::MUTED),
                             );
+                        });
+                            });
                         });
                     }
                 });
@@ -405,7 +589,15 @@ impl WorkspaceUi {
                     ),
                 ];
                 for (icon, title, key, primary, action) in tiles {
-                    if widgets::capture_tile(ui, icon, title, key, primary, compact).clicked() {
+                    let tip = match title {
+                        "Capture region" => "Drag a frame around the area to capture. M = magnifier, C = colour picker, Esc = cancel.",
+                        "Full screen" => "Captures all screens at once, immediately. The image appears in the library and on the clipboard.",
+                        _ => "Captures the same area as the last region capture again, immediately. Without a previous region, the frame selection starts.",
+                    };
+                    if widgets::capture_tile(ui, icon, title, key, primary, compact)
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
                         actions.push(action);
                     }
                     ui.add_space(4.0);
@@ -415,6 +607,17 @@ impl WorkspaceUi {
                     .clicked()
                 {
                     actions.push(UiAction::Delayed);
+                }
+                if !compact {
+                    ui.add_space(8.0);
+                    let mut on = self.auto_open;
+                    if widgets::switch(ui, &mut on, "Open after capture")
+                        .on_hover_text("Shows this window with the new capture after every screenshot")
+                        .changed()
+                    {
+                        self.auto_open = on;
+                        actions.push(UiAction::SetAutoOpen(on));
+                    }
                 }
                 ui.add_space(18.0);
                 if !compact {
@@ -557,6 +760,7 @@ impl WorkspaceUi {
                         let avail = ui.available_width() - 4.0;
                         let gap = 16.0;
                         let cols = ((avail + gap) / (self.card_width + gap)).floor().max(1.0);
+                        self.grid_cols = cols as usize;
                         let cw = ((avail - gap * (cols - 1.0)) / cols).floor();
                         let ch = cw * 0.62 + 58.0;
                         let mut last_group = String::new();
@@ -610,6 +814,10 @@ impl WorkspaceUi {
     fn card(&mut self, ui: &mut egui::Ui, rect: Rect, e: &Entry, actions: &mut Vec<UiAction>) {
         let id = ui.id().with(("karte", &e.path));
         let resp = ui.interact(rect, id, Sense::click());
+        if self.scroll_to.as_ref() == Some(&e.path) {
+            ui.scroll_to_rect(rect, None);
+            self.scroll_to = None;
+        }
         if !ui.is_rect_visible(rect) {
             return;
         }
@@ -722,6 +930,8 @@ impl WorkspaceUi {
             let items = [
                 (Icon::Edit, "Edit"),
                 (Icon::Copy, "Copy"),
+                (Icon::SaveAs, "Save as …"),
+                (Icon::Explorer, "Show in Explorer"),
                 (Icon::Trash, "Delete"),
             ];
             let size = 30.0;
@@ -757,6 +967,8 @@ impl WorkspaceUi {
                     match *icon {
                         Icon::Edit => actions.push(UiAction::Edit(vec![e.path.clone()])),
                         Icon::Copy => actions.push(UiAction::Copy(e.path.clone())),
+                        Icon::SaveAs => actions.push(UiAction::SaveAs(e.path.clone())),
+                        Icon::Explorer => actions.push(UiAction::ShowInExplorer(e.path.clone())),
                         _ => actions.push(UiAction::Delete(vec![e.path.clone()])),
                     }
                 }
@@ -820,6 +1032,10 @@ impl WorkspaceUi {
             }
             if item(ui, Icon::External, "Open with …") {
                 actions.push(UiAction::OpenWith(e.path.clone()));
+                ui.close_menu();
+            }
+            if item(ui, Icon::Explorer, "Show in Explorer") {
+                actions.push(UiAction::ShowInExplorer(e.path.clone()));
                 ui.close_menu();
             }
             if item(ui, Icon::Qr, "Read QR code") {
@@ -1159,7 +1375,11 @@ impl WorkspaceUi {
                     p.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(6, 8, 12, 235));
                     match tex_id {
                         Some((id, size)) => {
-                            let area = r.shrink2(Vec2::new(40.0, 60.0));
+                            // room for the browse arrows and the action bar
+                            let area = Rect::from_min_max(
+                                r.min + Vec2::new(96.0, 70.0),
+                                r.max - Vec2::new(96.0, 96.0),
+                            );
                             let s = (area.width() / size.x).min(area.height() / size.y).min(1.0);
                             let ir = Rect::from_center_size(area.center(), size * s);
                             theme::shadow(p, ir, 4, 1.0);
@@ -1209,13 +1429,65 @@ impl WorkspaceUi {
                         );
                     }
                     p.text(
-                        Pos2::new(r.center().x, r.bottom() - 26.0),
+                        Pos2::new(r.center().x, r.bottom() - 18.0),
                         Align2::CENTER_CENTER,
                         "← → to browse · click or Esc to close",
                         theme::font(12.0),
                         theme::FAINT,
                     );
                     let mut on_button = false;
+                    // actions for the image shown
+                    let bar_items = [
+                        (Icon::Edit, "Edit"),
+                        (Icon::Copy, "Copy"),
+                        (Icon::SaveAs, "Save as …"),
+                        (Icon::Explorer, "Show in Explorer"),
+                    ];
+                    let bw = 150.0;
+                    let total = bar_items.len() as f32 * (bw + 8.0) - 8.0;
+                    let mut x = r.center().x - total / 2.0;
+                    for (icon, label) in bar_items {
+                        let br = Rect::from_min_size(
+                            Pos2::new(x, r.bottom() - 74.0),
+                            Vec2::new(bw, 36.0),
+                        );
+                        x += bw + 8.0;
+                        let b = ui
+                            .interact(br, egui::Id::new(("preview-action", label)), Sense::click())
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        on_button |= b.hovered();
+                        let fill = if b.hovered() {
+                            theme::ACCENT
+                        } else {
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 30)
+                        };
+                        p.rect_filled(br, theme::R_SM, fill);
+                        icons::paint_at(
+                            p,
+                            Pos2::new(br.left() + 22.0, br.center().y),
+                            17.0,
+                            icon,
+                            Color32::WHITE,
+                        );
+                        p.text(
+                            Pos2::new(br.left() + 40.0, br.center().y),
+                            Align2::LEFT_CENTER,
+                            label,
+                            theme::strong(13.0),
+                            Color32::WHITE,
+                        );
+                        if b.clicked() {
+                            match icon {
+                                Icon::Edit => {
+                                    actions.push(UiAction::Edit(vec![path.clone()]));
+                                    close = true;
+                                }
+                                Icon::Copy => actions.push(UiAction::Copy(path.clone())),
+                                Icon::SaveAs => actions.push(UiAction::SaveAs(path.clone())),
+                                _ => actions.push(UiAction::ShowInExplorer(path.clone())),
+                            }
+                        }
+                    }
                     for (left, target) in [(true, prev), (false, next)] {
                         let c = Pos2::new(
                             if left {
@@ -1225,7 +1497,7 @@ impl WorkspaceUi {
                             },
                             r.center().y,
                         );
-                        let br = Rect::from_center_size(c, Vec2::splat(48.0));
+                        let br = Rect::from_center_size(c, Vec2::splat(64.0));
                         let id = egui::Id::new(("preview-browse", left));
                         let b = ui.interact(br, id, Sense::click());
                         let enabled = target.is_some();
@@ -1237,17 +1509,17 @@ impl WorkspaceUi {
                                 255,
                                 255,
                                 255,
-                                if enabled { 28 } else { 10 },
+                                if enabled { 60 } else { 12 },
                             )
                         };
-                        p.circle_filled(c, 24.0, fill);
+                        p.circle_filled(c, 30.0, fill);
                         let col = if enabled {
                             Color32::WHITE
                         } else {
                             theme::FAINT
                         };
                         let d = if left { -1.0 } else { 1.0 };
-                        let s = Stroke::new(2.5_f32, col);
+                        let s = Stroke::new(3.5_f32, col);
                         p.line_segment(
                             [c + Vec2::new(-4.0 * d, -9.0), c + Vec2::new(5.0 * d, 0.0)],
                             s,
@@ -1296,6 +1568,7 @@ fn modal(ctx: &egui::Context, title: &str, add: impl FnOnce(&mut egui::Ui)) {
         .collapsible(false)
         .resizable(false)
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .order(egui::Order::Foreground)
         .frame(egui::Frame::window(&ctx.style()).inner_margin(22))
         .show(ctx, |ui| {
             ui.label(egui::RichText::new(title).font(theme::strong(18.0)));
@@ -1400,7 +1673,7 @@ fn human_size(bytes: u64) -> String {
 
 /// Position and size of the main window: bottom right on the work area of the
 /// primary monitor, directly above the taskbar (logical points).
-fn popup_place() -> ([f32; 2], [f32; 2]) {
+fn popup_place(size: Option<[f32; 2]>) -> ([f32; 2], [f32; 2]) {
     const MARGIN: f32 = 12.0;
     let monitors = sc_platform::monitors();
     let Some(m) = monitors.iter().find(|m| m.primary).or(monitors.first()) else {
@@ -1409,10 +1682,11 @@ fn popup_place() -> ([f32; 2], [f32; 2]) {
     let s = m.scale.max(0.5);
     let (wx, wy) = (m.work.x as f32 / s, m.work.y as f32 / s);
     let (ww, wh) = (m.work.w as f32 / s, m.work.h as f32 / s);
-    let w = 1080.0_f32.min(ww - 2.0 * MARGIN);
+    let (dw, dh) = size.map_or((1080.0, 700.0), |s| (s[0], s[1]));
+    let w = dw.min(ww - 2.0 * MARGIN);
     // Title bar and frame are added to the inner size.
     const CHROME: f32 = 40.0;
-    let h = 700.0_f32.min(wh - 2.0 * MARGIN - CHROME);
+    let h = dh.min(wh - 2.0 * MARGIN - CHROME);
     (
         [wx + ww - w - MARGIN, wy + wh - h - CHROME - MARGIN],
         [w, h],
