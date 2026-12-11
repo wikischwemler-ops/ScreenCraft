@@ -20,6 +20,8 @@ pub struct Config {
     pub keep_last: u32,
     pub jpeg_quality: u8,
     pub delay_seconds: u32,
+    /// Dark look instead of the light one.
+    pub dark_mode: bool,
 }
 
 /// Keyboard shortcuts as text, e.g. `Ctrl+Alt+S`.
@@ -50,6 +52,7 @@ impl Default for Config {
             hotkeys: Hotkeys::default(),
             include_cursor: false,
             show_main_window_after_capture: false,
+            dark_mode: false,
             keep_last: 0,
             jpeg_quality: 90,
             delay_seconds: 3,
@@ -112,6 +115,9 @@ include_cursor = false
 
 # Show the main window after every capture
 show_main_window_after_capture = false
+
+# Dark look instead of the light one
+dark_mode = false
 
 # Keep only the newest N captures, move older ones to the Recycle Bin. 0 = keep all
 keep_last = 0
@@ -255,6 +261,7 @@ pub fn parse(text: &str) -> Loaded {
         &mut cfg.show_main_window_after_capture,
         &mut warn,
     );
+    read_bool(&table, "dark_mode", &mut cfg.dark_mode, &mut warn);
     if let Some(n) = read_int(&table, "keep_last", 0, 100_000, &mut warn) {
         cfg.keep_last = n as u32;
     }
@@ -315,6 +322,7 @@ pub fn render(cfg: &Config) -> String {
             "show_main_window_after_capture" => {
                 Some(cfg.show_main_window_after_capture.to_string())
             }
+            "dark_mode" => Some(cfg.dark_mode.to_string()),
             "keep_last" => Some(cfg.keep_last.to_string()),
             "jpeg_quality" => Some(cfg.jpeg_quality.to_string()),
             "delay_seconds" => Some(cfg.delay_seconds.to_string()),
@@ -629,6 +637,7 @@ mod tests {
             keep_last: 25,
             jpeg_quality: 70,
             delay_seconds: 5,
+            dark_mode: true,
         };
         let l = parse(&render(&cfg));
         assert!(l.warnings.is_empty(), "{:?}", l.warnings);

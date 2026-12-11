@@ -572,6 +572,10 @@ impl ScreenCraftApp {
 
 impl eframe::App for ScreenCraftApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if crate::theme::is_dark() != self.config.dark_mode {
+            crate::theme::apply_look(ctx, self.config.dark_mode);
+            sc_platform::style::style_own_windows(self.config.dark_mode);
+        }
         self.drain_events(ctx);
         self.tick(ctx);
 
