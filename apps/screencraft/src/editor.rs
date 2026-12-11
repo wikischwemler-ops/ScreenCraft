@@ -12,7 +12,7 @@ use crate::theme;
 use crate::widgets::{self, Kind, ToastKind, Toasts};
 use sc_core::document::{
     rotate_pt, step_radius, Annotations, Color, Corner, Dash, Effects, FontFace, Handle, Heads,
-    Item, Numbering, Project, Pt, Shape, StepKind, Style, Torn,
+    Item, Numbering, Project, Pt, Shape, Sides, StepKind, Style, Torn,
 };
 use sc_core::geometry::Rect;
 use sc_core::history::History;
@@ -24,6 +24,8 @@ use std::time::Instant;
 pub struct ShowResult {
     pub keep: bool,
     pub saved: bool,
+    /// Open the previous (-1) or next (+1) image of the library in this window.
+    pub navigate: Option<i32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,6 +42,7 @@ enum Tool {
     Freehand,
     Crop,
     RoundRect,
+    Brace,
     Callout,
     Magnify,
     Spotlight,
@@ -47,13 +50,14 @@ enum Tool {
     Marker,
 }
 
-const TOOLS: [(Tool, &str, egui::Key); 17] = [
+const TOOLS: [(Tool, &str, egui::Key); 18] = [
     (Tool::Select, "Select", egui::Key::V),
     (Tool::Arrow, "Arrow", egui::Key::A),
     (Tool::Line, "Line", egui::Key::L),
     (Tool::Rect, "Rectangle", egui::Key::R),
     (Tool::RoundRect, "Rounded rectangle", egui::Key::U),
     (Tool::Ellipse, "Ellipse", egui::Key::E),
+    (Tool::Brace, "Curly brace", egui::Key::G),
     (Tool::Text, "Text", egui::Key::T),
     (Tool::Callout, "Speech bubble", egui::Key::K),
     (Tool::Step, "Step number", egui::Key::N),
@@ -78,6 +82,7 @@ pub enum Group {
     Line,
     Box,
     Ellipse,
+    Brace,
     Text,
     Number,
     Highlight,
@@ -89,6 +94,7 @@ fn group_of_tool(t: Tool) -> Option<Group> {
         Tool::Arrow | Tool::Line => Group::Line,
         Tool::Rect | Tool::RoundRect => Group::Box,
         Tool::Ellipse => Group::Ellipse,
+        Tool::Brace => Group::Brace,
         Tool::Text | Tool::Callout => Group::Text,
         Tool::Step => Group::Number,
         Tool::Highlight | Tool::Marker => Group::Highlight,
@@ -102,6 +108,7 @@ fn group_of_shape(s: &Shape) -> Option<Group> {
         Shape::Arrow { .. } | Shape::Line { .. } => Group::Line,
         Shape::Rect { .. } | Shape::RoundRect { .. } => Group::Box,
         Shape::Ellipse { .. } => Group::Ellipse,
+        Shape::Brace { .. } => Group::Brace,
         Shape::Text { .. } | Shape::Callout { .. } => Group::Text,
         Shape::Step { .. } => Group::Number,
         Shape::Highlight { .. } | Shape::Marker { .. } => Group::Highlight,
@@ -243,6 +250,21 @@ fn default_designs() -> Vec<Design> {
             st(&|s| s.fill = Some(dark)),
         ));
     }
+    // curly braces, red with a fill that fades out towards the open side
+    for sides in [Sides::Left, Sides::Right, Sides::Top, Sides::Bottom] {
+        v.push(base(
+            Group::Brace,
+            red,
+            2.0,
+            st(&|s| {
+                s.sides = sides;
+                s.fill = Some(Color { a: 70, ..red });
+                s.fill_fade = true;
+                s.shadow = true;
+                s.shadow_strength = 40;
+            }),
+        ));
+    }
     for c in [red, blue, green, dark] {
         v.push(base(Group::Pen, c, 4.0, Style::default()));
     }
@@ -269,7 +291,21 @@ fn designs() -> Vec<Design> {
         let loaded = file
             .and_then(|f| std::fs::read_to_string(f).ok())
             .and_then(|t| serde_json::from_str::<Vec<Design>>(&t).ok());
-        *g = Some(loaded.unwrap_or_else(default_designs));
+        let list = match loaded {
+            Some(mut v) => {
+                // designs added in a later version appear in saved lists too
+                if !v.iter().any(|d| d.group == Group::Brace) {
+                    v.extend(
+                        default_designs()
+                            .into_iter()
+                            .filter(|d| d.group == Group::Brace),
+                    );
+                }
+                v
+            }
+            None => default_designs(),
+        };
+        *g = Some(list);
     }
     g.clone().unwrap_or_default()
 }
@@ -356,6 +392,10 @@ pub struct Editor {
     render_tx: Sender<(u64, Project)>,
     render_rx: Receiver<(u64, egui::ColorImage)>,
     dirty: bool,
+    /// Result of opening the print dialog.
+    print_rx: Option<Receiver<Result<(), String>>>,
+    /// Browse to the previous or next image once the save has finished.
+    nav_after_save: Option<i32>,
     /// State at open or last save: undo back to it means nothing is left to save.
     clean: (Annotations, Effects, (u32, u32)),
     zoom: Option<f32>,
@@ -454,6 +494,8 @@ impl Editor {
             last_scale: 1.0,
             focus: true,
             frame_log: Vec::new(),
+            nav_after_save: None,
+            print_rx: None,
         };
         if let Some((c, w, st)) = DEFAULT_STYLE.lock().ok().and_then(|g| g.clone()) {
             ed.color = c;
@@ -466,6 +508,51 @@ impl Editor {
 
     pub fn focus(&mut self) {
         self.focus = true;
+    }
+
+    /// Shows another image in this window (browsing the library); tool and style stay.
+    pub fn replace(&mut self, ctx: &egui::Context, path: PathBuf, project: Project) {
+        self.clean = (
+            project.annotations.clone(),
+            project.effects.clone(),
+            project.base.dimensions(),
+        );
+        self.path = path;
+        self.project = project;
+        self.history = History::new(100);
+        self.dirty = false;
+        self.selected = None;
+        self.drag_from = None;
+        self.drag_to = None;
+        self.points.clear();
+        self.moving = None;
+        self.editing_text = None;
+        self.object_clip = None;
+        self.fx_draft = None;
+        self.rot_draft = None;
+        self.guides.clear();
+        self.text_edit = None;
+        self.crop = None;
+        self.hidden_item = None;
+        self.zoom = None;
+        self.confirm_close = false;
+        self.status = None;
+        self.step_next = None;
+        self.tex = None;
+        self.request_render(ctx);
+    }
+
+    /// Previous or next image; unsaved changes are saved first.
+    fn navigate(&mut self, ctx: &egui::Context, dir: i32, result: &mut ShowResult) {
+        if self.save_rx.is_some() {
+            return;
+        }
+        if self.dirty {
+            self.save(ctx, false);
+            self.nav_after_save = Some(dir);
+        } else {
+            result.navigate = Some(dir);
+        }
     }
 
     fn request_render(&mut self, ctx: &egui::Context) {
@@ -520,6 +607,7 @@ impl Editor {
         let mut result = ShowResult {
             keep: true,
             saved: false,
+            navigate: None,
         };
         if std::mem::take(&mut self.focus) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -534,6 +622,17 @@ impl Editor {
                 if let Some(t) = &mut self.tex {
                     t.set(img, egui::TextureOptions::LINEAR);
                 }
+            }
+        }
+        if let Some(rx) = &self.print_rx {
+            if let Ok(r) = rx.try_recv() {
+                self.print_rx = None;
+                self.status = Some(match r {
+                    Ok(()) => ("Print dialog opened".into(), false),
+                    Err(e) => (format!("Printing failed: {e}"), true),
+                });
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }
         }
         if let Some(rx) = &self.save_rx {
@@ -552,9 +651,11 @@ impl Editor {
                         if self.close_after_save {
                             result.keep = false;
                         }
+                        result.navigate = self.nav_after_save.take();
                     }
                     Err(e) => {
                         self.close_after_save = false;
+                        self.nav_after_save = None;
                         self.status = Some((format!("Saving failed: {e}"), true));
                     }
                 }
@@ -649,6 +750,29 @@ impl Editor {
                             );
                         });
                     }
+                    ui.add_space(8.0);
+                    if widgets::icon_button(
+                        ui,
+                        Icon::Prev,
+                        "Previous image (Alt+Left); changes are saved first",
+                        true,
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.navigate(ctx, -1, result);
+                    }
+                    if widgets::icon_button(
+                        ui,
+                        Icon::Next,
+                        "Next image (Alt+Right); changes are saved first",
+                        true,
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.navigate(ctx, 1, result);
+                    }
                     ui.add_space(10.0);
                     if widgets::icon_button(
                         ui,
@@ -741,6 +865,17 @@ impl Editor {
                             {
                                 self.save_as();
                             }
+                            if widgets::icon_button(
+                                ui,
+                                Icon::Print,
+                                "Print … (Ctrl+P)",
+                                true,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                self.print();
+                            }
                             if widgets::icon_button(ui, Icon::Save, "Save", !busy, false).clicked()
                             {
                                 self.save(ctx, false);
@@ -756,6 +891,17 @@ impl Editor {
                                 .clicked()
                             {
                                 self.save_as();
+                            }
+                            if widgets::icon_button(
+                                ui,
+                                Icon::Print,
+                                "Print … (Ctrl+P)",
+                                true,
+                                false,
+                            )
+                            .clicked()
+                            {
+                                self.print();
                             }
                             if widgets::icon_button(
                                 ui,
@@ -1048,6 +1194,7 @@ impl Editor {
             self.tool == t || sel_shape.as_ref().is_some_and(f)
         };
         let rounded = is(Tool::RoundRect, &|s| matches!(s, Shape::RoundRect { .. }));
+        let bracing = is(Tool::Brace, &|s| matches!(s, Shape::Brace { .. }));
         let tintable = is(Tool::Highlight, &|s| matches!(s, Shape::Highlight { .. }));
         let stepping = is(Tool::Step, &|s| matches!(s, Shape::Step { .. }));
         let lens = is(Tool::Magnify, &|s| matches!(s, Shape::Magnify { .. }));
@@ -1060,6 +1207,7 @@ impl Editor {
         let fillable = texty
             || is(Tool::Rect, &|s| matches!(s, Shape::Rect { .. }))
             || rounded
+            || bracing
             || is(Tool::Ellipse, &|s| matches!(s, Shape::Ellipse { .. }));
 
         // the most used first: designs and the marker number
@@ -1137,6 +1285,14 @@ impl Editor {
             }
         });
         apply |= ui.checkbox(&mut self.style.shadow, "Drop shadow").changed();
+        if self.style.shadow {
+            let r = ui.add(
+                egui::Slider::new(&mut self.style.shadow_strength, 10..=100)
+                    .suffix(" %")
+                    .text("Shadow"),
+            );
+            apply |= fin(&r);
+        }
         if fillable {
             ui.horizontal(|ui| {
                 let mut on = self.style.fill.is_some();
@@ -1147,14 +1303,61 @@ impl Editor {
                 if let Some(f) = self.style.fill {
                     let mut rgb = [f.r, f.g, f.b];
                     if ui.color_edit_button_srgb(&mut rgb).changed() {
-                        self.style.fill = Some(Color::rgb(rgb[0], rgb[1], rgb[2]));
+                        self.style.fill = Some(Color {
+                            a: f.a,
+                            ..Color::rgb(rgb[0], rgb[1], rgb[2])
+                        });
                         apply = true;
                     }
                 }
             });
         }
-        if rounded {
-            ui.label(RichText::new("Corners").color(theme::text()));
+        if bracing {
+            if self.style.sides == Sides::All {
+                self.style.sides = Sides::Left;
+            }
+            ui.label(RichText::new("Type").color(theme::text()));
+            ui.horizontal(|ui| {
+                for (s, label, tip) in [
+                    (Sides::Left, "{", "Brace on the left, open to the right"),
+                    (Sides::Right, "}", "Brace on the right, open to the left"),
+                    (Sides::Top, "︷", "Brace on top, open downwards"),
+                    (Sides::Bottom, "︸", "Brace at the bottom, open upwards"),
+                ] {
+                    apply |= ui
+                        .selectable_value(&mut self.style.sides, s, label)
+                        .on_hover_text(tip)
+                        .changed();
+                }
+            });
+            if let Some(f) = self.style.fill {
+                let mut pct = (u32::from(f.a) * 100 / 255) as u8;
+                let r = ui.add(
+                    egui::Slider::new(&mut pct, 5..=100)
+                        .suffix(" %")
+                        .text("Filling"),
+                );
+                if r.changed() {
+                    self.style.fill = Some(Color {
+                        a: (u32::from(pct) * 255 / 100) as u8,
+                        ..f
+                    });
+                }
+                apply |= fin(&r);
+            }
+            if self.style.fill.is_some() {
+                apply |= ui
+                    .checkbox(
+                        &mut self.style.fill_fade,
+                        "Fill fades towards the open side",
+                    )
+                    .changed();
+            }
+        }
+        if rounded || bracing {
+            ui.label(
+                RichText::new(if bracing { "Curvature" } else { "Corners" }).color(theme::text()),
+            );
             let r = ui.add(egui::Slider::new(&mut self.radius, 0.0..=60.0).step_by(1.0));
             apply |= fin(&r);
         }
@@ -1447,7 +1650,7 @@ impl Editor {
                 *background = self.text_bg;
             }
             Shape::Callout { size, .. } => *size = self.text_size,
-            Shape::RoundRect { radius, .. } => *radius = self.radius,
+            Shape::RoundRect { radius, .. } | Shape::Brace { radius, .. } => *radius = self.radius,
             Shape::Magnify { zoom, .. } => *zoom = self.lens_zoom,
             Shape::Spotlight { round, .. } => *round = self.spot_round,
             _ => {}
@@ -2284,6 +2487,8 @@ impl Editor {
             && a.style.opacity == b.style.opacity
             && a.style.shadow == b.style.shadow
             && a.style.fill == b.style.fill
+            && (a.group != Group::Brace
+                || (a.style.sides == b.style.sides && a.style.fill_fade == b.style.fill_fade))
             && (a.group != Group::Text
                 || (a.style.font == b.style.font
                     && a.style.bold == b.style.bold
@@ -2317,6 +2522,11 @@ impl Editor {
                     }
                 }
             }
+            Group::Brace => Shape::Brace {
+                a: pt(l + 2.0, t + 2.0),
+                b: pt(rr, b - 2.0),
+                radius: 6.0,
+            },
             Group::Box => Shape::Rect {
                 a: pt(l + 2.0, t + 2.0),
                 b: pt(rr, b - 2.0),
@@ -2567,7 +2777,9 @@ impl Editor {
                     self.text_bg = *background;
                 }
                 Shape::Callout { size, .. } => self.text_size = *size,
-                Shape::RoundRect { radius, .. } => self.radius = *radius,
+                Shape::RoundRect { radius, .. } | Shape::Brace { radius, .. } => {
+                    self.radius = *radius
+                }
                 Shape::Magnify { zoom, .. } => self.lens_zoom = *zoom,
                 Shape::Spotlight { round, .. } => self.spot_round = *round,
                 _ => {}
@@ -2582,6 +2794,11 @@ impl Editor {
             Tool::Line => Shape::Line { from: a, to: b },
             Tool::Rect => Shape::Rect { a, b },
             Tool::RoundRect => Shape::RoundRect {
+                a,
+                b,
+                radius: self.radius,
+            },
+            Tool::Brace => Shape::Brace {
                 a,
                 b,
                 radius: self.radius,
@@ -2934,6 +3151,7 @@ impl Editor {
                 i.key_pressed(egui::Key::Y),
                 i.key_pressed(egui::Key::S),
                 i.key_pressed(egui::Key::C),
+                i.key_pressed(egui::Key::P),
                 i.key_pressed(egui::Key::Delete),
                 i.key_pressed(egui::Key::Escape),
                 i.key_pressed(egui::Key::Enter),
@@ -2943,7 +3161,22 @@ impl Editor {
                     .map(|t| t.0),
             )
         });
-        let (cmd, shift, z, y, s, c, del, esc, enter, tool_key) = input;
+        let (cmd, shift, z, y, s, c, p, del, esc, enter, tool_key) = input;
+        let browse = ctx.input(|i| {
+            if !i.modifiers.alt {
+                None
+            } else if i.key_pressed(egui::Key::ArrowLeft) {
+                Some(-1)
+            } else if i.key_pressed(egui::Key::ArrowRight) {
+                Some(1)
+            } else {
+                None
+            }
+        });
+        if let (Some(dir), false) = (browse, typing) {
+            self.navigate(ctx, dir, result);
+            return;
+        }
         let (cut, paste) = ctx.input(|i| {
             (
                 i.events.iter().any(|e| matches!(e, egui::Event::Cut))
@@ -2967,6 +3200,8 @@ impl Editor {
             self.redo(ctx);
         } else if cmd && s {
             self.save(ctx, true);
+        } else if cmd && p {
+            self.print();
         } else if cmd && c && self.selected.is_some() && !typing {
             self.copy_object();
         } else if cmd && c {
@@ -3103,6 +3338,33 @@ impl Editor {
         self.status = Some(("Copied to the clipboard".into(), false));
     }
 
+    /// Prints the image as it looks now (with all objects) via the Windows print
+    /// dialog. The file is not saved; a temporary copy is printed.
+    fn print(&mut self) {
+        let project = self.project.clone();
+        let stem = self
+            .path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "ScreenCraft".into());
+        let (tx, rx) = channel();
+        self.print_rx = Some(rx);
+        std::thread::spawn(move || {
+            let r = (|| -> anyhow::Result<()> {
+                let dir = std::env::temp_dir().join("ScreenCraft-print");
+                // earlier print copies are no longer needed
+                let _ = std::fs::remove_dir_all(&dir);
+                std::fs::create_dir_all(&dir)?;
+                let file = dir.join(format!("{stem}.png"));
+                let img = sc_core::render::render(&project);
+                sc_core::export::save(&img, &file, 95)?;
+                sc_platform::print::print_file(&file)
+            })();
+            let _ = tx.send(r.map_err(|e| format!("{e:#}")));
+        });
+        self.status = Some(("Opening the print dialog …".into(), false));
+    }
+
     fn save_as(&mut self) {
         let stem = self
             .path
@@ -3132,6 +3394,51 @@ fn c32(c: Color) -> Color32 {
 }
 
 /// Lightweight preview of an object using egui.
+/// Curly brace: fill (fading towards the open side if wanted) and the outline.
+fn paint_brace(
+    painter: &egui::Painter,
+    r: ERect,
+    pts: Vec<Pos2>,
+    item: &Item,
+    alpha: f32,
+    stroke: Stroke,
+) {
+    let st = &item.style;
+    if let Some(f) = st.fill {
+        let full = c32(f).gamma_multiply(alpha);
+        // 0 at the closed side, 1 at the open side
+        let fade = |q: Pos2| -> f32 {
+            let v = match st.sides {
+                Sides::Left | Sides::All => (q.x - r.left()) / r.width(),
+                Sides::Right => (r.right() - q.x) / r.width(),
+                Sides::Top => (q.y - r.top()) / r.height(),
+                Sides::Bottom => (r.bottom() - q.y) / r.height(),
+            };
+            v.clamp(0.0, 1.0)
+        };
+        let col = |q: Pos2| {
+            if st.fill_fade {
+                full.gamma_multiply(1.0 - fade(q))
+            } else {
+                full
+            }
+        };
+        let mut mesh = egui::Mesh::default();
+        let c = r.center();
+        mesh.colored_vertex(c, col(c));
+        for q in &pts {
+            mesh.colored_vertex(*q, col(*q));
+        }
+        let n = pts.len() as u32;
+        for i in 1..=n {
+            let j = if i == n { 1 } else { i + 1 };
+            mesh.add_triangle(0, i, j);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+    }
+    painter.add(egui::Shape::line(pts, stroke));
+}
+
 fn paint_item(painter: &egui::Painter, view: View, item: &Item, offset: Vec2) {
     let s = |p: Pt| view.to_screen(Pt::new(p.x + offset.x, p.y + offset.y));
     let alpha = f32::from(item.style.opacity.clamp(10, 100)) / 100.0;
@@ -3153,7 +3460,19 @@ fn paint_item(painter: &egui::Painter, view: View, item: &Item, offset: Vec2) {
     }
     let box_of = |a: &Pt, b: &Pt| ERect::from_two_pos(s(*a), s(*b));
     let thin = Stroke::new(1.0_f32, Color32::WHITE);
+    if let Shape::Brace { a, b, radius } = &item.shape {
+        let lo = Pt::new(a.x.min(b.x), a.y.min(b.y));
+        let hi = Pt::new(a.x.max(b.x), a.y.max(b.y));
+        let pts = sc_core::document::brace_outline(lo, hi, *radius, item.style.sides)
+            .into_iter()
+            .map(s)
+            .collect();
+        paint_brace(painter, box_of(a, b), pts, item, alpha, stroke);
+        return;
+    }
     match &item.shape {
+        // drawn above
+        Shape::Brace { .. } => {}
         Shape::RoundRect { a, b, radius } => {
             let r = box_of(a, b);
             if let Some(f) = item.style.fill {
@@ -3426,6 +3745,7 @@ fn tool_icon(t: Tool) -> Icon {
         Tool::Freehand => Icon::Pen,
         Tool::Crop => Icon::Crop,
         Tool::RoundRect => Icon::RoundRect,
+        Tool::Brace => Icon::Brace,
         Tool::Callout => Icon::Callout,
         Tool::Magnify => Icon::Magnify,
         Tool::Spotlight => Icon::Spotlight,

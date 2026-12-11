@@ -3,16 +3,17 @@
 //! The same renderer produces the editor display and the saved file.
 
 use crate::document::{
-    step_label, step_outline, step_radius, Color, Corner, Dash, Effects, FontFace, Heads, Item,
-    Project, Pt, Shape, Torn, SHADOW_MARGIN,
+    brace_outline, step_label, step_outline, step_radius, Color, Corner, Dash, Effects, FontFace,
+    Heads, Item, Project, Pt, Shape, Sides, Torn, SHADOW_MARGIN,
 };
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
 use image::RgbaImage;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use tiny_skia::{
-    BlendMode, FillRule, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint,
-    PremultipliedColorU8, Stroke, StrokeDash, Transform,
+    BlendMode, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path,
+    PathBuilder, Pixmap, PixmapPaint, PremultipliedColorU8, SpreadMode, Stroke, StrokeDash,
+    Transform,
 };
 
 /// Edge length of the blocks when pixelating.
@@ -124,6 +125,78 @@ fn round_rect_path(r: tiny_skia::Rect, radius: f32) -> Option<Path> {
     pb.finish()
 }
 
+/// Path through points, closed or open.
+fn points_path(pts: &[Pt], close: bool) -> Option<Path> {
+    let (first, rest) = pts.split_first()?;
+    let mut pb = PathBuilder::new();
+    pb.move_to(first.x, first.y);
+    for q in rest {
+        pb.line_to(q.x, q.y);
+    }
+    if close {
+        pb.close();
+    }
+    pb.finish()
+}
+
+/// Box frame with fill, or a curly brace whose fill can fade out towards the open
+/// side.
+fn draw_box(
+    pm: &mut Pixmap,
+    item: &Item,
+    r: tiny_skia::Rect,
+    radius: f32,
+    brace: bool,
+    ts: Transform,
+) {
+    let st = &item.style;
+    let (outline, area) = if brace {
+        let pts = brace_outline(
+            Pt::new(r.left(), r.top()),
+            Pt::new(r.right(), r.bottom()),
+            radius,
+            st.sides,
+        );
+        (points_path(&pts, false), points_path(&pts, true))
+    } else {
+        let p = round_rect_path(r, radius);
+        (p.clone(), p)
+    };
+    if let (Some(f), Some(area)) = (st.fill, area.as_ref()) {
+        let mut p = paint(f);
+        if brace && st.fill_fade {
+            let (cx, cy) = ((r.left() + r.right()) / 2.0, (r.top() + r.bottom()) / 2.0);
+            let (from, to) = match st.sides {
+                Sides::Right => ((r.right(), cy), (r.left(), cy)),
+                Sides::Top => ((cx, r.top()), (cx, r.bottom())),
+                Sides::Bottom => ((cx, r.bottom()), (cx, r.top())),
+                Sides::Left | Sides::All => ((r.left(), cy), (r.right(), cy)),
+            };
+            let c = tiny_skia::Color::from_rgba8(f.r, f.g, f.b, f.a);
+            let clear = tiny_skia::Color::from_rgba8(f.r, f.g, f.b, 0);
+            if let Some(shader) = LinearGradient::new(
+                tiny_skia::Point::from_xy(from.0, from.1),
+                tiny_skia::Point::from_xy(to.0, to.1),
+                vec![GradientStop::new(0.0, c), GradientStop::new(1.0, clear)],
+                SpreadMode::Pad,
+                Transform::identity(),
+            ) {
+                p.shader = shader;
+            }
+        }
+        pm.fill_path(area, &p, FillRule::Winding, ts, None);
+    }
+    if let Some(path) = outline {
+        let mut s = styled_stroke(item.width, st.dash);
+        if brace {
+            s.line_cap = LineCap::Butt;
+        } else if radius < 0.5 {
+            s.line_join = LineJoin::Miter;
+        }
+        pm.stroke_path(&path, &paint(item.color), &s, ts, None);
+    }
+}
+
 /// Shapes that read the image below them; they are drawn directly.
 fn reads_image(shape: &Shape) -> bool {
     matches!(
@@ -161,12 +234,13 @@ fn draw_styled(pm: &mut Pixmap, item: &Item) {
     draw_item(&mut layer, item, Transform::identity());
     if st.shadow {
         let mut sh = layer.clone();
+        let k = f32::from(st.shadow_strength.min(100)) / 100.0;
         for p in sh.pixels_mut() {
-            let a = (f32::from(p.alpha()) * 0.5) as u8;
+            let a = (f32::from(p.alpha()) * k) as u8;
             *p = PremultipliedColorU8::from_rgba(0, 0, 0, a).unwrap_or(*p);
         }
         let (w, h) = (sh.width(), sh.height());
-        box_blur(&mut sh, 0, 0, w, h, 3);
+        box_blur(&mut sh, 0, 0, w, h, 1 + (k * 4.0) as u32);
         let off = (item.width * 0.6 + 3.0).min(10.0);
         // the offset is applied after the rotation so the shadow falls down-right
         pm.draw_pixmap(
@@ -210,22 +284,17 @@ fn draw_item(pm: &mut Pixmap, item: &Item, ts: Transform) {
         Shape::Arrow { from, to } => draw_arrow(pm, item, *from, *to),
         Shape::Rect { a, b } => {
             if let Some(r) = rect_of(*a, *b) {
-                let path = PathBuilder::from_rect(r);
-                if let Some(f) = st.fill {
-                    pm.fill_path(&path, &paint(f), FillRule::Winding, ts, None);
-                }
-                let mut s = styled_stroke(item.width, st.dash);
-                s.line_join = LineJoin::Miter;
-                pm.stroke_path(&path, &paint(item.color), &s, ts, None);
+                draw_box(pm, item, r, 0.0, false, ts);
             }
         }
         Shape::RoundRect { a, b, radius } => {
-            if let Some(path) = rect_of(*a, *b).and_then(|r| round_rect_path(r, *radius)) {
-                if let Some(f) = st.fill {
-                    pm.fill_path(&path, &paint(f), FillRule::Winding, ts, None);
-                }
-                let s = styled_stroke(item.width, st.dash);
-                pm.stroke_path(&path, &paint(item.color), &s, ts, None);
+            if let Some(r) = rect_of(*a, *b) {
+                draw_box(pm, item, r, *radius, false, ts);
+            }
+        }
+        Shape::Brace { a, b, radius } => {
+            if let Some(r) = rect_of(*a, *b) {
+                draw_box(pm, item, r, *radius, true, ts);
             }
         }
         Shape::Ellipse { a, b } => {
@@ -1073,6 +1142,30 @@ mod tests {
 
     fn changed_pixels(img: &RgbaImage) -> usize {
         img.pixels().filter(|p| p.0 != [200, 200, 200, 255]).count()
+    }
+
+    #[test]
+    fn brace_is_open_and_its_fill_fades() {
+        let mut p = Project::new(gray());
+        let shape = Shape::Brace {
+            a: Pt::new(20.0, 20.0),
+            b: Pt::new(100.0, 60.0),
+            radius: 8.0,
+        };
+        let id = p.annotations.add(shape, Color::RED, 3.0);
+        let it = p.annotations.get_mut(id).unwrap();
+        it.style.sides = Sides::Left;
+        it.style.fill = Some(Color::RED);
+        it.style.fill_fade = true;
+        let img = render(&p);
+        let red =
+            |x: u32, y: u32| img.get_pixel(x, y).0[0] as i32 - img.get_pixel(x, y).0[1] as i32;
+        // the left side is drawn, the right side is open
+        assert!(red(20, 40) > 150);
+        assert!(red(100, 40) < 30);
+        // the fill is strong near the closed side and fades towards the open side
+        assert!(red(30, 40) > red(60, 40));
+        assert!(red(60, 40) > red(95, 40));
     }
 
     #[test]

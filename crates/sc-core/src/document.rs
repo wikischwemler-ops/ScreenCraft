@@ -95,6 +95,13 @@ pub enum Shape {
         b: Pt,
         radius: f32,
     },
+    /// Large curly brace around an area; the closed side is `Style::sides`,
+    /// `radius` the curvature.
+    Brace {
+        a: Pt,
+        b: Pt,
+        radius: f32,
+    },
     /// Speech bubble with a tail and text inside.
     Callout {
         a: Pt,
@@ -301,6 +308,25 @@ pub struct Style {
     pub step_kind: StepKind,
     pub numbering: Numbering,
     pub text_color: Option<Color>,
+    /// Boxes: all four sides, or three like a bracket (the opposite side open).
+    pub sides: Sides,
+    /// Bracket boxes: the fill fades out towards the open side.
+    pub fill_fade: bool,
+    /// Strength of the drop shadow in percent (0..=100).
+    pub shadow_strength: u8,
+}
+
+/// Orientation of a curly brace: `Left` is drawn like "{" (closed on the left, open
+/// on the right), `Right` like "}", `Top` closed on top, `Bottom` closed at the bottom.
+/// `All` is the default of other shapes and draws a brace like `Left`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Sides {
+    #[default]
+    All,
+    Left,
+    Right,
+    Top,
+    Bottom,
 }
 
 impl Default for Style {
@@ -320,6 +346,9 @@ impl Default for Style {
             step_kind: StepKind::Circle,
             numbering: Numbering::Arabic,
             text_color: None,
+            sides: Sides::All,
+            fill_fade: true,
+            shadow_strength: 50,
         }
     }
 }
@@ -438,6 +467,7 @@ impl Item {
             | Shape::Highlight { a, b }
             | Shape::Blur { a, b }
             | Shape::RoundRect { a, b, .. }
+            | Shape::Brace { a, b, .. }
             | Shape::Magnify { a, b, .. }
             | Shape::Spotlight { a, b, .. }
             | Shape::SoftBlur { a, b } => (*a, *b),
@@ -527,6 +557,7 @@ impl Item {
             Shape::Rect { .. }
                 | Shape::Ellipse { .. }
                 | Shape::RoundRect { .. }
+                | Shape::Brace { .. }
                 | Shape::Text { .. }
                 | Shape::Highlight { .. }
         )
@@ -572,6 +603,7 @@ impl Item {
             | Shape::Highlight { a, b }
             | Shape::Blur { a, b }
             | Shape::RoundRect { a, b, .. }
+            | Shape::Brace { a, b, .. }
             | Shape::Magnify { a, b, .. }
             | Shape::Spotlight { a, b, .. }
             | Shape::SoftBlur { a, b } => {
@@ -629,6 +661,7 @@ impl Item {
             | Shape::Highlight { a, b }
             | Shape::Blur { a, b }
             | Shape::RoundRect { a, b, .. }
+            | Shape::Brace { a, b, .. }
             | Shape::Magnify { a, b, .. }
             | Shape::Spotlight { a, b, .. }
             | Shape::SoftBlur { a, b }
@@ -756,6 +789,7 @@ impl Item {
                 | Shape::Highlight { a, b }
                 | Shape::Blur { a, b }
                 | Shape::RoundRect { a, b, .. }
+                | Shape::Brace { a, b, .. }
                 | Shape::Magnify { a, b, .. }
                 | Shape::Spotlight { a, b, .. }
                 | Shape::SoftBlur { a, b }
@@ -1075,6 +1109,84 @@ fn hide_dir(dir: &Path) {
 
 #[cfg(not(windows))]
 fn hide_dir(_dir: &Path) {}
+
+/// Outline of a curly brace in the box `lo`..`hi`, from one open end to the other:
+/// rounded corners towards the open side and a point in the middle of the closed
+/// side, which touches the box edge.
+pub fn brace_outline(lo: Pt, hi: Pt, radius: f32, sides: Sides) -> Vec<Pt> {
+    let (l, t, r, b) = (lo.x, lo.y, hi.x, hi.y);
+    let (w, h) = (r - l, b - t);
+    let across = match sides {
+        Sides::Top | Sides::Bottom => h,
+        _ => w,
+    };
+    // depth of the middle point: the closed side lies this far inside the box
+    let d = radius.clamp(0.0, across / 2.0);
+    let p = Pt::new;
+    // open end, corner, middle point, corner, open end
+    let (p0, c1, tip, c2, p3) = match sides {
+        Sides::Right => (
+            p(l, t),
+            p(r - d, t),
+            p(r, t + h / 2.0),
+            p(r - d, b),
+            p(l, b),
+        ),
+        Sides::Top => (
+            p(l, b),
+            p(l, t + d),
+            p(l + w / 2.0, t),
+            p(r, t + d),
+            p(r, b),
+        ),
+        Sides::Bottom => (
+            p(l, t),
+            p(l, b - d),
+            p(l + w / 2.0, b),
+            p(r, b - d),
+            p(r, t),
+        ),
+        Sides::Left | Sides::All => (
+            p(r, t),
+            p(l + d, t),
+            p(l, t + h / 2.0),
+            p(l + d, b),
+            p(r, b),
+        ),
+    };
+    let mid = Pt::new((c1.x + c2.x) / 2.0, (c1.y + c2.y) / 2.0);
+    let toward = |a: Pt, z: Pt, k: f32| {
+        let (dx, dy) = (z.x - a.x, z.y - a.y);
+        let len = (dx * dx + dy * dy).sqrt().max(1e-3);
+        Pt::new(a.x + dx / len * k, a.y + dy / len * k)
+    };
+    let quad = |out: &mut Vec<Pt>, s: Pt, c: Pt, e: Pt| {
+        for k in 1..=10 {
+            let u = k as f32 / 10.0;
+            let v = 1.0 - u;
+            out.push(Pt::new(
+                s.x * v * v + c.x * 2.0 * u * v + e.x * u * u,
+                s.y * v * v + c.y * 2.0 * u * v + e.y * u * u,
+            ));
+        }
+    };
+    let side = ((c2.x - c1.x).powi(2) + (c2.y - c1.y).powi(2)).sqrt();
+    let rc = d.min(side / 4.0);
+    let mut pts = vec![p0];
+    let s1 = toward(c1, p0, rc);
+    pts.push(s1);
+    quad(&mut pts, s1, c1, toward(c1, c2, rc));
+    let m1 = toward(mid, c1, rc);
+    pts.push(m1);
+    quad(&mut pts, m1, mid, tip);
+    let m2 = toward(mid, c2, rc);
+    quad(&mut pts, tip, mid, m2);
+    let s2 = toward(c2, c1, rc);
+    pts.push(s2);
+    quad(&mut pts, s2, c2, toward(c2, p3, rc));
+    pts.push(p3);
+    pts
+}
 
 #[cfg(test)]
 mod tests {
