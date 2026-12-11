@@ -8,7 +8,8 @@ pub fn style_own_windows() {
         Foundation::{BOOL, HWND, LPARAM, TRUE},
         Graphics::Dwm::{
             DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
-            DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+            DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE,
+            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
         },
         System::Threading::GetCurrentProcessId,
         UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible},
@@ -31,6 +32,9 @@ pub fn style_own_windows() {
             set(DWMWA_BORDER_COLOR, 0x003E_302A);
             set(DWMWA_TEXT_COLOR, 0x00F2_EBE8);
             set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0 as u32);
+            // no fade animation: a hidden window must be gone at once, or it shows up
+            // half transparent in the capture
+            set(DWMWA_TRANSITIONS_FORCEDISABLED, 1);
         }
         TRUE
     }

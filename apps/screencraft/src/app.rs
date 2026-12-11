@@ -84,6 +84,7 @@ impl ScreenCraftApp {
             .map(PathBuf::from)
             .unwrap_or_else(config::default_config_path);
         let loaded = config::load_or_create(&config_path);
+        crate::editor::set_designs_file(config_path.with_file_name("designs.json"));
         // On the very first start show the main window once so the user finds ScreenCraft.
         let config = loaded.config;
         let integration = integration::setup(&tx, &ctx, &config.hotkeys);
@@ -276,7 +277,7 @@ impl ScreenCraftApp {
         let wait = if self.main_visible {
             self.main_visible = false;
             self.reopen_main = true;
-            Duration::from_millis(180)
+            Duration::from_millis(300)
         } else {
             Duration::ZERO
         };
