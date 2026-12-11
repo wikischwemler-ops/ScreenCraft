@@ -481,6 +481,21 @@ impl ScreenCraftApp {
             }
             UiAction::OpenSettings => self.ws.settings.open_with(&self.config),
             UiAction::OpenAbout => self.ws.about.open(),
+            UiAction::DragOut(paths) => match sc_platform::dragout::drag_files(&paths) {
+                Ok(true) => {
+                    let n = paths.len();
+                    self.ws.set_status(
+                        if n == 1 {
+                            "Copied; the original stays in the library".into()
+                        } else {
+                            format!("{n} images copied; the originals stay in the library")
+                        },
+                        false,
+                    );
+                }
+                Ok(false) => {}
+                Err(e) => self.ws.set_status(format!("Drag failed: {e:#}"), true),
+            },
             UiAction::SaveSettings(saved) => self.apply_settings(saved),
             UiAction::OpenFolder => {
                 let _ = std::fs::create_dir_all(&dir);
