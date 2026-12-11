@@ -10,7 +10,7 @@ use crate::jobs;
 use crate::measure;
 use crate::theme;
 use crate::widgets::{self, Kind, ToastKind, Toasts};
-use sc_core::document::{step_radius, Color, Item, Project, Pt, Shape};
+use sc_core::document::{step_radius, Color, Handle, Item, Project, Pt, Shape};
 use sc_core::geometry::Rect;
 use sc_core::history::History;
 use std::path::PathBuf;
@@ -78,8 +78,13 @@ pub struct Editor {
     drag_from: Option<Pt>,
     drag_to: Option<Pt>,
     points: Vec<Pt>,
-    moving: Option<(u64, Pt, Pt)>,
+    /// Object being moved (no grip) or reshaped (grip): id, grip, press point, current point.
+    moving: Option<(u64, Option<Handle>, Pt, Pt)>,
     text_edit: Option<(Pt, String, bool)>,
+    /// Text object that is being edited again (double-click).
+    editing_text: Option<u64>,
+    /// Copied object for paste (context menu, Ctrl+C / Ctrl+V while an object is selected).
+    object_clip: Option<Item>,
     crop: Option<(Pt, Pt)>,
     tex: Option<egui::TextureHandle>,
     gen: u64,
@@ -144,6 +149,8 @@ impl Editor {
             drag_to: None,
             points: Vec::new(),
             moving: None,
+            editing_text: None,
+            object_clip: None,
             text_edit: None,
             crop: None,
             tex: None,
@@ -800,11 +807,66 @@ impl Editor {
             });
     }
 
+    /// Grip of the selected object under the pointer (within a few screen pixels).
+    fn handle_at(&self, p: Pt, view: View) -> Option<Handle> {
+        let id = self.selected?;
+        let item = self.project.annotations.get(id)?;
+        let tol = 11.0 / view.scale;
+        item.handles()
+            .into_iter()
+            .find(|(_, h)| (h.x - p.x).abs() <= tol && (h.y - p.y).abs() <= tol)
+            .map(|(h, _)| h)
+    }
+
+    /// Tools whose click selects an existing object instead of creating a new one
+    /// (like the reference: only numbering and text place something on a click).
+    fn click_selects(&self) -> bool {
+        !matches!(self.tool, Tool::Step | Tool::Text | Tool::Crop)
+    }
+
+    fn select(&mut self, id: Option<u64>) {
+        self.selected = id;
+        if let Some(id) = id {
+            self.sync_style_from(id);
+        }
+    }
+
+    /// Opens an existing text object for editing (double-click).
+    fn edit_text(&mut self, ctx: &egui::Context, id: u64) {
+        if let Some(Item {
+            shape: Shape::Text { pos, text, .. },
+            ..
+        }) = self.project.annotations.get(id).cloned()
+        {
+            self.select(Some(id));
+            self.editing_text = Some(id);
+            self.hidden_item = Some(id);
+            self.text_edit = Some((pos, text, true));
+            self.request_render(ctx);
+        }
+    }
+
     fn interact(&mut self, ctx: &egui::Context, resp: &egui::Response, view: View) {
         let pos = resp.interact_pointer_pos().map(|p| view.to_img(p));
         if self.text_edit.is_some() && resp.clicked() {
             self.commit_text(ctx);
             return;
+        }
+        if resp.double_clicked() {
+            if let Some(p) = pos {
+                if let Some(id) = self.project.annotations.hit_test(p) {
+                    if self.selected_is_text_id(id) {
+                        self.edit_text(ctx, id);
+                        return;
+                    }
+                }
+            }
+        }
+        if resp.secondary_clicked() {
+            if let Some(p) = pos {
+                let hit = self.project.annotations.hit_test(p);
+                self.select(hit);
+            }
         }
         if resp.drag_started() {
             // press point, not the position after crossing the drag threshold
@@ -812,29 +874,37 @@ impl Editor {
                 .input(|i| i.pointer.press_origin())
                 .map(|p| view.to_img(p));
             if let Some(p) = origin.or(pos) {
-                match self.tool {
-                    Tool::Select => {
-                        self.selected = self.project.annotations.hit_test(p);
-                        if let Some(id) = self.selected {
-                            self.sync_style_from(id);
-                            self.moving = Some((id, p, p));
-                            self.hidden_item = Some(id);
-                            self.request_render(ctx);
+                let handle = self.handle_at(p, view);
+                let hit = if handle.is_some() {
+                    self.selected
+                } else if self.tool == Tool::Select || self.click_selects() {
+                    self.project.annotations.hit_test(p)
+                } else {
+                    None
+                };
+                if let Some(id) = hit {
+                    // move or reshape an existing object, whatever tool is active
+                    self.select(Some(id));
+                    self.moving = Some((id, handle, p, p));
+                    self.hidden_item = Some(id);
+                    self.request_render(ctx);
+                } else {
+                    match self.tool {
+                        Tool::Select => self.select(None),
+                        Tool::Crop => self.crop = Some((p, p)),
+                        Tool::Freehand => self.points = vec![p],
+                        Tool::Text | Tool::Step => {}
+                        _ => {
+                            self.drag_from = Some(p);
+                            self.drag_to = Some(p);
                         }
-                    }
-                    Tool::Crop => self.crop = Some((p, p)),
-                    Tool::Freehand => self.points = vec![p],
-                    Tool::Text | Tool::Step => {}
-                    _ => {
-                        self.drag_from = Some(p);
-                        self.drag_to = Some(p);
                     }
                 }
             }
         }
         if resp.dragged() {
             if let Some(p) = pos {
-                if let Some((_, _, cur)) = &mut self.moving {
+                if let Some((_, _, _, cur)) = &mut self.moving {
                     *cur = p;
                 }
                 if let Some((_, b)) = &mut self.crop {
@@ -853,11 +923,19 @@ impl Editor {
             }
         }
         if resp.drag_stopped() {
-            if let Some((id, a, b)) = self.moving.take() {
+            if let Some((id, handle, a, b)) = self.moving.take() {
                 self.hidden_item = None;
                 let (dx, dy) = (b.x - a.x, b.y - a.y);
                 if dx.abs() + dy.abs() > 0.5 {
-                    self.change(ctx, |p| p.annotations.translate(id, dx, dy));
+                    match handle {
+                        None => self.change(ctx, |p| p.annotations.translate(id, dx, dy)),
+                        Some(h) => {
+                            if let Some(item) = self.project.annotations.get(id) {
+                                let changed = item.with_handle_moved(h, dx, dy);
+                                self.change(ctx, |p| p.annotations.replace(changed));
+                            }
+                        }
+                    }
                 } else {
                     self.request_render(ctx);
                 }
@@ -880,9 +958,10 @@ impl Editor {
                 match self.tool {
                     Tool::Step => {
                         let (c, w) = (self.color, self.width);
+                        let mut new_id = 0;
                         self.change(ctx, |pr| {
                             let n = pr.annotations.next_step_number();
-                            pr.annotations.add(
+                            new_id = pr.annotations.add(
                                 Shape::Step {
                                     center: p,
                                     number: n,
@@ -891,17 +970,124 @@ impl Editor {
                                 w,
                             );
                         });
+                        self.selected = Some(new_id);
                     }
-                    Tool::Text => self.text_edit = Some((p, String::new(), true)),
-                    Tool::Select => {
-                        self.selected = self.project.annotations.hit_test(p);
-                        if let Some(id) = self.selected {
-                            self.sync_style_from(id);
+                    Tool::Text => match self.project.annotations.hit_test(p) {
+                        Some(id) if self.selected_is_text_id(id) => self.edit_text(ctx, id),
+                        _ => {
+                            self.editing_text = None;
+                            self.text_edit = Some((p, String::new(), true));
                         }
+                    },
+                    Tool::Crop => {}
+                    _ => {
+                        let hit = self.project.annotations.hit_test(p);
+                        self.select(hit);
                     }
-                    _ => {}
                 }
             }
+        }
+        resp.context_menu(|ui| self.object_menu(ctx, ui));
+    }
+
+    fn selected_is_text_id(&self, id: u64) -> bool {
+        matches!(
+            self.project.annotations.get(id),
+            Some(Item {
+                shape: Shape::Text { .. },
+                ..
+            })
+        )
+    }
+
+    /// Right-click menu of an object (like the reference: cut, copy, paste, delete, layers).
+    fn object_menu(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        let has = self.selected.is_some();
+        if ui
+            .add_enabled(has, egui::Button::new("Cut").shortcut_text("Ctrl+X"))
+            .clicked()
+        {
+            self.copy_object();
+            self.delete_selected(ctx);
+            ui.close_menu();
+        }
+        if ui
+            .add_enabled(has, egui::Button::new("Copy").shortcut_text("Ctrl+C"))
+            .clicked()
+        {
+            self.copy_object();
+            ui.close_menu();
+        }
+        if ui
+            .add_enabled(
+                self.object_clip.is_some(),
+                egui::Button::new("Paste").shortcut_text("Ctrl+V"),
+            )
+            .clicked()
+        {
+            self.paste_object(ctx);
+            ui.close_menu();
+        }
+        if ui
+            .add_enabled(has, egui::Button::new("Delete").shortcut_text("Del"))
+            .clicked()
+        {
+            self.delete_selected(ctx);
+            ui.close_menu();
+        }
+        ui.separator();
+        if ui
+            .add_enabled(has, egui::Button::new("Bring forward"))
+            .clicked()
+        {
+            if let Some(id) = self.selected {
+                self.change(ctx, |p| {
+                    p.annotations.bring_forward(id);
+                });
+            }
+            ui.close_menu();
+        }
+        if ui
+            .add_enabled(has, egui::Button::new("Send backward"))
+            .clicked()
+        {
+            if let Some(id) = self.selected {
+                self.change(ctx, |p| {
+                    p.annotations.send_backward(id);
+                });
+            }
+            ui.close_menu();
+        }
+        if has && self.selected.is_some_and(|id| self.selected_is_text_id(id)) {
+            ui.separator();
+            if ui.button("Edit text").clicked() {
+                if let Some(id) = self.selected {
+                    self.edit_text(ctx, id);
+                }
+                ui.close_menu();
+            }
+        }
+    }
+
+    fn copy_object(&mut self) {
+        if let Some(id) = self.selected {
+            self.object_clip = self.project.annotations.get(id).cloned();
+        }
+    }
+
+    fn paste_object(&mut self, ctx: &egui::Context) {
+        if let Some(item) = self.object_clip.clone() {
+            let mut new_id = 0;
+            self.change(ctx, |p| new_id = p.annotations.add_copy(&item, 12.0, 12.0));
+            // the next paste lands a bit further away again
+            if let Some(clip) = self.object_clip.as_mut() {
+                clip.shape = self
+                    .project
+                    .annotations
+                    .get(new_id)
+                    .map_or(clip.shape.clone(), |i| i.shape.clone());
+            }
+            self.select(Some(new_id));
         }
     }
 
@@ -944,6 +1130,34 @@ impl Editor {
     }
 
     fn commit_text(&mut self, ctx: &egui::Context) {
+        if let Some(id) = self.editing_text.take() {
+            self.hidden_item = None;
+            if let Some((_, text, _)) = self.text_edit.take() {
+                let (c, size, bg) = (self.color, self.text_size, self.text_bg);
+                self.change(ctx, |p| {
+                    if text.trim().is_empty() {
+                        p.annotations.remove(id);
+                    } else if let Some(Item {
+                        shape:
+                            Shape::Text {
+                                text: t,
+                                size: s,
+                                background: b,
+                                ..
+                            },
+                        color,
+                        ..
+                    }) = p.annotations.get_mut(id)
+                    {
+                        *t = text;
+                        *s = size;
+                        *b = bg;
+                        *color = c;
+                    }
+                });
+            }
+            return;
+        }
         if let Some((pos, text, _)) = self.text_edit.take() {
             if !text.trim().is_empty() {
                 let (c, w, size, bg) = (self.color, self.width, self.text_size, self.text_bg);
@@ -1013,6 +1227,10 @@ impl Editor {
             self.commit_text(ctx);
         } else if cancel {
             self.text_edit = None;
+            if self.editing_text.take().is_some() {
+                self.hidden_item = None;
+                self.request_render(ctx);
+            }
         }
     }
 
@@ -1052,25 +1270,50 @@ impl Editor {
                 Vec2::ZERO,
             );
         }
-        if let Some((id, a, b)) = self.moving {
-            if let Some(item) = self.project.annotations.get(id) {
-                paint_item(painter, view, item, Vec2::new(b.x - a.x, b.y - a.y));
+        // object while it is moved or reshaped
+        let live = |id: u64| -> Option<Item> {
+            let item = self.project.annotations.get(id)?.clone();
+            Some(match self.moving {
+                Some((mid, h, a, b)) if mid == id => match h {
+                    None => {
+                        let mut i = item;
+                        i.translate(b.x - a.x, b.y - a.y);
+                        i
+                    }
+                    Some(h) => item.with_handle_moved(h, b.x - a.x, b.y - a.y),
+                },
+                _ => item,
+            })
+        };
+        if let Some((id, ..)) = self.moving {
+            if let Some(item) = live(id) {
+                paint_item(painter, view, &item, Vec2::ZERO);
             }
         }
         if let Some(id) = self.selected {
-            if let Some(item) = self.project.annotations.get(id) {
-                let off = self
-                    .moving
-                    .map_or(Vec2::ZERO, |(_, a, b)| Vec2::new(b.x - a.x, b.y - a.y));
-                let (lo, hi) = item.bounds();
-                let r = ERect::from_min_max(view.to_screen(lo), view.to_screen(hi))
-                    .translate(off * view.scale);
-                painter.rect_stroke(
-                    r.expand(2.0),
-                    2.0,
-                    Stroke::new(1.5_f32, ACCENT),
-                    StrokeKind::Outside,
-                );
+            if self.editing_text != Some(id) {
+                if let Some(item) = live(id) {
+                    let (lo, hi) = item.bounds();
+                    let r = ERect::from_min_max(view.to_screen(lo), view.to_screen(hi));
+                    painter.rect_stroke(
+                        r.expand(2.0),
+                        2.0,
+                        Stroke::new(1.0_f32, ACCENT.gamma_multiply(0.8)),
+                        StrokeKind::Outside,
+                    );
+                    // grips: white squares with a dark border, like common editors
+                    for (_, h) in item.handles() {
+                        let c = view.to_screen(h);
+                        let g = ERect::from_center_size(c, Vec2::splat(10.0));
+                        painter.rect_filled(g, 1.5, Color32::WHITE);
+                        painter.rect_stroke(
+                            g,
+                            1.5,
+                            Stroke::new(1.0_f32, Color32::from_rgb(30, 34, 44)),
+                            StrokeKind::Inside,
+                        );
+                    }
+                }
             }
         }
         if let Some((a, b)) = self.crop {
@@ -1129,12 +1372,31 @@ impl Editor {
             )
         });
         let (cmd, shift, z, y, s, c, del, esc, enter, tool_key) = input;
+        let (cut, paste) = ctx.input(|i| {
+            (
+                i.events.iter().any(|e| matches!(e, egui::Event::Cut))
+                    || (i.modifiers.command && i.key_pressed(egui::Key::X)),
+                i.events.iter().any(|e| matches!(e, egui::Event::Paste(_)))
+                    || (i.modifiers.command && i.key_pressed(egui::Key::V)),
+            )
+        });
+        if !typing && cut && self.selected.is_some() {
+            self.copy_object();
+            self.delete_selected(ctx);
+            return;
+        }
+        if !typing && paste && self.object_clip.is_some() {
+            self.paste_object(ctx);
+            return;
+        }
         if cmd && z && !shift {
             self.undo(ctx);
         } else if cmd && (y || (z && shift)) {
             self.redo(ctx);
         } else if cmd && s {
             self.save(ctx, true);
+        } else if cmd && c && self.selected.is_some() && !typing {
+            self.copy_object();
         } else if cmd && c {
             self.copy();
         } else if del && !typing {

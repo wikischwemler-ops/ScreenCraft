@@ -171,7 +171,8 @@ impl Item {
         }
     }
 
-    fn translate(&mut self, dx: f32, dy: f32) {
+    /// Moves the whole object.
+    pub fn translate(&mut self, dx: f32, dy: f32) {
         let mv = |p: &mut Pt| {
             p.x += dx;
             p.y += dy;
@@ -192,6 +193,145 @@ impl Item {
             Shape::Step { center, .. } => mv(center),
             Shape::Freehand { points } => points.iter_mut().for_each(mv),
         }
+    }
+}
+
+/// Grip of a selected object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handle {
+    /// End point of a line or arrow: 0 = start, 1 = end.
+    End(u8),
+    /// Box grip, clockwise from the top-left corner: 0 NW, 1 N, 2 NE, 3 E, 4 SE, 5 S, 6 SW, 7 W.
+    Box(u8),
+}
+
+/// Unit position of a box grip (x, y in 0..=1).
+fn box_unit(i: u8) -> (f32, f32) {
+    match i {
+        0 => (0.0, 0.0),
+        1 => (0.5, 0.0),
+        2 => (1.0, 0.0),
+        3 => (1.0, 0.5),
+        4 => (1.0, 1.0),
+        5 => (0.5, 1.0),
+        6 => (0.0, 1.0),
+        _ => (0.0, 0.5),
+    }
+}
+
+impl Item {
+    /// Corners of the drawn box without stroke padding (for grips).
+    fn grip_box(&self) -> (Pt, Pt) {
+        let pad = self.width / 2.0 + 2.0;
+        let (lo, hi) = self.bounds();
+        match self.shape {
+            Shape::Rect { a, b }
+            | Shape::Ellipse { a, b }
+            | Shape::Highlight { a, b }
+            | Shape::Blur { a, b } => (
+                Pt::new(a.x.min(b.x), a.y.min(b.y)),
+                Pt::new(a.x.max(b.x), a.y.max(b.y)),
+            ),
+            _ => (
+                Pt::new(lo.x + pad, lo.y + pad),
+                Pt::new(hi.x - pad, hi.y - pad),
+            ),
+        }
+    }
+
+    /// Grips shown on the selected object (image pixels).
+    pub fn handles(&self) -> Vec<(Handle, Pt)> {
+        match &self.shape {
+            Shape::Arrow { from, to } | Shape::Line { from, to } => {
+                vec![(Handle::End(0), *from), (Handle::End(1), *to)]
+            }
+            Shape::Step { .. } => Vec::new(),
+            Shape::Text { .. } => {
+                let (_, hi) = self.grip_box();
+                vec![(Handle::Box(4), hi)]
+            }
+            _ => {
+                let (lo, hi) = self.grip_box();
+                (0..8)
+                    .map(|i| {
+                        let (u, v) = box_unit(i);
+                        (
+                            Handle::Box(i),
+                            Pt::new(lo.x + (hi.x - lo.x) * u, lo.y + (hi.y - lo.y) * v),
+                        )
+                    })
+                    .collect()
+            }
+        }
+    }
+
+    /// Copy of the object with a grip moved by (dx, dy).
+    pub fn with_handle_moved(&self, handle: Handle, dx: f32, dy: f32) -> Item {
+        let mut out = self.clone();
+        match (&mut out.shape, handle) {
+            (Shape::Arrow { from, to } | Shape::Line { from, to }, Handle::End(i)) => {
+                let p = if i == 0 { from } else { to };
+                p.x += dx;
+                p.y += dy;
+            }
+            (
+                Shape::Rect { a, b }
+                | Shape::Ellipse { a, b }
+                | Shape::Highlight { a, b }
+                | Shape::Blur { a, b },
+                Handle::Box(i),
+            ) => {
+                let (mut lo, mut hi) = (
+                    Pt::new(a.x.min(b.x), a.y.min(b.y)),
+                    Pt::new(a.x.max(b.x), a.y.max(b.y)),
+                );
+                let (u, v) = box_unit(i);
+                if u == 0.0 {
+                    lo.x += dx;
+                } else if u == 1.0 {
+                    hi.x += dx;
+                }
+                if v == 0.0 {
+                    lo.y += dy;
+                } else if v == 1.0 {
+                    hi.y += dy;
+                }
+                *a = lo;
+                *b = hi;
+            }
+            (Shape::Text { size, .. }, Handle::Box(4)) => {
+                // dragging the corner scales the font
+                let (lo, hi) = self.grip_box();
+                let h = (hi.y - lo.y).max(1.0);
+                *size = (*size * (h + dy) / h).clamp(8.0, 400.0);
+            }
+            (Shape::Freehand { points }, Handle::Box(i)) => {
+                let (lo, hi) = self.grip_box();
+                let (u, v) = box_unit(i);
+                let (w, h) = ((hi.x - lo.x).max(1.0), (hi.y - lo.y).max(1.0));
+                // the opposite side stays fixed
+                let (fx, sx) = if u < 0.25 {
+                    (hi.x, (w - dx) / w)
+                } else if u > 0.75 {
+                    (lo.x, (w + dx) / w)
+                } else {
+                    (lo.x, 1.0)
+                };
+                let (fy, sy) = if v < 0.25 {
+                    (hi.y, (h - dy) / h)
+                } else if v > 0.75 {
+                    (lo.y, (h + dy) / h)
+                } else {
+                    (lo.y, 1.0)
+                };
+                for p in points.iter_mut() {
+                    p.x = fx + (p.x - fx) * sx;
+                    p.y = fy + (p.y - fy) * sy;
+                }
+            }
+            _ => {}
+        }
+        out
     }
 }
 
@@ -250,6 +390,42 @@ impl Annotations {
     pub fn translate(&mut self, id: u64, dx: f32, dy: f32) {
         if let Some(item) = self.get_mut(id) {
             item.translate(dx, dy);
+        }
+    }
+
+    /// Replaces an object with a changed copy (same id).
+    pub fn replace(&mut self, item: Item) {
+        if let Some(slot) = self.get_mut(item.id) {
+            *slot = item;
+        }
+    }
+
+    /// Adds a copy of an object under a new id; returns the id.
+    pub fn add_copy(&mut self, item: &Item, dx: f32, dy: f32) -> u64 {
+        let mut shape = item.clone();
+        shape.translate(dx, dy);
+        self.add(shape.shape, shape.color, shape.width)
+    }
+
+    /// One layer up (drawn later). Returns false at the top.
+    pub fn bring_forward(&mut self, id: u64) -> bool {
+        match self.items.iter().position(|i| i.id == id) {
+            Some(i) if i + 1 < self.items.len() => {
+                self.items.swap(i, i + 1);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// One layer down. Returns false at the bottom.
+    pub fn send_backward(&mut self, id: u64) -> bool {
+        match self.items.iter().position(|i| i.id == id) {
+            Some(i) if i > 0 => {
+                self.items.swap(i, i - 1);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -410,6 +586,84 @@ fn hide_dir(_dir: &Path) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grips_resize_and_move_ends() {
+        let mut a = Annotations::default();
+        let r = a.add(
+            Shape::Rect {
+                a: Pt::new(10.0, 10.0),
+                b: Pt::new(50.0, 30.0),
+            },
+            Color::RED,
+            4.0,
+        );
+        let item = a.get(r).unwrap().clone();
+        assert_eq!(item.handles().len(), 8);
+        let bigger = item.with_handle_moved(Handle::Box(4), 10.0, 5.0);
+        assert_eq!(
+            bigger.shape,
+            Shape::Rect {
+                a: Pt::new(10.0, 10.0),
+                b: Pt::new(60.0, 35.0)
+            }
+        );
+        let left = item.with_handle_moved(Handle::Box(7), -5.0, 99.0);
+        assert_eq!(
+            left.shape,
+            Shape::Rect {
+                a: Pt::new(5.0, 10.0),
+                b: Pt::new(50.0, 30.0)
+            }
+        );
+        a.replace(bigger.clone());
+        assert_eq!(a.get(r), Some(&bigger));
+
+        let l = a.add(
+            Shape::Arrow {
+                from: Pt::new(0.0, 0.0),
+                to: Pt::new(10.0, 0.0),
+            },
+            Color::RED,
+            4.0,
+        );
+        let arrow = a
+            .get(l)
+            .unwrap()
+            .with_handle_moved(Handle::End(1), 5.0, 5.0);
+        assert_eq!(
+            arrow.shape,
+            Shape::Arrow {
+                from: Pt::new(0.0, 0.0),
+                to: Pt::new(15.0, 5.0)
+            }
+        );
+    }
+
+    #[test]
+    fn layers_and_copies() {
+        let mut a = Annotations::default();
+        let s = Shape::Step {
+            center: Pt::new(5.0, 5.0),
+            number: 1,
+        };
+        let x = a.add(s.clone(), Color::RED, 4.0);
+        let y = a.add(s, Color::RED, 4.0);
+        assert!(!a.bring_forward(y));
+        assert!(a.bring_forward(x));
+        assert_eq!(a.items.last().unwrap().id, x);
+        assert!(a.send_backward(x));
+        let item = a.get(x).unwrap().clone();
+        let z = a.add_copy(&item, 10.0, 10.0);
+        assert_ne!(z, x);
+        assert_eq!(
+            a.get(z).unwrap().shape,
+            Shape::Step {
+                center: Pt::new(15.0, 15.0),
+                number: 1
+            }
+        );
+    }
 
     fn img(w: u32, h: u32) -> RgbaImage {
         RgbaImage::from_fn(w, h, |x, y| image::Rgba([x as u8, y as u8, 0, 255]))
