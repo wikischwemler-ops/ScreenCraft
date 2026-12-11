@@ -1,0 +1,27 @@
+[package]
+name = "screencraft"
+description = "ScreenCraft – Bildschirmaufnahmen aufnehmen, annotieren und verwalten"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "ScreenCraft"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+image.workspace = true
+sc-core = { path = "../../crates/sc-core" }
+sc-platform = { path = "../../crates/sc-platform" }
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
+tray-icon = "0.19"
+global-hotkey = "0.6"
+arboard = "3"
+rfd = "0.15"
+open = "5"
+
+[lints]
+workspace = true
