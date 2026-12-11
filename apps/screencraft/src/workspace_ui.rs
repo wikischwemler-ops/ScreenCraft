@@ -57,8 +57,12 @@ pub enum UiAction {
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct WindowState {
     docked: bool,
+    /// Position and size of the normal (not maximized) window.
     pos: Option<[f32; 2]>,
     size: Option<[f32; 2]>,
+    /// Maximized on the monitor of `pos`.
+    #[serde(default)]
+    maximized: bool,
 }
 
 impl Default for WindowState {
@@ -67,6 +71,7 @@ impl Default for WindowState {
             docked: true,
             pos: None,
             size: None,
+            maximized: false,
         }
     }
 }
@@ -120,7 +125,7 @@ pub struct WorkspaceUi {
     dir_seen: Option<(std::time::Instant, Option<SystemTime>)>,
     was_typing: bool,
     /// Position and size the window was opened with.
-    open_place: Option<([f32; 2], [f32; 2])>,
+    open_place: Option<([f32; 2], [f32; 2], bool)>,
 }
 
 impl WorkspaceUi {
@@ -310,26 +315,28 @@ impl WorkspaceUi {
     pub fn show(&mut self, ctx: &egui::Context, visible: bool) -> (Vec<UiAction>, bool) {
         // As in the reference product: bottom right above the notification area of the primary monitor.
         let (dock_pos, dock_size) = popup_place(self.window.size);
-        let (pos, size) = if self.window.docked {
-            (dock_pos, self.window.size.unwrap_or(dock_size))
+        let (pos, size, maximized) = if self.window.docked {
+            (dock_pos, self.window.size.unwrap_or(dock_size), false)
         } else {
-            (
+            let (p, s, full) = fit_on_screen(
                 self.window.pos.unwrap_or(dock_pos),
                 self.window.size.unwrap_or(dock_size),
-            )
+            );
+            (p, s, self.window.maximized || full)
         };
         // Position and size go into the builder only when the window opens. A builder
         // that changes every frame makes egui move the window back while the user drags
         // or resizes it (the window shook and jumped back).
         if !self.shown || self.open_place.is_none() {
-            self.open_place = Some((pos, size));
+            self.open_place = Some((pos, size, maximized));
         }
-        let (pos, size) = self.open_place.unwrap_or((pos, size));
+        let (pos, size, maximized) = self.open_place.unwrap_or((pos, size, maximized));
         let builder = egui::ViewportBuilder::default()
             .with_title("ScreenCraft")
             .with_position(pos)
             .with_inner_size(size)
             .with_min_inner_size([560.0, 420.0])
+            .with_maximized(maximized)
             .with_icon(std::sync::Arc::new(egui::IconData {
                 rgba: crate::icon::rgba(64),
                 width: 64,
@@ -443,8 +450,14 @@ impl WorkspaceUi {
                 )));
             }
         } else {
+            // A maximized window keeps the last normal place; only the flag changes.
+            let maximized = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
+            if maximized != self.window.maximized {
+                self.window.maximized = maximized;
+                self.window_changed = Some(std::time::Instant::now());
+            }
             let pos = [outer.min.x.round(), outer.min.y.round()];
-            if self.window.pos != Some(pos) || self.window.size != Some(size) {
+            if !maximized && (self.window.pos != Some(pos) || self.window.size != Some(size)) {
                 self.window.pos = Some(pos);
                 self.window.size = Some(size);
                 self.window_changed = Some(std::time::Instant::now());
@@ -1771,6 +1784,42 @@ fn human_size(bytes: u64) -> String {
 
 /// Position and size of the main window: bottom right on the work area of the
 /// primary monitor, directly above the taskbar (logical points).
+/// Puts a saved window place fully on the monitor it belongs to, so the title bar is
+/// never above the screen. The third value is true when the place fills the work area
+/// (saved from a maximized window by an older version): open it maximized then.
+fn fit_on_screen(pos: [f32; 2], size: [f32; 2]) -> ([f32; 2], [f32; 2], bool) {
+    let monitors = sc_platform::monitors();
+    let centre = |m: &sc_platform::Monitor| {
+        let s = m.scale.max(0.5);
+        let (x, y) = (m.work.x as f32 / s, m.work.y as f32 / s);
+        let (w, h) = (m.work.w as f32 / s, m.work.h as f32 / s);
+        (x, y, w, h)
+    };
+    let (cx, cy) = (pos[0] + size[0] / 2.0, pos[1] + size[1] / 2.0);
+    let Some((wx, wy, ww, wh)) = monitors
+        .iter()
+        .map(centre)
+        .find(|&(x, y, w, h)| cx >= x && cx < x + w && cy >= y && cy < y + h)
+        .or_else(|| {
+            monitors
+                .iter()
+                .find(|m| m.primary)
+                .or(monitors.first())
+                .map(centre)
+        })
+    else {
+        return (pos, size, false);
+    };
+    // Title bar and frame are added to the inner size.
+    const CHROME: f32 = 40.0;
+    let w = size[0].min(ww);
+    let h = size[1].min(wh - CHROME);
+    let full = w >= ww - 16.0 && h >= wh - CHROME - 16.0;
+    let x = pos[0].clamp(wx, (wx + ww - w).max(wx));
+    let y = pos[1].clamp(wy, (wy + wh - h - CHROME).max(wy));
+    ([x, y], [w, h], full)
+}
+
 fn popup_place(size: Option<[f32; 2]>) -> ([f32; 2], [f32; 2]) {
     const MARGIN: f32 = 12.0;
     let monitors = sc_platform::monitors();
