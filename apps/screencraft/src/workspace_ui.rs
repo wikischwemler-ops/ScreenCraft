@@ -629,6 +629,19 @@ impl WorkspaceUi {
         }
     }
 
+    /// The image before (-1) or after (+1) `path` in the library as shown, wrapping
+    /// around at the ends.
+    pub fn neighbour(&self, path: &std::path::Path, dir: i32) -> Option<PathBuf> {
+        let list = self.visible_entries();
+        if list.len() < 2 {
+            return None;
+        }
+        let n = list.len() as i32;
+        let i = list.iter().position(|e| e.path == path).unwrap_or(0) as i32;
+        let j = (i + dir).rem_euclid(n) as usize;
+        Some(list[j].path.clone())
+    }
+
     fn visible_entries(&self) -> Vec<Entry> {
         workspace::filter(&self.entries, &self.filter)
             .into_iter()
