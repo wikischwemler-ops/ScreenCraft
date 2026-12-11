@@ -1,0 +1,42 @@
+//! Eigenes Programmsymbol, im Code erzeugt (keine fremden Grafiken).
+
+/// RGBA-Pixel eines quadratischen Symbols: blaues abgerundetes Quadrat mit weißen Sucherecken.
+pub fn rgba(size: u32) -> Vec<u8> {
+    let s = size as f32;
+    let r = s * 0.22;
+    let mut out = Vec::with_capacity((size * size * 4) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            // Abstand zur abgerundeten Box für Kantenglättung
+            let qx = (fx - s / 2.0).abs() - (s / 2.0 - r);
+            let qy = (fy - s / 2.0).abs() - (s / 2.0 - r);
+            let outside =
+                (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
+            let alpha = (0.5 - outside).clamp(0.0, 1.0);
+            let t = fy / s;
+            let mut c = [
+                (37.0 + 30.0 * t) as u8,
+                (99.0 - 20.0 * t) as u8,
+                (235.0 - 40.0 * t) as u8,
+            ];
+            if corner(fx / s, fy / s) {
+                c = [255, 255, 255];
+            }
+            out.extend_from_slice(&[c[0], c[1], c[2], (alpha * 255.0) as u8]);
+        }
+    }
+    out
+}
+
+/// Sucherecken: vier L-förmige Winkel und ein Punkt in der Mitte.
+fn corner(u: f32, v: f32) -> bool {
+    let (a, b, t) = (0.22, 0.42, 0.075);
+    let near = |p: f32, lo: f32| p >= lo && p <= lo + t;
+    let inl = |p: f32| p >= a && p <= b;
+    let inr = |p: f32| p >= 1.0 - b && p <= 1.0 - a;
+    let lines = (near(u, a) || near(1.0 - u, a)) && (inl(v) || inr(v))
+        || (near(v, a) || near(1.0 - v, a)) && (inl(u) || inr(u));
+    let dot = (u - 0.5).powi(2) + (v - 0.5).powi(2) < 0.09f32.powi(2);
+    lines || dot
+}
