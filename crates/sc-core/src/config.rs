@@ -11,8 +11,6 @@ use thiserror::Error;
 pub struct Config {
     /// Storage folder; `None` means `Pictures\ScreenCraft`.
     pub capture_folder: Option<PathBuf>,
-    /// Folder for screen recordings (video capture comes later); `None` means `Videos\ScreenCraft`.
-    pub video_folder: Option<PathBuf>,
     pub hotkeys: Hotkeys,
     pub include_cursor: bool,
     pub show_main_window_after_capture: bool,
@@ -48,7 +46,6 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             capture_folder: None,
-            video_folder: None,
             hotkeys: Hotkeys::default(),
             include_cursor: false,
             show_main_window_after_capture: false,
@@ -67,19 +64,6 @@ impl Config {
             .clone()
             .unwrap_or_else(default_capture_dir)
     }
-
-    /// Effective folder for screen recordings.
-    pub fn video_dir(&self) -> PathBuf {
-        self.video_folder.clone().unwrap_or_else(default_video_dir)
-    }
-}
-
-/// The user's `Videos\ScreenCraft`.
-pub fn default_video_dir() -> PathBuf {
-    dirs::video_dir()
-        .or_else(dirs::home_dir)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("ScreenCraft")
 }
 
 /// The user's `Pictures\ScreenCraft`, or next to the program as a fallback.
@@ -106,9 +90,6 @@ pub const TEMPLATE: &str = r#"# ScreenCraft configuration
 
 # Folder for captures. Empty = Pictures\ScreenCraft
 capture_folder = ""
-
-# Folder for screen recordings (video capture comes later). Empty = Videos\ScreenCraft
-video_folder = ""
 
 # Include the mouse pointer in captures (toggle with M while capturing)
 include_cursor = false
@@ -247,13 +228,6 @@ pub fn parse(text: &str) -> Loaded {
             None => warn("capture_folder", "text expected"),
         }
     }
-    if let Some(v) = table.get("video_folder") {
-        match v.as_str() {
-            Some("") => {}
-            Some(s) => cfg.video_folder = Some(PathBuf::from(expand_env(s))),
-            None => warn("video_folder", "text expected"),
-        }
-    }
     read_bool(&table, "include_cursor", &mut cfg.include_cursor, &mut warn);
     read_bool(
         &table,
@@ -317,7 +291,6 @@ pub fn render(cfg: &Config) -> String {
         let key = line.split(" = ").next().unwrap_or("");
         let value = match key {
             "capture_folder" => Some(path(&cfg.capture_folder)),
-            "video_folder" => Some(path(&cfg.video_folder)),
             "include_cursor" => Some(cfg.include_cursor.to_string()),
             "show_main_window_after_capture" => {
                 Some(cfg.show_main_window_after_capture.to_string())
@@ -625,7 +598,6 @@ mod tests {
     fn render_round_trip() {
         let cfg = Config {
             capture_folder: Some(PathBuf::from(r#"D:\Shots "quoted""#)),
-            video_folder: Some(PathBuf::from(r"E:\Videos")),
             hotkeys: Hotkeys {
                 region: "Ctrl+Shift+PrintScreen".into(),
                 fullscreen: "F9".into(),
