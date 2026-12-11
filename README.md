@@ -37,10 +37,16 @@ Select any object and its options open right next to it:
 - **Step markers** count 1, 2, 3 or A, B, C or i, ii, iii, come as circle, square, pointer or pin, and renumber themselves.
 - **Tapered arrows** with a thin tail and a bold head, plus classic, double, open and dot-start arrows.
 - **Highlight** areas with see-through colour, or with a classic marker.
-- **Speech bubbles, text, rectangles, ellipses, lines and freehand**, each with colour, stroke, opacity, dashes and shadow.
+- **Speech bubbles, text, rectangles, ellipses, lines and freehand**, each with colour, stroke, opacity, dashes and an adjustable shadow.
+- **Curly braces** to group an area: open to any side, with adjustable curvature and a fill that fades out.
 - **Blur, pixelate, spotlight and magnifier** to hide details or draw attention.
 - **Design presets** for every tool: click a tool twice (or right-click it) and pick a look.
-- **Crop, undo and redo, zoom.** Ctrl+S saves and copies.
+- **Crop, undo and redo, zoom.** Ctrl+S saves and copies, Ctrl+P prints.
+- **Browse your captures** without leaving the editor: the arrows next to the file name (or Alt+Left / Alt+Right) open the previous or next image.
+
+<p align="center">
+  <img src="docs/images/braces.png" alt="Four curly braces opening to the right, left, bottom and top" width="560">
+</p>
 
 ## Your library, light or dark
 
