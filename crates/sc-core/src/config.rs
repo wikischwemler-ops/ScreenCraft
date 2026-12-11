@@ -1,4 +1,4 @@
-//! Configuration file instead of a settings dialog (REQ-02, REQ-03, OQ-18).
+//! Configuration file, edited in the Settings window or by hand (REQ-02, REQ-03, OQ-18).
 //!
 //! Each value is read individually. An invalid value falls back to the default
 //! and produces a warning; the remaining values still apply.
@@ -11,6 +11,8 @@ use thiserror::Error;
 pub struct Config {
     /// Storage folder; `None` means `Pictures\ScreenCraft`.
     pub capture_folder: Option<PathBuf>,
+    /// Folder for screen recordings (video capture comes later); `None` means `Videos\ScreenCraft`.
+    pub video_folder: Option<PathBuf>,
     pub hotkeys: Hotkeys,
     pub include_cursor: bool,
     pub show_main_window_after_capture: bool,
@@ -44,6 +46,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             capture_folder: None,
+            video_folder: None,
             hotkeys: Hotkeys::default(),
             include_cursor: false,
             show_main_window_after_capture: false,
@@ -61,6 +64,19 @@ impl Config {
             .clone()
             .unwrap_or_else(default_capture_dir)
     }
+
+    /// Effective folder for screen recordings.
+    pub fn video_dir(&self) -> PathBuf {
+        self.video_folder.clone().unwrap_or_else(default_video_dir)
+    }
+}
+
+/// The user's `Videos\ScreenCraft`.
+pub fn default_video_dir() -> PathBuf {
+    dirs::video_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("ScreenCraft")
 }
 
 /// The user's `Pictures\ScreenCraft`, or next to the program as a fallback.
@@ -81,11 +97,15 @@ pub fn default_config_path() -> PathBuf {
 
 /// Template written on first start.
 pub const TEMPLATE: &str = r#"# ScreenCraft configuration
-# Changes take effect after ScreenCraft is restarted.
+# Easiest: right-click the tray icon > Settings. Changes made here by hand
+# take effect after ScreenCraft is restarted.
 # A missing or invalid value falls back to its default.
 
 # Folder for captures. Empty = Pictures\ScreenCraft
 capture_folder = ""
+
+# Folder for screen recordings (video capture comes later). Empty = Videos\ScreenCraft
+video_folder = ""
 
 # Include the mouse pointer in captures (toggle with M while capturing)
 include_cursor = false
@@ -221,6 +241,13 @@ pub fn parse(text: &str) -> Loaded {
             None => warn("capture_folder", "text expected"),
         }
     }
+    if let Some(v) = table.get("video_folder") {
+        match v.as_str() {
+            Some("") => {}
+            Some(s) => cfg.video_folder = Some(PathBuf::from(expand_env(s))),
+            None => warn("video_folder", "text expected"),
+        }
+    }
     read_bool(&table, "include_cursor", &mut cfg.include_cursor, &mut warn);
     read_bool(
         &table,
@@ -268,6 +295,118 @@ pub fn parse(text: &str) -> Loaded {
         warnings,
         created: false,
     }
+}
+
+/// Writes the configuration in the layout of [`TEMPLATE`] (comments included).
+pub fn render(cfg: &Config) -> String {
+    let q = |s: &str| toml::Value::String(s.to_string()).to_string();
+    let path = |p: &Option<PathBuf>| {
+        q(&p.as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default())
+    };
+    let mut out = String::new();
+    for line in TEMPLATE.lines() {
+        let key = line.split(" = ").next().unwrap_or("");
+        let value = match key {
+            "capture_folder" => Some(path(&cfg.capture_folder)),
+            "video_folder" => Some(path(&cfg.video_folder)),
+            "include_cursor" => Some(cfg.include_cursor.to_string()),
+            "show_main_window_after_capture" => {
+                Some(cfg.show_main_window_after_capture.to_string())
+            }
+            "keep_last" => Some(cfg.keep_last.to_string()),
+            "jpeg_quality" => Some(cfg.jpeg_quality.to_string()),
+            "delay_seconds" => Some(cfg.delay_seconds.to_string()),
+            "region" => Some(q(&cfg.hotkeys.region)),
+            "fullscreen" => Some(q(&cfg.hotkeys.fullscreen)),
+            "last_region" => Some(q(&cfg.hotkeys.last_region)),
+            "main_window" => Some(q(&cfg.hotkeys.main_window)),
+            _ => None,
+        };
+        match value {
+            Some(v) if !line.starts_with('#') => out.push_str(&format!("{key} = {v}")),
+            _ => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Saves the configuration (creates the folder if needed).
+pub fn save(path: &Path, cfg: &Config) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, render(cfg))
+}
+
+/// Identifies a settings export file.
+pub const EXPORT_FORMAT: &str = "screencraft-settings";
+/// Layout version of the export file; raise it when keys change incompatibly.
+pub const EXPORT_FORMAT_VERSION: u64 = 1;
+
+/// Settings as JSON for export, with the tool version for the compatibility check.
+pub fn export_json(cfg: &Config, app_version: &str) -> String {
+    let table: toml::Table = render(cfg).parse().unwrap_or_default();
+    let settings = serde_json::to_value(&table).unwrap_or(serde_json::Value::Null);
+    let doc = serde_json::json!({
+        "format": EXPORT_FORMAT,
+        "format_version": EXPORT_FORMAT_VERSION,
+        "app_version": app_version,
+        "settings": settings,
+    });
+    serde_json::to_string_pretty(&doc).unwrap_or_default() + "\n"
+}
+
+/// Why an export file cannot be imported.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ImportError {
+    #[error("not valid JSON: {0}")]
+    Json(String),
+    #[error("not a ScreenCraft settings file")]
+    NotSettings,
+    #[error("made by a newer ScreenCraft ({0}, file format {1}); please update ScreenCraft first")]
+    TooNew(String, u64),
+}
+
+/// Reads an export file. Values are checked like the configuration file: an invalid value
+/// keeps its default and produces a warning. A file from a newer version with a format this
+/// version does not know is refused; one from a different but compatible version gives a note.
+pub fn import_json(text: &str, app_version: &str) -> Result<Loaded, ImportError> {
+    let doc: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| ImportError::Json(e.to_string()))?;
+    if doc.get("format").and_then(|v| v.as_str()) != Some(EXPORT_FORMAT) {
+        return Err(ImportError::NotSettings);
+    }
+    let from = doc
+        .get("app_version")
+        .and_then(|v| v.as_str())
+        .unwrap_or("unknown")
+        .to_string();
+    let format = doc
+        .get("format_version")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    if format > EXPORT_FORMAT_VERSION {
+        return Err(ImportError::TooNew(from, format));
+    }
+    let settings = doc
+        .get("settings")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    let table: toml::Table = toml::Value::try_from(settings)
+        .ok()
+        .and_then(|v| v.as_table().cloned())
+        .ok_or(ImportError::NotSettings)?;
+    let mut loaded = parse(&table.to_string());
+    if from != app_version {
+        loaded.warnings.insert(
+            0,
+            format!("Settings come from ScreenCraft {from}, this is {app_version}"),
+        );
+    }
+    Ok(loaded)
 }
 
 fn read_bool(table: &toml::Table, key: &str, slot: &mut bool, warn: &mut impl FnMut(&str, &str)) {
@@ -401,6 +540,43 @@ impl HotkeySpec {
     }
 }
 
+impl HotkeySpec {
+    /// Canonical text, e.g. `Ctrl+Shift+PrintScreen` (readable by [`HotkeySpec::parse`]).
+    pub fn text(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        for (on, name) in [
+            (self.ctrl, "Ctrl"),
+            (self.alt, "Alt"),
+            (self.shift, "Shift"),
+            (self.win, "Win"),
+        ] {
+            if on {
+                parts.push(name.into());
+            }
+        }
+        parts.push(self.key.name());
+        parts.join("+")
+    }
+}
+
+impl Key {
+    /// Name as written in the configuration.
+    pub fn name(&self) -> String {
+        match self {
+            Key::Letter(c) => c.to_ascii_uppercase().to_string(),
+            Key::Digit(d) => d.to_string(),
+            Key::F(n) => format!("F{n}"),
+            Key::PrintScreen => "PrintScreen".into(),
+            Key::Space => "Space".into(),
+            Key::Insert => "Insert".into(),
+            Key::Home => "Home".into(),
+            Key::End => "End".into(),
+            Key::PageUp => "PageUp".into(),
+            Key::PageDown => "PageDown".into(),
+        }
+    }
+}
+
 fn parse_key(part: &str) -> Option<Key> {
     let lower = part.to_ascii_lowercase();
     let named = match lower.as_str() {
@@ -436,6 +612,75 @@ fn parse_key(part: &str) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn render_round_trip() {
+        let cfg = Config {
+            capture_folder: Some(PathBuf::from(r#"D:\Shots "quoted""#)),
+            video_folder: Some(PathBuf::from(r"E:\Videos")),
+            hotkeys: Hotkeys {
+                region: "Ctrl+Shift+PrintScreen".into(),
+                fullscreen: "F9".into(),
+                last_region: String::new(),
+                main_window: "Ctrl+Alt+W".into(),
+            },
+            include_cursor: true,
+            show_main_window_after_capture: true,
+            keep_last: 25,
+            jpeg_quality: 70,
+            delay_seconds: 5,
+        };
+        let l = parse(&render(&cfg));
+        assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+        assert_eq!(l.config, cfg);
+        assert_eq!(parse(&render(&Config::default())).config, Config::default());
+        assert!(render(&cfg).contains("# Format: Ctrl, Alt, Shift, Win"));
+    }
+
+    #[test]
+    fn json_export_import() {
+        let mut cfg = Config::default();
+        cfg.hotkeys.fullscreen = "Ctrl+F9".into();
+        cfg.capture_folder = Some(PathBuf::from(r"D:\Shots"));
+        let text = export_json(&cfg, "0.2.2");
+        assert!(text.contains("\"app_version\": \"0.2.2\""));
+        let same = import_json(&text, "0.2.2").unwrap();
+        assert_eq!(same.config, cfg);
+        assert!(same.warnings.is_empty(), "{:?}", same.warnings);
+        let other = import_json(&text, "0.3.0").unwrap();
+        assert_eq!(other.config, cfg);
+        assert!(other.warnings[0].contains("0.2.2"));
+        let newer = text.replace("\"format_version\": 1", "\"format_version\": 9");
+        assert!(matches!(
+            import_json(&newer, "0.2.2"),
+            Err(ImportError::TooNew(_, 9))
+        ));
+        assert_eq!(
+            import_json("{}", "0.2.2").unwrap_err(),
+            ImportError::NotSettings
+        );
+        assert!(matches!(
+            import_json("nope", "0.2.2"),
+            Err(ImportError::Json(_))
+        ));
+    }
+
+    #[test]
+    fn hotkey_text_round_trip() {
+        for t in [
+            "PrintScreen",
+            "Ctrl+Shift+PrintScreen",
+            "Ctrl+Alt+S",
+            "Win+F12",
+            "Alt+Shift+9",
+        ] {
+            assert_eq!(HotkeySpec::parse(t).unwrap().text(), t);
+        }
+        assert_eq!(
+            HotkeySpec::parse("strg+druck").unwrap().text(),
+            "Ctrl+PrintScreen"
+        );
+    }
 
     #[test]
     fn template_yields_defaults_without_warning() {

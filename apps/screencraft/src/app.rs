@@ -30,7 +30,7 @@ pub enum Event {
     Hotkey(Action, Instant),
     ShowMain,
     OpenFolder,
-    EditConfig,
+    Settings,
     ToggleAutostart,
     Quit,
     Job(JobResult),
@@ -66,7 +66,12 @@ pub struct ScreenCraftApp {
 }
 
 impl ScreenCraftApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, signal: ShowSignal, start_hidden: bool) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        signal: ShowSignal,
+        start_hidden: bool,
+        open_settings: bool,
+    ) -> Self {
         let ctx = cc.egui_ctx.clone();
         crate::theme::install(&ctx);
         let (tx, rx) = channel();
@@ -104,6 +109,10 @@ impl ScreenCraftApp {
             config.hotkeys.main_window.clone(),
         ];
         ws.delay_seconds = config.delay_seconds;
+        ws.config_path = config_path.clone();
+        if open_settings {
+            ws.settings.open_with(&config);
+        }
         ws.refresh();
 
         Self {
@@ -136,14 +145,9 @@ impl ScreenCraftApp {
                 Event::ShowMain => self.show_main(),
                 Event::Quit => self.quit = true,
                 Event::OpenFolder => self.handle_ui(ctx, UiAction::OpenFolder),
-                Event::EditConfig => {
-                    if let Err(e) = open::that_detached(&self.config_path) {
-                        self.ws
-                            .set_status(format!("Cannot open configuration: {e}"), true);
-                    } else {
-                        self.ws
-                            .info("Changes apply after restarting ScreenCraft".into());
-                    }
+                Event::Settings => {
+                    self.show_main();
+                    self.ws.settings.open_with(&self.config);
                 }
                 Event::ToggleAutostart => {
                     let on = !sc_platform::autostart::is_enabled();
@@ -185,6 +189,41 @@ impl ScreenCraftApp {
         }
         if !r.message.is_empty() {
             self.ws.set_status(r.message, r.error);
+        }
+    }
+
+    /// Settings window closed with Save: write the file and apply everything at once.
+    fn apply_settings(&mut self, saved: crate::settings_ui::Saved) {
+        let cfg = saved.config;
+        if let Err(e) = config::save(&self.config_path, &cfg) {
+            self.ws.set_status(format!("Settings not saved: {e}"), true);
+            return;
+        }
+        self._integration.apply_hotkeys(&cfg.hotkeys);
+        let mut problems = Vec::new();
+        if saved.autostart != sc_platform::autostart::is_enabled() {
+            if let Err(e) = sc_platform::autostart::set_enabled(saved.autostart) {
+                problems.push(format!("Autostart: {e:#}"));
+            }
+        }
+        let new_dir = cfg.capture_dir();
+        if new_dir != self.ws.dir {
+            let _ = std::fs::create_dir_all(&new_dir);
+            self.ws.dir = new_dir;
+        }
+        self.ws.shortcuts = [
+            cfg.hotkeys.region.clone(),
+            cfg.hotkeys.fullscreen.clone(),
+            cfg.hotkeys.last_region.clone(),
+            cfg.hotkeys.main_window.clone(),
+        ];
+        self.ws.delay_seconds = cfg.delay_seconds;
+        self.config = cfg;
+        self.ws.refresh();
+        if problems.is_empty() {
+            self.ws.set_status("Settings saved".into(), false);
+        } else {
+            self.ws.set_status(problems.join(" · "), true);
         }
     }
 
@@ -400,6 +439,8 @@ impl ScreenCraftApp {
                     self.ws.set_status(format!("Opening failed: {e}"), true);
                 }
             }
+            UiAction::OpenSettings => self.ws.settings.open_with(&self.config),
+            UiAction::SaveSettings(saved) => self.apply_settings(saved),
             UiAction::OpenFolder => {
                 let _ = std::fs::create_dir_all(&dir);
                 if let Err(e) = open::that_detached(&dir) {
