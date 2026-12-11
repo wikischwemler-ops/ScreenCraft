@@ -3,8 +3,8 @@
 //! The same renderer produces the editor display and the saved file.
 
 use crate::document::{
-    step_label, step_outline, step_radius, Color, Corner, Dash, Effects, FontFace, Heads, Item,
-    Project, Pt, Shape, Sides, Torn, SHADOW_MARGIN,
+    brace_outline, step_label, step_outline, step_radius, Color, Corner, Dash, Effects, FontFace,
+    Heads, Item, Project, Pt, Shape, Sides, Torn, SHADOW_MARGIN,
 };
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
 use image::RgbaImage;
@@ -125,74 +125,52 @@ fn round_rect_path(r: tiny_skia::Rect, radius: f32) -> Option<Path> {
     pb.finish()
 }
 
-/// Three sides of a box like a bracket, rounded at the two closed corners. With
-/// `close` the open side is closed by a straight line (for the fill).
-fn bracket_path(r: tiny_skia::Rect, radius: f32, sides: Sides, close: bool) -> Option<Path> {
-    let (l, t, rr, b) = (r.left(), r.top(), r.right(), r.bottom());
-    // start, two closed corners, end
-    let [p0, c1, c2, p3] = match sides {
-        Sides::All => return None,
-        Sides::Left => [(rr, t), (l, t), (l, b), (rr, b)],
-        Sides::Right => [(l, t), (rr, t), (rr, b), (l, b)],
-        Sides::Top => [(l, b), (l, t), (rr, t), (rr, b)],
-        Sides::Bottom => [(l, t), (l, b), (rr, b), (rr, t)],
-    };
-    let rad = radius.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
-    let toward = |a: (f32, f32), z: (f32, f32), d: f32| {
-        let (dx, dy) = (z.0 - a.0, z.1 - a.1);
-        let len = (dx * dx + dy * dy).sqrt().max(1e-3);
-        (a.0 + dx / len * d, a.1 + dy / len * d)
-    };
+/// Path through points, closed or open.
+fn points_path(pts: &[Pt], close: bool) -> Option<Path> {
+    let (first, rest) = pts.split_first()?;
     let mut pb = PathBuilder::new();
-    pb.move_to(p0.0, p0.1);
-    for (prev, c, next) in [(p0, c1, c2), (c1, c2, p3)] {
-        if rad < 0.5 {
-            pb.line_to(c.0, c.1);
-            continue;
-        }
-        let s = toward(c, prev, rad);
-        let e = toward(c, next, rad);
-        let k = 0.552_284_8;
-        pb.line_to(s.0, s.1);
-        pb.cubic_to(
-            s.0 + (c.0 - s.0) * k,
-            s.1 + (c.1 - s.1) * k,
-            e.0 + (c.0 - e.0) * k,
-            e.1 + (c.1 - e.1) * k,
-            e.0,
-            e.1,
-        );
+    pb.move_to(first.x, first.y);
+    for q in rest {
+        pb.line_to(q.x, q.y);
     }
-    pb.line_to(p3.0, p3.1);
     if close {
         pb.close();
     }
     pb.finish()
 }
 
-/// Box frame with fill: all four sides, or three like a bracket. A bracket fill can
-/// fade out towards the open side.
-fn draw_box(pm: &mut Pixmap, item: &Item, r: tiny_skia::Rect, radius: f32, ts: Transform) {
+/// Box frame with fill, or a curly brace whose fill can fade out towards the open
+/// side.
+fn draw_box(
+    pm: &mut Pixmap,
+    item: &Item,
+    r: tiny_skia::Rect,
+    radius: f32,
+    brace: bool,
+    ts: Transform,
+) {
     let st = &item.style;
-    let bracket = st.sides != Sides::All;
-    let (outline, area) = if bracket {
-        (
-            bracket_path(r, radius, st.sides, false),
-            bracket_path(r, radius, st.sides, true),
-        )
+    let (outline, area) = if brace {
+        let pts = brace_outline(
+            Pt::new(r.left(), r.top()),
+            Pt::new(r.right(), r.bottom()),
+            radius,
+            st.sides,
+        );
+        (points_path(&pts, false), points_path(&pts, true))
     } else {
         let p = round_rect_path(r, radius);
         (p.clone(), p)
     };
     if let (Some(f), Some(area)) = (st.fill, area.as_ref()) {
         let mut p = paint(f);
-        if bracket && st.fill_fade {
+        if brace && st.fill_fade {
             let (cx, cy) = ((r.left() + r.right()) / 2.0, (r.top() + r.bottom()) / 2.0);
             let (from, to) = match st.sides {
-                Sides::Left => ((r.left(), cy), (r.right(), cy)),
                 Sides::Right => ((r.right(), cy), (r.left(), cy)),
                 Sides::Top => ((cx, r.top()), (cx, r.bottom())),
-                _ => ((cx, r.bottom()), (cx, r.top())),
+                Sides::Bottom => ((cx, r.bottom()), (cx, r.top())),
+                Sides::Left | Sides::All => ((r.left(), cy), (r.right(), cy)),
             };
             let c = tiny_skia::Color::from_rgba8(f.r, f.g, f.b, f.a);
             let clear = tiny_skia::Color::from_rgba8(f.r, f.g, f.b, 0);
@@ -210,11 +188,10 @@ fn draw_box(pm: &mut Pixmap, item: &Item, r: tiny_skia::Rect, radius: f32, ts: T
     }
     if let Some(path) = outline {
         let mut s = styled_stroke(item.width, st.dash);
-        if radius < 0.5 {
-            s.line_join = LineJoin::Miter;
-        }
-        if bracket {
+        if brace {
             s.line_cap = LineCap::Butt;
+        } else if radius < 0.5 {
+            s.line_join = LineJoin::Miter;
         }
         pm.stroke_path(&path, &paint(item.color), &s, ts, None);
     }
@@ -307,12 +284,17 @@ fn draw_item(pm: &mut Pixmap, item: &Item, ts: Transform) {
         Shape::Arrow { from, to } => draw_arrow(pm, item, *from, *to),
         Shape::Rect { a, b } => {
             if let Some(r) = rect_of(*a, *b) {
-                draw_box(pm, item, r, 0.0, ts);
+                draw_box(pm, item, r, 0.0, false, ts);
             }
         }
         Shape::RoundRect { a, b, radius } => {
             if let Some(r) = rect_of(*a, *b) {
-                draw_box(pm, item, r, *radius, ts);
+                draw_box(pm, item, r, *radius, false, ts);
+            }
+        }
+        Shape::Brace { a, b, radius } => {
+            if let Some(r) = rect_of(*a, *b) {
+                draw_box(pm, item, r, *radius, true, ts);
             }
         }
         Shape::Ellipse { a, b } => {
@@ -1163,9 +1145,9 @@ mod tests {
     }
 
     #[test]
-    fn bracket_box_is_open_and_its_fill_fades() {
+    fn brace_is_open_and_its_fill_fades() {
         let mut p = Project::new(gray());
-        let shape = Shape::RoundRect {
+        let shape = Shape::Brace {
             a: Pt::new(20.0, 20.0),
             b: Pt::new(100.0, 60.0),
             radius: 8.0,

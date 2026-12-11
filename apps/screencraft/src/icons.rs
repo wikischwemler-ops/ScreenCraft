@@ -59,6 +59,7 @@ pub enum Icon {
     Prev,
     Next,
     Print,
+    Brace,
 }
 
 /// Draws an icon in `rect`.
@@ -304,6 +305,19 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         ],
         Icon::Prev => vec![line(&[(15.0, 5.0), (8.0, 12.0), (15.0, 19.0)])],
         Icon::Next => vec![line(&[(9.0, 5.0), (16.0, 12.0), (9.0, 19.0)])],
+        Icon::Brace => vec![line(&[
+            (15.0, 3.0),
+            (12.0, 4.0),
+            (11.0, 7.0),
+            (11.0, 10.0),
+            (9.5, 11.5),
+            (7.0, 12.0),
+            (9.5, 12.5),
+            (11.0, 14.0),
+            (11.0, 17.0),
+            (12.0, 20.0),
+            (15.0, 21.0),
+        ])],
         Icon::Print => vec![
             line(&[(7.0, 9.0), (7.0, 3.0), (17.0, 3.0), (17.0, 9.0)]),
             rr(3.0, 9.0, 18.0, 8.0, 2.0),
