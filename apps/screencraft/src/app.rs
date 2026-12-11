@@ -31,6 +31,7 @@ pub enum Event {
     ShowMain,
     OpenFolder,
     Settings,
+    About,
     ToggleAutostart,
     Quit,
     Job(JobResult),
@@ -164,6 +165,10 @@ impl ScreenCraftApp {
                 Event::Settings => {
                     self.show_main();
                     self.ws.settings.open_with(&self.config);
+                }
+                Event::About => {
+                    self.show_main();
+                    self.ws.about.open();
                 }
                 Event::ToggleAutostart => {
                     let on = !sc_platform::autostart::is_enabled();
@@ -475,6 +480,7 @@ impl ScreenCraftApp {
                 }
             }
             UiAction::OpenSettings => self.ws.settings.open_with(&self.config),
+            UiAction::OpenAbout => self.ws.about.open(),
             UiAction::SaveSettings(saved) => self.apply_settings(saved),
             UiAction::OpenFolder => {
                 let _ = std::fs::create_dir_all(&dir);
