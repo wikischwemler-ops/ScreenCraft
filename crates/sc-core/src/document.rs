@@ -301,6 +301,24 @@ pub struct Style {
     pub step_kind: StepKind,
     pub numbering: Numbering,
     pub text_color: Option<Color>,
+    /// Boxes: all four sides, or three like a bracket (the opposite side open).
+    pub sides: Sides,
+    /// Bracket boxes: the fill fades out towards the open side.
+    pub fill_fade: bool,
+    /// Strength of the drop shadow in percent (0..=100).
+    pub shadow_strength: u8,
+}
+
+/// Sides of a box frame. `Left` is drawn like "[" (closed on the left, open on the
+/// right), `Right` like "]", `Top` closed on top and `Bottom` closed at the bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Sides {
+    #[default]
+    All,
+    Left,
+    Right,
+    Top,
+    Bottom,
 }
 
 impl Default for Style {
@@ -320,6 +338,9 @@ impl Default for Style {
             step_kind: StepKind::Circle,
             numbering: Numbering::Arabic,
             text_color: None,
+            sides: Sides::All,
+            fill_fade: true,
+            shadow_strength: 50,
         }
     }
 }
