@@ -1,0 +1,24 @@
+﻿# Builds ScreenCraft in release mode and creates the installer with Inno Setup 6.
+# Run from the repository root: powershell -ExecutionPolicy Bypass -File tools\build_installer.ps1
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+$version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+cargo build --release -p screencraft -p exe-stamp
+if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
+
+New-Item -ItemType Directory -Force target\installer | Out-Null
+# GUI program: wait for it to exit
+Start-Process -Wait -FilePath target\release\ScreenCraft.exe -ArgumentList '--write-icon', "$root\target\installer\screencraft.ico"
+if (-not (Test-Path target\installer\screencraft.ico)) { throw 'Icon was not created' }
+# Write product name, version and icon into the EXE (otherwise Windows shows only the file name)
+& target\release\exe-stamp.exe target\release\ScreenCraft.exe target\installer\screencraft.ico $version
+if ($LASTEXITCODE -ne 0) { throw 'exe-stamp failed' }
+
+$iscc = @($env:ISCC, "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") |
+    Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found; specify the path in $env:ISCC' }
+& $iscc "/DAppVersion=$version" packaging\screencraft.iss
+if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
+Get-ChildItem target\installer\*.exe | ForEach-Object { "$($_.Name)  $([math]::Round($_.Length/1MB,1)) MB" }

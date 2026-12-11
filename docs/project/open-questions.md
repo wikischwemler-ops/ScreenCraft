@@ -1,109 +1,109 @@
 # Open Questions
 
-Stand: 2026-11-30. Unbekanntes bleibt hier offen und wird nicht als Anforderung übernommen.
+As of: 2026-11-30. Unknowns stay open here and are not turned into requirements.
 
-## Vor Phase 3 zu entscheiden
+## To decide before phase 3
 
-### OQ-01: Ist die Beobachtung am Programm von der Lizenz gedeckt? (entschieden)
+### OQ-01: Is observing the program covered by the license? (decided)
 
-- **Beleg:** Lizenz IV.A verbietet ohne schriftliche Erlaubnis von Learnpulse Disassemblieren und Dekompilieren, aber auch den Versuch „in any manner“, Quellcode oder „underlying algorithms“ zu rekonstruieren oder zu entdecken. Ein ausdrückliches Verbot, ein ähnliches Produkt zu bauen oder das Programm zu beobachten, enthält der Text nicht. Lizenz VI beendet die Lizenz bei einem Verstoß sofort und verlangt die Vernichtung der Software. Es gilt französisches Recht (X), Gerichtsstand ist Toulouse (XI).
-- **Ungeklärt:** Ob normales Bedienen und Dokumentieren des sichtbaren Verhaltens mit dem Ziel eines Nachbaus darunterfällt.
-- **Hinweis, keine Rechtsberatung:** EU-Softwarerichtlinie 2009/24/EG Art. 5 Abs. 3 und Art. 8 erlauben rechtmäßigen Nutzern nach meinem Verständnis, die Funktion eines Programms im Rahmen der erlaubten Nutzung zu beobachten und zu testen, und gegenteilige Vertragsklauseln sind unwirksam. Das ist nicht für diesen Fall geprüft.
-- **Entscheidung des Nutzers (2026-11-04):** Beobachtung freigegeben. Die rechtliche Frage selbst bleibt ungeprüft. Es gilt nur Bedienen und Dokumentieren des sichtbaren Verhaltens, ohne Eingriff in das Programm.
+- **Evidence:** License section IV.A forbids, without the vendor's written permission, disassembling and decompiling, and also any attempt "in any manner" to reconstruct or discover source code or "underlying algorithms". The text contains no explicit ban on building a similar product or on observing the program. License section VI ends the license immediately on a violation and requires the software to be destroyed. French law applies (X), place of jurisdiction is Toulouse (XI).
+- **Unclear:** Whether normal use and documentation of the visible behavior with the goal of a rebuild falls under this.
+- **Note, not legal advice:** As I understand it, EU Software Directive 2009/24/EC Art. 5(3) and Art. 8 allow lawful users to observe and test the functioning of a program within permitted use, and contract clauses to the contrary are void. This has not been checked for this case.
+- **User decision (2026-11-04):** Observation approved. The legal question itself remains unreviewed. Only operating the program and documenting its visible behavior is allowed, without interfering with the program.
 
-### OQ-02: Wird der Nachbau veröffentlicht oder nur privat genutzt?
+### OQ-02: Will the rebuild be published or only used privately?
 
-- **Warum wichtig:** Rechtliches Risiko, Lizenzwahl, Codec-Fragen und Tiefe von Phase 9 hängen davon ab. Bei Veröffentlichung ist eine rechtliche Prüfung nach Regel 23 sinnvoll.
+- **Why it matters:** Legal risk, choice of license, codec questions and the depth of phase 9 depend on it. If published, a legal review under rule 23 is advisable.
 
-### OQ-03: Ist der P0-Umfang als erster Durchlauf freigegeben?
+### OQ-03: Is the P0 scope approved as the first pass?
 
-- **Vorschlag:** Bildaufnahme, Hauptfenster, Editor-Kernwerkzeuge, PNG und JPEG. OCR und Scroll-Aufnahme folgen in späteren Durchläufen.
-- **Vorgabe (2026-11-30):** Alle Funktionen außer Social Media, Video, Einstellungsdialog und Quick-Capture-Menü. Damit steht das Gesamtziel fest, die Reihenfolge noch nicht.
+- **Proposal:** Image capture, main window, core editor tools, PNG and JPEG. OCR and scrolling capture follow in later passes.
+- **Requirement (2026-11-30):** All features except social media, video, settings dialog and Quick Capture menu. This fixes the overall goal, but not yet the order.
 
-### OQ-04: Wie soll der Nachbau heißen?
+### OQ-04: What should the rebuild be called?
 
-- **Bedingung:** Der Name muss klar eigenständig sein. Eine Markenprüfung steht vor einer Veröffentlichung noch aus.
-- **Entscheidung des Nutzers (2026-11-30):** ScreenCraft.
-- **Offen:** Marken- und Namensprüfung vor einer Veröffentlichung, etwa bei DPMA und EUIPO sowie per Websuche. Bisher ungeprüft.
+- **Condition:** The name must be clearly independent. A trademark check is still pending before publication.
+- **User decision (2026-11-30):** ScreenCraft.
+- **Open:** Trademark and name check before publication, for example at DPMA and EUIPO and by web search. Not checked so far.
 
-### OQ-05: Gilt Imgur als Social Media?
+### OQ-05: Does Imgur count as social media?
 
-- **Stand:** Vorläufig ausgeschlossen. YouTube entfällt bereits mit dem Video-Ausschluss. Imgur steht in den Herstellerangaben als Freigabeziel für Bilder und hat Community-Funktionen.
+- **Status:** Provisionally excluded. YouTube is already ruled out by the video exclusion. Imgur is listed in the vendor's information as a sharing destination for images and has community features.
 
-### OQ-06: Welche Konten und Testdaten stehen zur Verfügung?
+### OQ-06: Which accounts and test data are available?
 
-- **Warum wichtig:** Für S-02 bis S-05 braucht es eigene Testkonten. Beobachtung darf nur mit unkritischen Testinhalten stattfinden, nicht mit privaten Dateien.
+- **Why it matters:** S-02 to S-05 need our own test accounts. Observation may only take place with non-sensitive test content, not with private files.
 
-## Fachliche Fragen
+## Functional questions
 
-### OQ-07: Sollen vorhandene `.presso`-Dateien lesbar sein?
+### OQ-07: Should files in the reference product's own format be readable?
 
-- **Stand:** Ausgeschlossen. Das Format ist nicht dokumentiert, und Lizenz IV.A könnte auch dessen Analyse berühren. Wer alte Aufnahmen behalten will, nutzt die exportierten Bilder.
+- **Status:** Excluded. The format is not documented, and license section IV.A might also cover analyzing it. Anyone who wants to keep old captures uses the exported images.
 
-### OQ-08: Nur x64 oder auch ARM64?
+### OQ-08: Only x64 or also ARM64?
 
-- **Stand:** Das Referenzprodukt unterstützt beides (H§3). Vorschlag: x64 zuerst, weil der Testrechner laut `PROCESSOR_ARCHITECTURE` AMD64 ist.
+- **Status:** The reference product supports both (H§3). Proposal: x64 first, because the test machine is AMD64 according to `PROCESSOR_ARCHITECTURE`.
 
-### OQ-09: Welche Version ist die Referenz?
+### OQ-09: Which version is the reference?
 
-- **Beleg:** Installiert ist 2.2.13.0, aktuell 2.4.0.0. Das Handbuch nennt 2026, beschreibt aber teils älteres Verhalten: Aufnahme über AVI (seit 2.3.8.0 MP4), Scroll-Aufnahme (in 2.4.0.0 ersetzt), Untertitel (in 2.3.8.0 geändert).
-- **Vorschlag:** Beobachtbare Referenz bleibt die installierte Version, damit kein Update nötig wird. Neuere Funktionen gelten als dokumentiert, nicht beobachtet.
+- **Evidence:** 2.2.13.0 is installed, 2.4.0.0 is current. The manual says 2026 but partly describes older behavior: recording via AVI (MP4 since 2.3.8.0), scrolling capture (replaced in 2.4.0.0), subtitles (changed in 2.3.8.0).
+- **Proposal:** The observable reference stays the installed version, so no update is needed. Newer features count as documented, not observed.
 
-### OQ-10: Ist die lokale Installation FREE oder PRO?
+### OQ-10: Is the local installation FREE or PRO?
 
-- **Warum wichtig:** PRO-Funktionen können ohne Lizenz nur aus der Dokumentation beschrieben werden. Die Sperre wird nicht umgangen.
+- **Why it matters:** Without a license, PRO features can only be described from the documentation. The lock is not bypassed.
 
-### OQ-11: Welche der 143 Freigabeziele gibt es?
+### OQ-11: Which of the 143 sharing destinations exist?
 
-- **Stand:** Die Funktionsseite nennt 143 Dienste, öffentlich benannt sind nur rund ein Dutzend. Die Liste kann erst an der Einstellungsseite des Programms geprüft werden (nach OQ-01). Falls dort Social-Media-Ziele auftauchen, bleiben sie ausgeschlossen.
+- **Status:** The features page names 143 services, but only about a dozen are publicly named. The list can only be checked on the program's settings page (after OQ-01). If social media destinations show up there, they remain excluded.
 
-### OQ-12: Wird Betrieb ohne Installation gebraucht?
+### OQ-12: Is operation without installation needed?
 
-- **Widerspruch:** Die Funktionsseite bietet ihn an. Release 2.3.0.0 sagt, der portable Modus entfalle. Release 2.4.0.0 nennt wieder eigenständige EXE-, ZIP- und MSI-Ausgaben.
+- **Contradiction:** The features page offers it. Release 2.3.0.0 says portable mode is dropped. Release 2.4.0.0 again lists standalone EXE, ZIP and MSI packages.
 
-### OQ-13: Wie gehen wir mit Online-KI und Übersetzung um?
+### OQ-13: How do we handle online AI and translation?
 
-- **Stand:** C-12 und E-25 senden Bilder oder Text an fremde Dienste. Vorschlag: nur nach ausdrücklicher Einwilligung im Programm und erst ab P2; Anbieter noch offen.
+- **Status:** C-12 and E-25 send images or text to third-party services. Proposal: only after explicit consent in the program and only from P2 on; provider still open.
 
-### OQ-14: Standardbelegung der Tasten übernehmen?
+### OQ-14: Adopt the default key assignment?
 
-- **Stand:** Ob `Druck` wie im Referenzprodukt Standard wird, entscheidet Phase 4. Beide Programme könnten sonst gleichzeitig um dieselbe Taste konkurrieren. Ob Kürzel änderbar sind, hängt von OQ-18 ab.
+- **Status:** Whether the `PrintScreen` key becomes the default as in the reference product is decided in phase 4. Otherwise both programs could compete for the same key at the same time. Whether shortcuts can be changed depends on OQ-18.
 
-### OQ-18: Wie werden Grundwerte ohne Einstellungsdialog festgelegt?
+### OQ-18: How are basic values set without a settings dialog?
 
-- **Hintergrund:** Der Einstellungsdialog des Referenzprodukts ist ausgeschlossen (X-09). Einige Grundwerte braucht der Nachbau trotzdem: Tastenkürzel (B-02), Speicherordner und Dateiname (B-05), automatisches Aufräumen (W-06), Mauszeiger in der Aufnahme (C-05).
-- **Möglichkeiten:**
-  1. Feste Standardwerte, nicht änderbar.
-  2. Eine eigene minimale Konfiguration, zum Beispiel eine Textdatei oder ein sehr kleiner eigener Dialog, nicht nach dem Vorbild des Referenzprodukts.
-  3. Gar nicht einstellbar, und Funktionen, die nur über Einstellungen wirken, entfallen.
-- **Mitzuklären:** Ob Administratorrichtlinien (B-10) unter den Einstellungs-Ausschluss fallen.
-- **Entscheidung:** offen, der Nutzer wird gefragt.
+- **Background:** The settings dialog of the reference product is excluded (X-09). The rebuild still needs some basic values: keyboard shortcuts (B-02), save folder and file name (B-05), automatic cleanup (W-06), mouse pointer in the capture (C-05).
+- **Options:**
+  1. Fixed default values, not changeable.
+  2. Our own minimal configuration, for example a text file or a very small dialog of our own, not modeled on the reference product.
+  3. Not configurable at all, and features that only work through settings are dropped.
+- **Also to clarify:** Whether administrator policies (B-10) fall under the settings exclusion.
+- **Decision:** open, the user will be asked.
 
-### OQ-19: Was genau ist das Quick-Capture-Menü?
+### OQ-19: What exactly is the Quick Capture menu?
 
-- **Stand:** Der Begriff kommt in den ausgewerteten Quellen nicht vor. Mögliche Bedeutungen: das Kontextmenü im Infobereich (B-01), die Auswahlliste neben der Aufnahmeschaltfläche im Hauptfenster, oder ein Schnellmenü, das neuere Versionen nach einer Aufnahme zeigen.
-- **Vorläufig:** Ausgeschlossen ist nur ein eigenes Menü zur schnellen Wahl der Aufnahmeart. Aufnahme per Tastenkürzel (C-01 bis C-04) bleibt im Umfang. Das Infobereich-Symbol (B-01) bleibt, bis der Nutzer anders entscheidet.
+- **Status:** The term does not appear in the evaluated sources. Possible meanings: the context menu in the notification area (tray) (B-01), the drop-down list next to the capture button in the main window, or a quick menu that newer versions show after a capture.
+- **Provisionally:** Only a dedicated menu for quickly choosing the capture type is excluded. Capture by keyboard shortcut (C-01 to C-04) stays in scope. The notification area (tray) icon (B-01) stays until the user decides otherwise.
 
-## Nachrangig
+## Lower priority
 
-- **OQ-15:** Windows-Besonderheiten (Fenster mit erhöhten Rechten, Bildschirmskalierung, mehrere Monitore) sind kaum dokumentiert und brauchen Beobachtung oder eigene Tests.
-- **OQ-16:** Die FREE/PRO-Vergleichsseite des Herstellers wurde nicht gefunden. PRO-Angaben stammen aus Preisseite und Handbuch.
-- **OQ-17:** Die normale Einstellungsoberfläche und die Menüs sind nur teilweise dokumentiert. Die Abbildungen des Handbuchs wurden nicht ausgewertet.
+- **OQ-15:** Windows specifics (windows with elevated privileges, display scaling, multiple monitors) are barely documented and need observation or our own tests.
+- **OQ-16:** The vendor's FREE/PRO comparison page was not found. PRO information comes from the pricing page and the manual.
+- **OQ-17:** The normal settings interface and the menus are only partly documented. The manual's illustrations were not evaluated.
 
-## Entscheidungen vom 2026-11-30
+## Decisions of 2026-11-30
 
-Der Nutzer hat am 2026-11-30 verlangt, ohne weitere Rückfragen bis zum fertigen Release weiterzuarbeiten. Die folgenden Punkte wurden deshalb im Rahmen dieser Vorgabe entschieden. Sie lassen sich in späteren Versionen ändern.
+On 2026-11-30 the user asked to keep working through to the finished release without further questions. The following points were therefore decided within the scope of this instruction. They can be changed in later versions.
 
-| Frage | Entscheidung | Begründung |
+| Question | Decision | Reason |
 |---|---|---|
-| OQ-02 | Vorerst privat. Das GitHub-Repository bleibt privat. | Veröffentlichung nur auf ausdrücklichen Wunsch |
-| OQ-03 | Version 0.1.0 umfasst P0 und ausgewählte P1-Funktionen, siehe [specification.md](specification.md). Alles Weitere folgt in späteren Versionen. | Lieferbar in einem Durchgang |
-| OQ-05 | Imgur bleibt ausgeschlossen. | Plattform mit Community-Funktionen, Nähe zu Social Media |
-| OQ-06 | Keine Cloud-Ziele in 0.1.0, also keine Testkonten nötig. | — |
-| OQ-08 | Nur x64. | Testrechner ist x64 |
-| OQ-09 | Referenz ist die installierte Version 2.2.13.0 plus Dokumentation. | Kein Update nötig |
-| OQ-12 | Auslieferung als einzelne EXE in einem ZIP, ohne Installation. | Einfachste Verteilung |
-| OQ-13 | Keine Online-KI und keine Übersetzung in 0.1.0. | Datenschutz, kein Anbieter gewählt |
-| OQ-14 | Eigene Standardkürzel mit Strg+Alt statt der Druck-Taste, damit ScreenCraft neben dem Referenzprodukt läuft. | Kein Konflikt |
-| OQ-18 | Eigene minimale Konfiguration als Textdatei `%APPDATA%\ScreenCraft\config.toml`, ohne Dialog. Fehlt sie, gelten Standardwerte, und ScreenCraft legt sie mit Kommentaren an. Administratorrichtlinien entfallen. | Einstellungsdialog ist ausgeschlossen, Grundwerte bleiben trotzdem anpassbar |
-| OQ-19 | Das Menü im Infobereich enthält nur „Hauptfenster öffnen“ und „Beenden“, keine Aufnahmearten. Aufnahmen laufen über Tastenkürzel und die Schaltflächen im Hauptfenster. | Quick-Capture-Menü ist ausgeschlossen |
+| OQ-02 | Public since 2026-12-11 at the user's request (MIT license). The reference product is not named anywhere in the repository. | – |
+| OQ-03 | Version 0.1.0 includes P0 and selected P1 features, see [specification.md](specification.md). Everything else follows in later versions. | Deliverable in one pass |
+| OQ-05 | Imgur stays excluded. | Platform with community features, close to social media |
+| OQ-06 | No cloud destinations in 0.1.0, so no test accounts needed. | — |
+| OQ-08 | x64 only. | Test machine is x64 |
+| OQ-09 | The reference is the installed version 2.2.13.0 plus documentation. | No update needed |
+| OQ-12 | Delivered as a single EXE in a ZIP, without installation. | Simplest distribution |
+| OQ-13 | No online AI and no translation in 0.1.0. | Data protection, no provider chosen |
+| OQ-14 | Own default shortcuts with Ctrl+Alt instead of the PrintScreen key, so ScreenCraft can run alongside the reference product. | No conflict |
+| OQ-18 | Own minimal configuration as a text file `%APPDATA%\ScreenCraft\config.toml`, without a dialog. If it is missing, default values apply, and ScreenCraft creates it with comments. Administrator policies are dropped. | The settings dialog is excluded, but basic values stay adjustable |
+| OQ-19 | The menu in the notification area (tray) contains only "Open main window" and "Exit", no capture types. Captures are started via keyboard shortcuts and the buttons in the main window. | The Quick Capture menu is excluded |

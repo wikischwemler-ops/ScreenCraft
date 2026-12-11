@@ -1,44 +1,44 @@
 # Evidence Ledger
 
-Stand: 2026-11-30. Phase 3 (`behavior-explorer`).
+As of: 2026-11-30. Phase 3 (`behavior-explorer`).
 
-Diese Liste führt alle Belege, auf die sich Spezifikation und Tests stützen. Bildschirmfotos und Testaufnahmen bleiben lokal und kommen nicht ins Repository (siehe `.gitignore`).
+This list records all evidence that the specification and tests rely on. Screenshots and test captures stay local and are not added to the repository (see `.gitignore`).
 
-## Umgebung
+## Environment
 
-| Angabe | Wert |
+| Item | Value |
 |---|---|
-| Referenzprodukt | Screenpresso 2.2.13.0 (installiert, Edition FREE oder PRO unbekannt, OQ-10) |
-| Betriebssystem | Windows 11 Pro 10.0.26200, x64 |
-| Bildschirme | 2 × 1920 × 1200, Skalierung 100 % |
-| Testinhalt | Notepad-Fenster mit 21 Zeilen Platzhaltertext, keine privaten Daten |
+| Reference product | Reference product 2.2.13.0 (installed, edition FREE or PRO unknown, OQ-10) |
+| Operating system | Windows 11 Pro 10.0.26200, x64 |
+| Displays | 2 × 1920 × 1200, scaling 100 % |
+| Test content | Notepad window with 21 lines of placeholder text, no private data |
 
-## Dokumentierte Belege
+## Documented evidence
 
-Abgerufen am 2026-11-04. Kürzel wie in [feature-inventory.md](feature-inventory.md).
+Retrieved on 2026-11-04. Codes as in [feature-inventory.md](feature-inventory.md).
 
-| ID | Quelle | Inhalt (eigene Worte) |
+| ID | Source | Content (own words) |
 |---|---|---|
-| DOC-H | Handbuch, Abschnitte 3–16 | Systemvoraussetzungen, Abläufe für Aufnahme, Hauptfenster, Editor, Dokumentgenerator, Weitergabe |
-| DOC-F | Funktionsseite | Funktionsüberblick, Freigabeziele, Sprachen |
-| DOC-P | Preisseite | Abgrenzung FREE/PRO, Systemvoraussetzungen |
-| DOC-R | Release-Liste und Release-Seiten 2.2.8, 2.3.8.0, 2.4.0.0 | Neuere Funktionen und Änderungen |
-| DOC-L | Lizenzvertrag | Nutzungsrechte und Verbote, Grundlage für OQ-01 |
+| DOC-H | Manual, sections 3–16 | System requirements, workflows for capture, main window, editor, document generator, sharing |
+| DOC-F | Features page | Feature overview, sharing targets, languages |
+| DOC-P | Pricing page | FREE/PRO distinction, system requirements |
+| DOC-R | Release list and release pages 2.2.8, 2.3.8.0, 2.4.0.0 | Newer features and changes |
+| DOC-L | License agreement | Rights of use and prohibitions, basis for OQ-01 |
 
-## Beobachtungen
+## Observations
 
-Am 2026-11-04 mit Freigabe des Nutzers (OQ-01). Die Sitzung wurde nach den ersten Schritten auf Wunsch des Nutzers beendet. Eine weitere Beobachtung fand nicht statt, weil der Nutzer am 2026-11-30 einen Abschluss ohne weitere Rückfragen verlangt hat. Alle übrigen Anforderungen stützen sich deshalb auf die Dokumentation.
+On 2026-11-04 with the user's approval (OQ-01). The session was ended after the first steps at the user's request. No further observation took place, because on 2026-11-30 the user asked to finish without further questions. All other requirements therefore rely on the documentation.
 
-| ID | Schritt | Sichtbares Ergebnis | Bezug |
+| ID | Step | Visible result | Relates to |
 |---|---|---|---|
-| OBS-01 | Testfenster fokussieren, Aufnahmetaste drücken | Der Bildschirm unter dem Mauszeiger wird abgedunkelt eingefroren. Ein Fadenkreuz über die ganze Breite und Höhe folgt der Maus. Ein Hilfefeld oben rechts nennt Abbrechen, Hilfe ein/aus, Mauszeiger ein/aus und Zoom per Mausrad. Eine runde Lupe unten rechts zeigt Raster und Maße. | C-01, C-02, C-05, C-16 |
-| OBS-02 | Rahmen von links oben nach rechts unten ziehen, loslassen | Der Aufnahmemodus endet sofort. Es erscheint kein Bestätigungsschritt. | C-01 |
-| OBS-03 | Ablageordner prüfen | Eine PNG-Datei mit Datum und Uhrzeit im Namen liegt im Ablageordner, dazu ein verkleinertes Vorschaubild in einem Unterordner. Das Bild ist 414 × 193 Pixel groß, passend zur Auswahl, mit 96 DPI. | B-05, C-01 |
-| OBS-04 | Zwischenablage prüfen | Die Zwischenablage enthält ein Bild. | C-08 |
-| OBS-05 | Hauptfenster per Tastenkürzel öffnen | Das Fenster erscheint rechts unten über dem Infobereich und schließt sich wieder, sobald es den Fokus verliert. Weitere Details konnten nicht erfasst werden. | W-01 |
-| OBS-06 | Testbild im Editor öffnen | Der Editor zeigt oben eine Leiste mit Aktionen (Speichern und Schließen, Speichern unter, Drucken, Eigenschaften, Kopieren, Rückgängig, Zuschneiden, Ausschneiden, Größe, Arbeitsfläche, Rahmen, KI, Weitergabe), links eine senkrechte Werkzeugleiste mit 13 Werkzeugen, unten Bildmaße und Zoomregler. | E-01, E-02, E-06, E-07 |
-| OBS-07 | Pfeilwerkzeug wählen | Es öffnet sich eine Auswahl mit 8 Pfeilvorlagen in verschiedenen Farben und Formen. | E-02, E-17 |
+| OBS-01 | Focus the test window, press the capture key | The display under the mouse pointer is frozen and dimmed. A crosshair spanning the full width and height follows the mouse. A help panel at the top right lists cancel, help on/off, mouse pointer on/off and zoom with the mouse wheel. A round magnifier at the bottom right shows a grid and dimensions. | C-01, C-02, C-05, C-16 |
+| OBS-02 | Drag a frame from top left to bottom right, release | Capture mode ends immediately. No confirmation step appears. | C-01 |
+| OBS-03 | Check the capture folder | A PNG file with date and time in its name is in the capture folder, plus a reduced thumbnail in a subfolder. The image is 414 × 193 pixels, matching the selection, at 96 DPI. | B-05, C-01 |
+| OBS-04 | Check the clipboard | The clipboard contains an image. | C-08 |
+| OBS-05 | Open the main window via keyboard shortcut | The window appears at the bottom right above the notification area (tray) and closes again as soon as it loses focus. No further details could be recorded. | W-01 |
+| OBS-06 | Open the test image in the editor | The editor shows a bar with actions at the top (Save and close, Save as, Print, Properties, Copy, Undo, Crop, Cut out, Size, Canvas, Border, AI, Share), a vertical toolbar with 13 tools on the left, and image dimensions and a zoom slider at the bottom. | E-01, E-02, E-06, E-07 |
+| OBS-07 | Select the arrow tool | A selection with 8 arrow presets in different colors and shapes opens. | E-02, E-17 |
 
-## Nicht beobachtet
+## Not observed
 
-Alle übrigen Funktionen, insbesondere Fensterauswahl per Klick, Kontextmenüs, Filter, Dateiaktionen, Werkzeugoptionen, Rückgängig, Zuschneiden, Dokumentgenerator, OCR, QR-Code und Farbwähler. Für diese gilt nur der dokumentierte Stand mit der Sicherheit aus dem Funktionsinventar.
+All other features, in particular window selection by click, context menus, filter, file actions, tool options, undo, crop, document generator, OCR, QR code and color picker. For these, only the documented state applies, with the confidence given in the feature inventory.

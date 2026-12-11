@@ -1,250 +1,250 @@
-# Spezifikation ScreenCraft 0.1.0
+# ScreenCraft 0.1.0 Specification
 
-Stand: 2026-11-30. Phase 4 (`specification-builder`).
+As of: 2026-11-30. Phase 4 (`specification-builder`).
 
-Jede Anforderung verweist auf Funktionen aus [feature-inventory.md](feature-inventory.md), auf Belege aus [evidence-ledger.md](evidence-ledger.md) oder auf eine Produktentscheidung aus [open-questions.md](open-questions.md). **Sicherheit** sagt, wie gut das Referenzverhalten belegt ist: beobachtet, dokumentiert oder Produktentscheidung (PE). Wo ScreenCraft bewusst abweicht, steht das unter **Abweichung**.
+Each requirement refers to features from [feature-inventory.md](feature-inventory.md), to evidence from [evidence-ledger.md](evidence-ledger.md) or to a product decision from [open-questions.md](open-questions.md). **Certainty** states how well the reference behavior is backed: observed, documented or product decision (PD). Where ScreenCraft deliberately differs, this is stated under **Deviation**.
 
-## Begriffe
+## Terms
 
-- **Ablage:** Ordner, in dem ScreenCraft Aufnahmen speichert. Standard `Bilder\ScreenCraft`.
-- **Aufnahmemodus:** Vollbild-Ebene über dem eingefrorenen Bildschirm, in der Bereich, Fenster oder Bildschirm gewählt werden.
-- **Bearbeitungsstand:** Datei mit Originalbild und Annotationen, damit diese später änderbar bleiben.
+- **Capture folder:** Folder in which ScreenCraft saves captures. Default `Pictures\ScreenCraft`.
+- **Capture mode:** Full-screen layer over the frozen screen in which a region, window or screen is chosen.
+- **Editing state:** File with the original image and annotations, so that these remain editable later.
 
-## Grundbetrieb
+## Basic operation
 
-### REQ-01 Hintergrundbetrieb mit Symbol im Infobereich
-- Bezug: B-01, B-04, OQ-19. Sicherheit: dokumentiert.
-- Abweichung: Das Menü enthält keine Aufnahmearten (Quick-Capture-Menü ausgeschlossen).
-- Given ScreenCraft läuft
-  When der Nutzer links auf das Symbol im Infobereich klickt
-  Then öffnet sich das Hauptfenster.
-- Given ScreenCraft läuft
-  When der Nutzer rechts auf das Symbol klickt
-  Then erscheint ein Menü mit genau „Hauptfenster öffnen“ und „Beenden“.
-- Given das Hauptfenster ist offen
-  When der Nutzer es schließt
-  Then läuft ScreenCraft im Hintergrund weiter und die Tastenkürzel bleiben aktiv.
-- Given ScreenCraft läuft schon
-  When es ein zweites Mal gestartet wird
-  Then beendet sich die zweite Instanz und die erste zeigt ihr Hauptfenster.
-- ScreenCraft braucht keine Administratorrechte.
+### REQ-01 Background operation with an icon in the notification area (tray)
+- Reference: B-01, B-04, OQ-19. Certainty: documented.
+- Deviation: The menu contains no capture types (Quick Capture menu excluded).
+- Given ScreenCraft is running
+  When the user left-clicks the icon in the notification area (tray)
+  Then the main window opens.
+- Given ScreenCraft is running
+  When the user right-clicks the icon
+  Then a menu appears with exactly "Open main window" and "Exit".
+- Given the main window is open
+  When the user closes it
+  Then ScreenCraft keeps running in the background and the keyboard shortcuts stay active.
+- Given ScreenCraft is already running
+  When it is started a second time
+  Then the second instance exits and the first one shows its main window.
+- ScreenCraft does not need administrator rights.
 
-### REQ-02 Globale Tastenkürzel
-- Bezug: B-02, OQ-14, OQ-18. Sicherheit: dokumentiert; Belegung ist PE.
-- Standard: Strg+Alt+S Bereich, Strg+Alt+F Vollbild, Strg+Alt+R letzter Bereich, Strg+Alt+W Hauptfenster.
-- Given ScreenCraft läuft und ein beliebiges Programm hat den Fokus
-  When der Nutzer ein konfiguriertes Kürzel drückt
-  Then startet die zugehörige Aktion.
-- Given ein Kürzel ist schon von einem anderen Programm belegt
-  When ScreenCraft startet
-  Then meldet das Hauptfenster das betroffene Kürzel, und die übrigen Kürzel funktionieren.
+### REQ-02 Global keyboard shortcuts
+- Reference: B-02, OQ-14, OQ-18. Certainty: documented; key assignment is PD.
+- Default: Ctrl+Alt+S region, Ctrl+Alt+F full screen, Ctrl+Alt+R last region, Ctrl+Alt+W main window.
+- Given ScreenCraft is running and any program has the focus
+  When the user presses a configured shortcut
+  Then the corresponding action starts.
+- Given a shortcut is already taken by another program
+  When ScreenCraft starts
+  Then the main window reports the affected shortcut, and the other shortcuts work.
 
-### REQ-03 Konfigurationsdatei statt Einstellungsdialog
-- Bezug: OQ-18, X-09. Sicherheit: PE.
-- Given es gibt keine `config.toml`
-  When ScreenCraft startet
-  Then legt es `%APPDATA%\ScreenCraft\config.toml` mit allen Standardwerten und erklärenden Kommentaren an.
-- Given die Datei enthält einen ungültigen Wert
-  When ScreenCraft startet
-  Then nutzt es für diesen Wert den Standard und zeigt im Hauptfenster einen Hinweis mit dem Fehler.
-- Einstellbar: Ablageordner, Tastenkürzel, Mauszeiger in Aufnahmen, Hauptfenster nach Aufnahme zeigen, Anzahl zu behaltender Aufnahmen, JPEG-Qualität, Verzögerung in Sekunden.
+### REQ-03 Configuration file instead of a settings dialog
+- Reference: OQ-18, X-09. Certainty: PD.
+- Given there is no `config.toml`
+  When ScreenCraft starts
+  Then it creates `%APPDATA%\ScreenCraft\config.toml` with all default values and explanatory comments.
+- Given the file contains an invalid value
+  When ScreenCraft starts
+  Then it uses the default for this value and shows a notice with the error in the main window.
+- Configurable: capture folder, keyboard shortcuts, mouse pointer in captures, show main window after capture, number of captures to keep, JPEG quality, delay in seconds.
 
-## Aufnahme
+## Capture
 
-### REQ-04 Bereich aufnehmen
-- Bezug: C-01, C-02, C-16, OBS-01, OBS-02. Sicherheit: beobachtet.
-- Given der Nutzer startet eine Bereichsaufnahme
-  When der Aufnahmemodus erscheint
-  Then zeigt er den eingefrorenen, abgedunkelten Bildschirm unter dem Mauszeiger, ein Fadenkreuz, eine Lupe mit Koordinaten und Maßen und einen kurzen Hilfetext.
-- Given der Aufnahmemodus ist aktiv
-  When der Nutzer einen Rahmen zieht und loslässt
-  Then wird genau dieser Bereich in physischen Pixeln aufgenommen, und der Modus endet.
-- Given der Aufnahmemodus ist aktiv
-  When der Nutzer Esc drückt oder rechts klickt
-  Then endet der Modus ohne Aufnahme.
-- Given ein Rahmen ist kleiner als 2 × 2 Pixel
-  When der Nutzer loslässt
-  Then gilt das als Klick (REQ-05).
-- Abweichung: Aufnahmen über mehrere Bildschirme hinweg gibt es in 0.1.0 nicht.
+### REQ-04 Capture a region
+- Reference: C-01, C-02, C-16, OBS-01, OBS-02. Certainty: observed.
+- Given the user starts a region capture
+  When capture mode appears
+  Then it shows the frozen, dimmed screen under the mouse pointer, a crosshair, a magnifier with coordinates and dimensions, and a short help text.
+- Given capture mode is active
+  When the user drags a rectangle and releases
+  Then exactly this region is captured in physical pixels, and the mode ends.
+- Given capture mode is active
+  When the user presses Esc or right-clicks
+  Then the mode ends without a capture.
+- Given a rectangle is smaller than 2 × 2 pixels
+  When the user releases
+  Then this counts as a click (REQ-05).
+- Deviation: Captures spanning multiple screens are not available in 0.1.0.
 
-### REQ-05 Fenster oder Bildschirm per Klick
-- Bezug: C-01. Sicherheit: dokumentiert.
-- Given der Aufnahmemodus ist aktiv
-  When der Mauszeiger über einem sichtbaren Fenster steht
-  Then wird dessen Rahmen hervorgehoben.
-- Given ein Fenster ist hervorgehoben
-  When der Nutzer klickt
-  Then wird der sichtbare Teil dieses Fensters aufgenommen.
-- Given unter dem Mauszeiger liegt kein Fenster, nur der Desktop
-  When der Nutzer klickt
-  Then wird der ganze Bildschirm aufgenommen.
+### REQ-05 Window or screen by click
+- Reference: C-01. Certainty: documented.
+- Given capture mode is active
+  When the mouse pointer is over a visible window
+  Then its frame is highlighted.
+- Given a window is highlighted
+  When the user clicks
+  Then the visible part of this window is captured.
+- Given there is no window under the mouse pointer, only the desktop
+  When the user clicks
+  Then the whole screen is captured.
 
-### REQ-06 Vollbild
-- Bezug: C-03. Sicherheit: dokumentiert.
-- Given ScreenCraft läuft
-  When der Nutzer die Vollbildaufnahme auslöst
-  Then wird ohne Aufnahmemodus der ganze Bildschirm unter dem Mauszeiger aufgenommen.
+### REQ-06 Full screen
+- Reference: C-03. Certainty: documented.
+- Given ScreenCraft is running
+  When the user triggers the full-screen capture
+  Then the whole screen under the mouse pointer is captured without capture mode.
 
-### REQ-07 Letzten Bereich wiederholen
-- Bezug: C-04. Sicherheit: dokumentiert.
-- Given es gab in dieser Sitzung schon eine Bereichs- oder Fensteraufnahme
-  When der Nutzer „letzter Bereich“ auslöst
-  Then wird dasselbe Rechteck in Bildschirmkoordinaten ohne Aufnahmemodus erneut aufgenommen.
-- Given es gab noch keine
-  When der Nutzer „letzter Bereich“ auslöst
-  Then startet stattdessen eine normale Bereichsaufnahme.
+### REQ-07 Repeat last region
+- Reference: C-04. Certainty: documented.
+- Given there has already been a region or window capture in this session
+  When the user triggers "last region"
+  Then the same rectangle in screen coordinates is captured again without capture mode.
+- Given there has been none yet
+  When the user triggers "last region"
+  Then a normal region capture starts instead.
 
-### REQ-08 Verzögerte Aufnahme
-- Bezug: C-06. Sicherheit: dokumentiert.
-- Given das Hauptfenster ist offen
-  When der Nutzer „Bereich mit Verzögerung“ wählt
-  Then schließt sich das Hauptfenster, und nach der konfigurierten Zeit (Standard 3 s) startet die Bereichsaufnahme.
+### REQ-08 Delayed capture
+- Reference: C-06. Certainty: documented.
+- Given the main window is open
+  When the user chooses "Region with delay"
+  Then the main window closes, and after the configured time (default 3 s) the region capture starts.
 
-### REQ-09 Mauszeiger in der Aufnahme
-- Bezug: C-05, OBS-01. Sicherheit: beobachtet.
-- Given der Aufnahmemodus ist aktiv
-  When der Nutzer M drückt
-  Then wird umgeschaltet, ob der Mauszeiger mit aufgenommen wird. Der Startwert kommt aus der Konfiguration (Standard: aus).
+### REQ-09 Mouse pointer in the capture
+- Reference: C-05, OBS-01. Certainty: observed.
+- Given capture mode is active
+  When the user presses M
+  Then it toggles whether the mouse pointer is included in the capture. The initial value comes from the configuration (default: off).
 
-### REQ-10 Nach der Aufnahme
-- Bezug: B-05, C-08, OBS-03, OBS-04. Sicherheit: beobachtet.
-- Abweichung: eigenes Namensschema `ScreenCraft_JJJJ-MM-TT_hh-mm-ss.png`, bei Gleichstand mit Zähler.
-- Given eine Aufnahme ist abgeschlossen
-  Then liegt sie als PNG in der Ablage, das Bild ist in der Zwischenablage, und das Hauptfenster erscheint mit der neuen Aufnahme ausgewählt (abschaltbar).
+### REQ-10 After the capture
+- Reference: B-05, C-08, OBS-03, OBS-04. Certainty: observed.
+- Deviation: own naming scheme `SC_JJJJ-MM-TT_hh-mm-ss.png` (from 0.2; previously `ScreenCraft_…`, still recognized), with a counter if names collide.
+- Given a capture is complete
+  Then it is stored as a PNG in the capture folder, the image is on the clipboard, and the main window appears with the new capture selected (can be turned off).
 
-### REQ-11 Farbwähler
-- Bezug: C-10. Sicherheit: dokumentiert.
-- Given der Aufnahmemodus ist aktiv
-  When der Nutzer C drückt
-  Then kommt die Farbe des Pixels unter dem Mauszeiger als `#RRGGBB` in die Zwischenablage, und der Modus endet ohne Bildaufnahme.
+### REQ-11 Color picker
+- Reference: C-10. Certainty: documented.
+- Given capture mode is active
+  When the user presses C
+  Then the color of the pixel under the mouse pointer is put on the clipboard as `#RRGGBB`, and the mode ends without an image capture.
 
-## Hauptfenster
+## Main window
 
-### REQ-12 Aufnahmen anzeigen und verwalten
-- Bezug: W-01, W-02, W-04, W-05, W-09. Sicherheit: dokumentiert.
-- Given die Ablage enthält Bilder
-  When das Hauptfenster offen ist
-  Then zeigt es Vorschaubilder mit Dateinamen, neueste zuerst.
-- Given der Nutzer tippt in das Filterfeld
-  Then werden nur Aufnahmen angezeigt, deren Name den Text enthält, ohne Rücksicht auf Groß- und Kleinschreibung.
-- Für die ausgewählten Aufnahmen gibt es: Bearbeiten (auch Doppelklick), Kopieren, Löschen in den Papierkorb (Entf), Umbenennen (F2), Speichern unter, Ordner öffnen, Öffnen mit Standardprogramm und Großansicht.
-- Given der Nutzer benennt eine Datei auf einen vorhandenen Namen um
-  Then wird nichts überschrieben, und es erscheint eine Fehlermeldung.
+### REQ-12 Show and manage captures
+- Reference: W-01, W-02, W-04, W-05, W-09. Certainty: documented.
+- Given the capture folder contains images
+  When the main window is open
+  Then it shows thumbnails with file names, newest first.
+- Given the user types into the filter field
+  Then only captures whose name contains the text are shown, ignoring upper and lower case.
+- For the selected captures there are: Edit (also double-click), Copy, Delete to the recycle bin (Del), Rename (F2), Save as, Open folder, Open with default program and Large view.
+- Given the user renames a file to an existing name
+  Then nothing is overwritten, and an error message appears.
 
-### REQ-13 Bilder hineinbringen
-- Bezug: W-03. Sicherheit: dokumentiert.
-- Abweichung: Herausziehen per Drag & Drop folgt in einer späteren Version. Bis dahin gibt es Kopieren und Ordner öffnen.
-- Given die Zwischenablage enthält ein Bild
-  When der Nutzer im Hauptfenster Strg+V drückt
-  Then wird es als neue Aufnahme gespeichert.
-- Given der Nutzer zieht Bilddateien in das Hauptfenster
-  Then werden sie in die Ablage kopiert.
+### REQ-13 Bringing images in
+- Reference: W-03. Certainty: documented.
+- Deviation: Dragging images out by drag and drop follows in a later version. Until then there are Copy and Open folder.
+- Given the clipboard contains an image
+  When the user presses Ctrl+V in the main window
+  Then it is saved as a new capture.
+- Given the user drags image files into the main window
+  Then they are copied into the capture folder.
 
-### REQ-14 Automatisches Aufräumen
-- Bezug: W-06. Sicherheit: dokumentiert.
-- Abweichung: Standard ist „alles behalten“ (Wert 0), damit nichts unerwartet gelöscht wird.
-- Given `keep_last` ist größer als 0
-  When eine neue Aufnahme gespeichert wird
-  Then werden die ältesten ScreenCraft-Aufnahmen über dieser Anzahl in den Papierkorb verschoben. Andere Dateien bleiben unberührt.
+### REQ-14 Automatic cleanup
+- Reference: W-06. Certainty: documented.
+- Deviation: The default is "keep everything" (value 0), so nothing is deleted unexpectedly.
+- Given `keep_last` is greater than 0
+  When a new capture is saved
+  Then the oldest ScreenCraft captures beyond this number are moved to the recycle bin. Other files remain untouched.
 
-### REQ-15 Bilder aneinanderfügen
-- Bezug: W-10. Sicherheit: dokumentiert.
-- Abweichung: Bilder unterschiedlicher Größe sind erlaubt und werden links oder oben bündig auf weißem Grund angeordnet.
-- Given mindestens zwei Bilder sind ausgewählt
-  When der Nutzer „Untereinander“ oder „Nebeneinander“ wählt
-  Then entsteht ein neues Bild in der Ablage, die Quellen bleiben unverändert.
+### REQ-15 Joining images
+- Reference: W-10. Certainty: documented.
+- Deviation: Images of different sizes are allowed and are aligned left or top on a white background.
+- Given at least two images are selected
+  When the user chooses "Vertically" or "Side by side"
+  Then a new image is created in the capture folder; the sources remain unchanged.
 
-### REQ-16 QR-Code lesen
-- Bezug: C-13. Sicherheit: dokumentiert.
-- Abweichung: Gelesen wird aus einer ausgewählten Aufnahme, nicht in einem eigenen Aufnahmemodus.
-- Given eine Aufnahme enthält einen QR-Code
-  When der Nutzer „QR-Code lesen“ wählt
-  Then wird der Inhalt angezeigt und in die Zwischenablage kopiert. Ist es eine http- oder https-Adresse, bietet ScreenCraft an, sie zu öffnen.
-- Given kein QR-Code wird gefunden
-  Then erscheint ein Hinweis.
+### REQ-16 Read QR code
+- Reference: C-13. Certainty: documented.
+- Deviation: The code is read from a selected capture, not in a dedicated capture mode.
+- Given a capture contains a QR code
+  When the user chooses "Read QR code"
+  Then the content is shown and copied to the clipboard. If it is an http or https address, ScreenCraft offers to open it.
+- Given no QR code is found
+  Then a notice appears.
 
-### REQ-17 Dokument aus Bildern
-- Bezug: D-01. Sicherheit: dokumentiert.
-- Abweichung: 0.1.0 erzeugt nur HTML. PDF und DOCX folgen später.
-- Given mehrere Bilder sind ausgewählt
-  When der Nutzer „Dokument erzeugen“ wählt und einen Titel eingibt
-  Then entsteht in der Ablage ein Ordner mit `index.html` und Kopien der Bilder in der gewählten Reihenfolge, je mit Dateiname als Überschrift.
+### REQ-17 Document from images
+- Reference: D-01. Certainty: documented.
+- Deviation: 0.1.0 only creates HTML. PDF and DOCX follow later.
+- Given several images are selected
+  When the user chooses "Create document" and enters a title
+  Then a folder is created in the capture folder with `index.html` and copies of the images in the chosen order, each with its file name as a heading.
 
 ## Editor
 
-### REQ-18 Annotationswerkzeuge
-- Bezug: E-02, E-03, E-04, E-05, E-09, E-10, OBS-06, OBS-07. Sicherheit: dokumentiert, teils beobachtet.
-- Abweichung: eigene Gestaltung, keine Vorlagen-Auswahl, eigene Symbole.
-- Werkzeuge: Auswahl, Pfeil, Linie, Rechteck, Ellipse, Text, Schrittnummer, Markierung, Weichzeichnen, Freihand.
-- Given ein Zeichenwerkzeug ist gewählt
-  When der Nutzer auf dem Bild zieht
-  Then entsteht ein Objekt mit aktueller Farbe und Strichstärke.
-- Given das Werkzeug Schrittnummer ist gewählt
-  When der Nutzer mehrmals klickt
-  Then entstehen Kreise mit fortlaufenden Nummern, beginnend bei 1 bzw. der nächsten freien Zahl.
-- Given das Werkzeug Weichzeichnen ist gewählt
-  When der Nutzer einen Bereich zieht
-  Then wird dieser Bereich so stark verpixelt, dass Text darin unlesbar ist.
-- Given das Werkzeug Text ist gewählt
-  When der Nutzer klickt und tippt
-  Then erscheint der Text an der Stelle, optional mit Hintergrundfläche.
+### REQ-18 Annotation tools
+- Reference: E-02, E-03, E-04, E-05, E-09, E-10, OBS-06, OBS-07. Certainty: documented, partly observed.
+- Deviation: own design, no template selection, own icons.
+- Tools: Select, Arrow, Line, Rectangle, Ellipse, Text, Step number, Highlight, Blur, Freehand.
+- Given a drawing tool is selected
+  When the user drags on the image
+  Then an object is created with the current color and stroke width.
+- Given the Step number tool is selected
+  When the user clicks several times
+  Then circles with consecutive numbers are created, starting at 1 or at the next free number.
+- Given the Blur tool is selected
+  When the user drags a region
+  Then this region is pixelated so strongly that text in it is unreadable.
+- Given the Text tool is selected
+  When the user clicks and types
+  Then the text appears at that position, optionally with a background fill.
 
-### REQ-19 Objekte bearbeiten
-- Bezug: E-01, E-08. Sicherheit: dokumentiert.
-- Given das Auswahlwerkzeug ist aktiv
-  When der Nutzer auf ein Objekt klickt
-  Then ist es ausgewählt, lässt sich verschieben, mit Entf löschen und in Farbe und Strichstärke ändern.
-- Given der Nutzer hat Änderungen gemacht
-  When er Strg+Z bzw. Strg+Y drückt
-  Then werden Änderungen schrittweise zurückgenommen bzw. wiederhergestellt.
+### REQ-19 Editing objects
+- Reference: E-01, E-08. Certainty: documented.
+- Given the Select tool is active
+  When the user clicks an object
+  Then it is selected and can be moved, deleted with Del, and changed in color and stroke width.
+- Given the user has made changes
+  When they press Ctrl+Z or Ctrl+Y
+  Then changes are undone or redone step by step.
 
-### REQ-20 Zuschneiden
-- Bezug: E-06. Sicherheit: dokumentiert.
-- Given das Zuschneidewerkzeug ist gewählt
-  When der Nutzer einen Rahmen zieht und bestätigt
-  Then wird das Bild auf diesen Rahmen beschnitten, Objekte bleiben an ihrer Bildposition. Das ist rückgängig machbar.
+### REQ-20 Cropping
+- Reference: E-06. Certainty: documented.
+- Given the Crop tool is selected
+  When the user drags a rectangle and confirms
+  Then the image is cropped to this rectangle; objects stay at their image position. This can be undone.
 
-### REQ-21 Speichern
-- Bezug: E-07, E-01, X-07. Sicherheit: dokumentiert; Format ist PE.
-- Given der Nutzer wählt „Speichern und kopieren“
-  Then wird das Bild mit allen Objekten in die Originaldatei geschrieben, in die Zwischenablage kopiert, und der Editor schließt sich.
-- Given ein Bild wurde mit ScreenCraft bearbeitet
-  When es erneut im Editor geöffnet wird
-  Then sind alle Objekte einzeln änderbar. Dazu liegen Originalbild und Objekte im Unterordner `.screencraft` der Ablage, als PNG und JSON.
+### REQ-21 Saving
+- Reference: E-07, E-01, X-07. Certainty: documented; format is PD.
+- Given the user chooses "Save and copy"
+  Then the image with all objects is written to the original file and copied to the clipboard, and the editor closes.
+- Given an image was edited with ScreenCraft
+  When it is opened in the editor again
+  Then all objects can be changed individually. For this, the original image and the objects are stored in the `.screencraft` subfolder of the capture folder, as PNG and JSON.
 
-### REQ-22 Speichern unter in anderen Formaten
-- Bezug: W-05. Sicherheit: dokumentiert.
-- Formate: PNG, JPEG, BMP, TIFF, WebP (verlustfrei). GIF, JPEG XL, PDF und DOCX folgen später.
-- Given der Nutzer wählt „Speichern unter“ und ein Format
-  Then wird eine Datei in diesem Format geschrieben, die sich wieder öffnen lässt und dieselben Maße hat.
+### REQ-22 Save as in other formats
+- Reference: W-05. Certainty: documented.
+- Formats: PNG, JPEG, BMP, TIFF, WebP (lossless). GIF, JPEG XL, PDF and DOCX follow later.
+- Given the user chooses "Save as" and a format
+  Then a file is written in this format that can be opened again and has the same dimensions.
 
-## Nicht in 0.1.0
+## Not in 0.1.0
 
-Scroll-Aufnahme (C-07), OCR (C-11, C-12), Browser-Erweiterung (C-14), HDR (C-15), Druck (C-17, E-19), Herausziehen per Drag & Drop, mehrere Ablagen (W-07, W-08), Stapelverarbeitung (W-11, W-12), Cloud-Abgleich (W-13), Lupe, Klammern, Stempel, Effekte, Wasserzeichen, Größe ändern, Ausschneiden (E-11 bis E-16, E-20 bis E-25), PDF- und DOCX-Dokumente (D-01, D-02), E-Mail und Dateiübertragung (S-02 bis S-07), Android (A-01), Befehlszeile (B-06), Mehrsprachigkeit (B-07), Autostart (B-03).
+Scrolling capture (C-07), OCR (C-11, C-12), browser extension (C-14), HDR (C-15), printing (C-17, E-19), dragging out by drag and drop, multiple capture folders (W-07, W-08), batch processing (W-11, W-12), cloud sync (W-13), magnifier, brackets, stamps, effects, watermark, resize, cut out (E-11 to E-16, E-20 to E-25), PDF and DOCX documents (D-01, D-02), email and file transfer (S-02 to S-07), Android (A-01), command line (B-06), multiple languages (B-07), autostart (B-03).
 
-## Rückverfolgbarkeit
+## Traceability
 
-| Anforderung | Funktionen | Belege / Entscheidung | Test |
+| Requirement | Features | Evidence / Decision | Test |
 |---|---|---|---|
-| REQ-01 | B-01, B-04 | DOC-H §6.1, OQ-19 | manuell T-01 |
-| REQ-02 | B-02 | DOC-H §6.5, OQ-14 | `config` Unit-Tests, manuell T-02 |
-| REQ-03 | — | OQ-18 | `config` Unit-Tests |
-| REQ-04 | C-01, C-02, C-16 | OBS-01, OBS-02 | `geometry` Unit-Tests, manuell T-03 |
-| REQ-05 | C-01 | DOC-H §7.1 | manuell T-04 |
-| REQ-06 | C-03 | DOC-H §7.2 | manuell T-05 |
-| REQ-07 | C-04 | DOC-H §7.3 | manuell T-06 |
-| REQ-08 | C-06 | DOC-F | manuell T-07 |
-| REQ-09 | C-05 | OBS-01, DOC-H §7.1 | manuell T-03 |
-| REQ-10 | B-05, C-08 | OBS-03, OBS-04 | `naming` Unit-Tests, manuell T-03 |
-| REQ-11 | C-10 | DOC-H §7.6 | `color` Unit-Test |
-| REQ-12 | W-01, W-02, W-04, W-05, W-09 | DOC-H §10, §11 | `workspace` Unit-Tests |
-| REQ-13 | W-03 | DOC-H §10.3, §11.1 | `workspace` Unit-Tests |
-| REQ-14 | W-06 | DOC-H §10.4 | `workspace` Unit-Tests |
-| REQ-15 | W-10 | DOC-H §11.1 | `stitch` Unit-Tests |
-| REQ-16 | C-13 | DOC-H §7.8 | `qr` Unit-Test |
-| REQ-17 | D-01 | DOC-H §14 | `document` Unit-Tests |
-| REQ-18 | E-02 bis E-05, E-09, E-10 | DOC-H §12.2, OBS-06, OBS-07 | `render` Unit-Tests |
-| REQ-19 | E-01, E-08 | DOC-H §12.1, §12.2 | `history` Unit-Tests |
-| REQ-20 | E-06 | DOC-H §12.1 | `document` Unit-Tests |
-| REQ-21 | E-07, E-01 | DOC-H §12.1, OQ-07 | `project` Unit-Tests |
-| REQ-22 | W-05 | DOC-H §11.1 | `export` Unit-Tests |
+| REQ-01 | B-01, B-04 | DOC-H §6.1, OQ-19 | manual T-01 |
+| REQ-02 | B-02 | DOC-H §6.5, OQ-14 | `config` unit tests, manual T-02 |
+| REQ-03 | — | OQ-18 | `config` unit tests |
+| REQ-04 | C-01, C-02, C-16 | OBS-01, OBS-02 | `geometry` unit tests, manual T-03 |
+| REQ-05 | C-01 | DOC-H §7.1 | manual T-04 |
+| REQ-06 | C-03 | DOC-H §7.2 | manual T-05 |
+| REQ-07 | C-04 | DOC-H §7.3 | manual T-06 |
+| REQ-08 | C-06 | DOC-F | manual T-07 |
+| REQ-09 | C-05 | OBS-01, DOC-H §7.1 | manual T-03 |
+| REQ-10 | B-05, C-08 | OBS-03, OBS-04 | `naming` unit tests, manual T-03 |
+| REQ-11 | C-10 | DOC-H §7.6 | `color` unit test |
+| REQ-12 | W-01, W-02, W-04, W-05, W-09 | DOC-H §10, §11 | `workspace` unit tests |
+| REQ-13 | W-03 | DOC-H §10.3, §11.1 | `workspace` unit tests |
+| REQ-14 | W-06 | DOC-H §10.4 | `workspace` unit tests |
+| REQ-15 | W-10 | DOC-H §11.1 | `stitch` unit tests |
+| REQ-16 | C-13 | DOC-H §7.8 | `qr` unit test |
+| REQ-17 | D-01 | DOC-H §14 | `document` unit tests |
+| REQ-18 | E-02 to E-05, E-09, E-10 | DOC-H §12.2, OBS-06, OBS-07 | `render` unit tests |
+| REQ-19 | E-01, E-08 | DOC-H §12.1, §12.2 | `history` unit tests |
+| REQ-20 | E-06 | DOC-H §12.1 | `document` unit tests |
+| REQ-21 | E-07, E-01 | DOC-H §12.1, OQ-07 | `project` unit tests |
+| REQ-22 | W-05 | DOC-H §11.1 | `export` unit tests |

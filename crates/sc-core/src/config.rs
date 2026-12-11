@@ -1,26 +1,26 @@
-//! Konfigurationsdatei statt Einstellungsdialog (REQ-02, REQ-03, OQ-18).
+//! Configuration file instead of a settings dialog (REQ-02, REQ-03, OQ-18).
 //!
-//! Jeder Wert wird einzeln gelesen. Ein ungültiger Wert fällt auf den Standard
-//! zurück und erzeugt eine Warnung; die übrigen Werte gelten weiter.
+//! Each value is read individually. An invalid value falls back to the default
+//! and produces a warning; the remaining values still apply.
 
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
-/// Alle einstellbaren Werte.
+/// All configurable values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
-    /// Ablageordner; `None` bedeutet `Bilder\ScreenCraft`.
+    /// Storage folder; `None` means `Pictures\ScreenCraft`.
     pub capture_folder: Option<PathBuf>,
     pub hotkeys: Hotkeys,
     pub include_cursor: bool,
     pub show_main_window_after_capture: bool,
-    /// Anzahl zu behaltender Aufnahmen; 0 = alle behalten (REQ-14).
+    /// Number of captures to keep; 0 = keep all (REQ-14).
     pub keep_last: u32,
     pub jpeg_quality: u8,
     pub delay_seconds: u32,
 }
 
-/// Tastenkürzel als Text, z. B. `Ctrl+Alt+S`.
+/// Keyboard shortcuts as text, e.g. `Ctrl+Alt+S`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hotkeys {
     pub region: String,
@@ -32,10 +32,10 @@ pub struct Hotkeys {
 impl Default for Hotkeys {
     fn default() -> Self {
         Self {
-            region: "Ctrl+Alt+S".into(),
-            fullscreen: "Ctrl+Alt+F".into(),
-            last_region: "Ctrl+Alt+R".into(),
-            main_window: "Ctrl+Alt+W".into(),
+            region: "PrintScreen".into(),
+            fullscreen: String::new(),
+            last_region: String::new(),
+            main_window: String::new(),
         }
     }
 }
@@ -46,7 +46,7 @@ impl Default for Config {
             capture_folder: None,
             hotkeys: Hotkeys::default(),
             include_cursor: false,
-            show_main_window_after_capture: true,
+            show_main_window_after_capture: false,
             keep_last: 0,
             jpeg_quality: 90,
             delay_seconds: 3,
@@ -55,7 +55,7 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Tatsächlicher Ablageordner.
+    /// Effective storage folder.
     pub fn capture_dir(&self) -> PathBuf {
         self.capture_folder
             .clone()
@@ -63,7 +63,7 @@ impl Config {
     }
 }
 
-/// `Bilder\ScreenCraft` des Benutzers, notfalls neben dem Programm.
+/// The user's `Pictures\ScreenCraft`, or next to the program as a fallback.
 pub fn default_capture_dir() -> PathBuf {
     dirs::picture_dir()
         .or_else(dirs::home_dir)
@@ -79,7 +79,7 @@ pub fn default_config_path() -> PathBuf {
         .join("config.toml")
 }
 
-/// Vorlage, die beim ersten Start geschrieben wird.
+/// Template written on first start.
 pub const TEMPLATE: &str = r#"# ScreenCraft configuration
 # Changes take effect after ScreenCraft is restarted.
 # A missing or invalid value falls back to its default.
@@ -91,7 +91,7 @@ capture_folder = ""
 include_cursor = false
 
 # Show the main window after every capture
-show_main_window_after_capture = true
+show_main_window_after_capture = false
 
 # Keep only the newest N captures, move older ones to the Recycle Bin. 0 = keep all
 keep_last = 0
@@ -106,23 +106,65 @@ delay_seconds = 3
 # Format: Ctrl, Alt, Shift, Win and one key, joined with +
 # Keys: A to Z, 0 to 9, F1 to F24, PrintScreen, Space, Insert, Home, End, PageUp, PageDown
 # Empty = shortcut disabled
-region = "Ctrl+Alt+S"
-fullscreen = "Ctrl+Alt+F"
-last_region = "Ctrl+Alt+R"
-main_window = "Ctrl+Alt+W"
+region = "PrintScreen"
+fullscreen = ""
+last_region = ""
+main_window = ""
 "#;
 
-/// Ergebnis des Ladens: Werte plus Warnungen für das Hauptfenster.
+/// Result of loading: values plus warnings for the main window.
 #[derive(Debug, Clone)]
 pub struct Loaded {
     pub config: Config,
     pub warnings: Vec<String>,
+    /// The file was just created (first start).
+    pub created: bool,
 }
 
-/// Lädt die Konfiguration; legt die Vorlage an, wenn die Datei fehlt.
+/// Shortcuts of version 0.1.0. If they are unchanged in the file, they are switched to the
+/// new defaults (PrintScreen key as in the reference product).
+const OLD_DEFAULTS: [(&str, &str, &str); 4] = [
+    ("region", "Ctrl+Alt+S", "PrintScreen"),
+    ("fullscreen", "Ctrl+Alt+F", ""),
+    ("last_region", "Ctrl+Alt+R", ""),
+    ("main_window", "Ctrl+Alt+W", ""),
+];
+
+/// Switches unchanged shortcuts of version 0.1.0 to the new defaults.
+pub fn migrate(text: &str) -> Option<String> {
+    let all_old = OLD_DEFAULTS
+        .iter()
+        .all(|(k, old, _)| text.contains(&format!("{k} = \"{old}\"")));
+    if !all_old {
+        return None;
+    }
+    let mut out = text.to_string();
+    for (k, old, new) in OLD_DEFAULTS {
+        out = out.replace(&format!("{k} = \"{old}\""), &format!("{k} = \"{new}\""));
+    }
+    // 0.2: runs invisibly in the background, no main window after capture
+    out = out.replace(
+        "show_main_window_after_capture = true",
+        "show_main_window_after_capture = false",
+    );
+    Some(out)
+}
+
+/// Loads the configuration; creates the template if the file is missing.
 pub fn load_or_create(path: &Path) -> Loaded {
     match std::fs::read_to_string(path) {
-        Ok(text) => parse(&text),
+        Ok(text) => match migrate(&text) {
+            Some(new) => {
+                let mut l = parse(&new);
+                if std::fs::write(path, &new).is_ok() {
+                    l.warnings.push(
+                        "Shortcut switched to the PrintScreen key; ScreenCraft now runs in the background.".into(),
+                    );
+                }
+                l
+            }
+            None => parse(&text),
+        },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let mut warnings = Vec::new();
             let written = path
@@ -138,9 +180,11 @@ pub fn load_or_create(path: &Path) -> Loaded {
             Loaded {
                 config: Config::default(),
                 warnings,
+                created: true,
             }
         }
         Err(e) => Loaded {
+            created: false,
             config: Config::default(),
             warnings: vec![format!(
                 "Configuration {} not readable: {e}; defaults apply",
@@ -150,7 +194,7 @@ pub fn load_or_create(path: &Path) -> Loaded {
     }
 }
 
-/// Liest den Text einer Konfigurationsdatei.
+/// Parses the text of a configuration file.
 pub fn parse(text: &str) -> Loaded {
     let mut cfg = Config::default();
     let mut warnings = Vec::new();
@@ -158,6 +202,7 @@ pub fn parse(text: &str) -> Loaded {
         Ok(t) => t,
         Err(e) => {
             return Loaded {
+                created: false,
                 config: cfg,
                 warnings: vec![format!(
                     "Configuration invalid, defaults apply: {}",
@@ -221,6 +266,7 @@ pub fn parse(text: &str) -> Loaded {
     Loaded {
         config: cfg,
         warnings,
+        created: false,
     }
 }
 
@@ -250,7 +296,7 @@ fn read_int(
     }
 }
 
-/// Ersetzt `%NAME%` durch Umgebungsvariablen.
+/// Replaces `%NAME%` with environment variables.
 fn expand_env(s: &str) -> String {
     let mut out = String::new();
     let mut rest = s;
@@ -280,7 +326,7 @@ fn expand_env(s: &str) -> String {
     out
 }
 
-/// Zerlegtes Tastenkürzel.
+/// Parsed keyboard shortcut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HotkeySpec {
     pub ctrl: bool,
@@ -290,7 +336,7 @@ pub struct HotkeySpec {
     pub key: Key,
 }
 
-/// Unterstützte Tasten.
+/// Supported keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     Letter(char),
@@ -392,44 +438,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn vorlage_ergibt_standardwerte_ohne_warnung() {
+    fn template_yields_defaults_without_warning() {
         let l = parse(TEMPLATE);
         assert!(l.warnings.is_empty(), "{:?}", l.warnings);
         assert_eq!(l.config, Config::default());
     }
 
     #[test]
-    fn werte_werden_uebernommen() {
+    fn values_are_applied() {
         let l = parse(
-            "keep_last = 50\ninclude_cursor = true\ncapture_folder = 'D:/Aufnahmen'\n[hotkeys]\nregion = 'Ctrl+Shift+PrintScreen'\nmain_window = ''\n",
+            "keep_last = 50\ninclude_cursor = true\ncapture_folder = 'D:/Captures'\n[hotkeys]\nregion = 'Ctrl+Shift+PrintScreen'\nmain_window = ''\n",
         );
         assert!(l.warnings.is_empty(), "{:?}", l.warnings);
         assert_eq!(l.config.keep_last, 50);
         assert!(l.config.include_cursor);
-        assert_eq!(l.config.capture_dir(), PathBuf::from("D:/Aufnahmen"));
+        assert_eq!(l.config.capture_dir(), PathBuf::from("D:/Captures"));
         assert_eq!(l.config.hotkeys.region, "Ctrl+Shift+PrintScreen");
         assert!(l.config.hotkeys.main_window.is_empty());
-        assert_eq!(l.config.hotkeys.fullscreen, "Ctrl+Alt+F");
+        assert!(l.config.hotkeys.fullscreen.is_empty());
     }
 
     #[test]
-    fn ungueltiger_wert_faellt_einzeln_zurueck() {
+    fn invalid_value_falls_back_individually() {
         let l = parse("jpeg_quality = 300\nkeep_last = 5\n[hotkeys]\nregion = 'Ctrl+Alt+Ä'\n");
         assert_eq!(l.config.jpeg_quality, 90);
         assert_eq!(l.config.keep_last, 5);
-        assert_eq!(l.config.hotkeys.region, "Ctrl+Alt+S");
+        assert_eq!(l.config.hotkeys.region, "PrintScreen");
         assert_eq!(l.warnings.len(), 2, "{:?}", l.warnings);
     }
 
     #[test]
-    fn kaputte_datei_ergibt_standard_und_warnung() {
+    fn broken_file_yields_defaults_and_warning() {
         let l = parse("keep_last = = 3");
         assert_eq!(l.config, Config::default());
         assert_eq!(l.warnings.len(), 1);
     }
 
     #[test]
-    fn datei_wird_angelegt() {
+    fn file_is_created() {
         let dir = std::env::temp_dir().join(format!("sc-config-{}", std::process::id()));
         let path = dir.join("sub").join("config.toml");
         let l = load_or_create(&path);
@@ -439,15 +485,32 @@ mod tests {
     }
 
     #[test]
-    fn umgebungsvariablen_werden_ersetzt() {
-        std::env::set_var("SC_TEST_DIR", "C:/X");
-        assert_eq!(expand_env("%SC_TEST_DIR%/Bilder"), "C:/X/Bilder");
-        assert_eq!(expand_env("100%"), "100%");
-        assert_eq!(expand_env("%SC_GIBT_ES_NICHT%"), "%SC_GIBT_ES_NICHT%");
+    fn old_default_shortcuts_are_migrated() {
+        let old = TEMPLATE
+            .replace("region = \"PrintScreen\"", "region = \"Ctrl+Alt+S\"")
+            .replace("fullscreen = \"\"", "fullscreen = \"Ctrl+Alt+F\"")
+            .replace("last_region = \"\"", "last_region = \"Ctrl+Alt+R\"")
+            .replace("main_window = \"\"", "main_window = \"Ctrl+Alt+W\"")
+            .replace(
+                "show_main_window_after_capture = false",
+                "show_main_window_after_capture = true",
+            );
+        assert_eq!(migrate(&old).as_deref(), Some(TEMPLATE));
+        // custom assignment is kept
+        let custom = old.replace("\"Ctrl+Alt+S\"", "\"Ctrl+Alt+Q\"");
+        assert!(migrate(&custom).is_none());
     }
 
     #[test]
-    fn kuerzel_parsen() {
+    fn environment_variables_are_expanded() {
+        std::env::set_var("SC_TEST_DIR", "C:/X");
+        assert_eq!(expand_env("%SC_TEST_DIR%/Pictures"), "C:/X/Pictures");
+        assert_eq!(expand_env("100%"), "100%");
+        assert_eq!(expand_env("%SC_DOES_NOT_EXIST%"), "%SC_DOES_NOT_EXIST%");
+    }
+
+    #[test]
+    fn parse_shortcuts() {
         let k = HotkeySpec::parse("ctrl + alt + s").unwrap();
         assert!(k.ctrl && k.alt && !k.shift && !k.win);
         assert_eq!(k.key, Key::Letter('S'));

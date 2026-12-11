@@ -1,32 +1,32 @@
 # ScreenCraft
 
-Eigenständige Windows-11-Anwendung für Bildschirmaufnahmen, Annotation und Weitergabe von Bildern, in Rust. Referenzprodukt ist Screenpresso von Learnpulse SAS. ScreenCraft ist ein Clean-Room-Nachbau, keine Kopie.
+Standalone Windows 11 application for screen captures, annotation and sharing of images, written in Rust. The reference product is a commercial Windows capture tool (its name is deliberately not mentioned). ScreenCraft is a clean-room rebuild, not a copy.
 
-Sprache: Deutsch.
+Language: German.
 
-## Regeln
+## Rules
 
-- Verbindlich sind [docs/implementation-rules.md](docs/implementation-rules.md) und der Ablauf in [docs/workflow.md](docs/workflow.md).
-- Die Phasen-Skills liegen in `.claude/skills/`. Ergebnisse gehören nach `docs/project/`.
-- Neue Branches nur zweistufig, z. B. `feat/editor-werkzeuge`, Änderungen per Pull Request nach `main`. Hook einmal je Klon aktivieren: `tools/git_hooks_einrichten.bat`.
+- [docs/implementation-rules.md](docs/implementation-rules.md) and the process in [docs/workflow.md](docs/workflow.md) are binding.
+- The phase skills live in `.claude/skills/`. Results belong in `docs/project/`.
+- New branches use two-level names only, e.g. `feat/editor-tools`; changes go to `main` via pull request. Enable the hook once per clone: `tools/setup_git_hooks.bat`.
 
-## Clean-Room-Grenzen
+## Clean-room boundaries
 
-- Erlaubte Quellen: sichtbare Oberfläche des Referenzprodukts, offizielle Dokumentation, vom Nutzer freigegebene Beobachtung.
-- Vor jeder Beobachtung am laufenden Referenzprodukt den Nutzer fragen.
-- Kein Dekompilieren, Disassemblieren oder Entpacken. Kein Umgehen von Lizenzprüfungen.
-- Keine Übernahme von Name, Logo, Icons, Stempeln, Texten, Handbuch-Inhalten oder anderen Assets. Dateiformat `.presso`, Namen von Einstellungsschlüsseln und Befehlszeilenoptionen werden nicht übernommen.
-- Quellen nur in eigenen Worten wiedergeben. Das Handbuch kommt nicht ins Repository.
-- Belege aus der Beobachtung (Bildschirmfotos, Testaufnahmen) bleiben lokal und werden nicht committet, siehe `.gitignore`. Nur die Belegliste in Textform gehört ins Repository.
-- Keine persönlichen Daten, Tokens oder Passwörter committen.
+- Permitted sources: the visible user interface of the reference product, official documentation, observation approved by the user.
+- Ask the user before every observation of the running reference product.
+- No decompiling, disassembling or unpacking. No circumventing of license checks.
+- Do not reuse the name, logo, icons, stamps, texts, manual content or other assets. The reference product's own file format, the names of its settings keys and its command-line options are not reused.
+- Reproduce sources only in your own words. The manual does not go into the repository.
+- Evidence from observation (screenshots, test captures) stays local and is not committed, see `.gitignore`. Only the text-based evidence list belongs in the repository.
+- Do not commit personal data, tokens or passwords.
 
-## Umfang
+## Scope
 
-Alle Funktionen des Referenzprodukts außer:
+All features of the reference product except:
 
-- Social-Media-Anbindungen und -Freigaben
-- Videofunktionen (Aufnahme, Bearbeitung, Export)
-- Einstellungsdialog
-- Quick-Capture-Menü
+- Social media integrations and sharing
+- Video features (recording, editing, export)
+- Settings dialog
+- Quick-capture menu
 
-Details, Prioritäten und offene Fragen: [scope.md](docs/project/scope.md), [feature-inventory.md](docs/project/feature-inventory.md), [open-questions.md](docs/project/open-questions.md).
+Details, priorities and open questions: [scope.md](docs/project/scope.md), [feature-inventory.md](docs/project/feature-inventory.md), [open-questions.md](docs/project/open-questions.md).

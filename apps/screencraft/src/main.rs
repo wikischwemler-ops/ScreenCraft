@@ -1,4 +1,4 @@
-//! ScreenCraft – Bildschirmaufnahmen aufnehmen, annotieren und verwalten.
+//! ScreenCraft – capture, annotate and manage screenshots.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
@@ -17,6 +17,17 @@ pub use eframe::egui;
 use sc_platform::instance::{acquire, Instance};
 
 fn main() -> eframe::Result<()> {
+    // Helper call for the installer build: write the program icon as .ico.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--write-icon") {
+        if let Some(path) = args.get(i + 1) {
+            if let Err(e) = icon::write_ico(std::path::Path::new(path)) {
+                eprintln!("{e:#}");
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
     measure::init();
     sc_platform::enable_dpi_awareness();
 
@@ -24,10 +35,12 @@ fn main() -> eframe::Result<()> {
         Instance::First(s) => s,
         Instance::AlreadyRunning => return Ok(()),
     };
-    let start_hidden = std::env::args().any(|a| a == "--hidden");
+    // Like the reference product, ScreenCraft runs in the background. The main window appears
+    // only with --show or on the very first start (see App::new).
+    let start_hidden = !std::env::args().any(|a| a == "--show");
 
-    // Die Wurzel ist ein unsichtbares Hilfsfenster. So läuft die Ereignisschleife weiter,
-    // auch wenn Hauptfenster und Editoren geschlossen sind (REQ-01).
+    // The root is an invisible helper window. This keeps the event loop running
+    // even when the main window and editors are closed (REQ-01).
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("ScreenCraft service")

@@ -1,6 +1,6 @@
 ---
 name: behavior-explorer
-description: Phase 3: Beobachtbares Verhalten einer Referenzanwendung wiederholbar und mit Belegen erfassen. Erstellt evidence-ledger.md und je Funktion eine Verhaltensbeschreibung.
+description: Phase 3: Record the observable behavior of a reference application in a repeatable, evidence-backed way. Produces evidence-ledger.md and one behavior description per feature.
 ---
 
 # Behavior Explorer Skill

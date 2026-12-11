@@ -1,4 +1,4 @@
-//! Wiederverwendbare Bedienelemente im ScreenCraft-Stil.
+//! Reusable controls in ScreenCraft style.
 
 use crate::egui::{
     self, Align2, Color32, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
@@ -15,7 +15,7 @@ pub enum Kind {
     Danger,
 }
 
-/// Quadratische Symbolschaltfläche mit Hover-Fläche und Tooltip.
+/// Square icon button with hover area and tooltip.
 pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, enabled: bool, active: bool) -> Response {
     let size = Vec2::splat(34.0);
     let (rect, resp) = ui.allocate_exact_size(
@@ -52,7 +52,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, enabled: bool, active: bo
     resp.on_hover_text(tip)
 }
 
-/// Schaltfläche mit Symbol und Text.
+/// Button with icon and text.
 pub fn button(ui: &mut Ui, icon: Option<Icon>, text: &str, kind: Kind, enabled: bool) -> Response {
     let font = if kind == Kind::Primary {
         theme::strong(14.0)
@@ -140,7 +140,7 @@ pub fn button(ui: &mut Ui, icon: Option<Icon>, text: &str, kind: Kind, enabled: 
     resp
 }
 
-/// Große Aufnahmekachel für die Seitenleiste.
+/// Large capture tile for the sidebar.
 pub fn capture_tile(
     ui: &mut Ui,
     icon: Icon,
@@ -184,29 +184,38 @@ pub fn capture_tile(
         },
     );
     icons::paint_at(p, chip.center(), 20.0, icon, fg);
+    // title on top, shortcut small below: long shortcuts fit too
+    let tx = chip.right() + 12.0;
+    let (ty, sy) = if shortcut.is_empty() {
+        (r.center().y, 0.0)
+    } else {
+        (r.center().y - 8.0, r.center().y + 10.0)
+    };
     p.text(
-        Pos2::new(chip.right() + 12.0, r.center().y),
+        Pos2::new(tx, ty),
         Align2::LEFT_CENTER,
         title,
         theme::strong(14.0),
         fg,
     );
     if !shortcut.is_empty() {
-        let g = p.layout_no_wrap(
-            shortcut.to_owned(),
-            theme::font(11.0),
-            fg.gamma_multiply(0.75),
+        let max_w = r.right() - 10.0 - tx;
+        let mut s = shortcut.replace("PrintScreen", "PrtSc");
+        while s.len() > 3 && p.layout_no_wrap(s.clone(), theme::font(11.5), fg).size().x > max_w {
+            s.pop();
+        }
+        p.text(
+            Pos2::new(tx, sy),
+            Align2::LEFT_CENTER,
+            s,
+            theme::font(11.5),
+            fg.gamma_multiply(0.7),
         );
-        let pos = Pos2::new(
-            r.right() - 12.0 - g.size().x,
-            r.center().y - g.size().y / 2.0,
-        );
-        p.galley(pos, g, fg.gamma_multiply(0.75));
     }
     resp
 }
 
-/// Suchfeld mit Lupensymbol.
+/// Search field with magnifier icon.
 pub fn search_field(ui: &mut Ui, text: &mut String, width: f32) -> Response {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 36.0), Sense::hover());
     let p = ui.painter().clone();
@@ -259,7 +268,7 @@ struct Toast {
     born: Instant,
 }
 
-/// Kurze Rückmeldungen unten rechts, die von selbst verschwinden.
+/// Short notifications at the bottom right that disappear by themselves.
 #[derive(Default)]
 pub struct Toasts {
     list: Vec<Toast>,
@@ -285,7 +294,7 @@ impl Toasts {
             return;
         }
         let screen = ctx.screen_rect();
-        // über der schwebenden Auswahlleiste
+        // above the floating selection bar
         let mut y = screen.bottom() - 84.0;
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Tooltip,
