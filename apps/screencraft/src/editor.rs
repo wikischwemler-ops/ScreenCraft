@@ -42,6 +42,7 @@ enum Tool {
     Freehand,
     Crop,
     RoundRect,
+    Brace,
     Callout,
     Magnify,
     Spotlight,
@@ -49,13 +50,14 @@ enum Tool {
     Marker,
 }
 
-const TOOLS: [(Tool, &str, egui::Key); 17] = [
+const TOOLS: [(Tool, &str, egui::Key); 18] = [
     (Tool::Select, "Select", egui::Key::V),
     (Tool::Arrow, "Arrow", egui::Key::A),
     (Tool::Line, "Line", egui::Key::L),
     (Tool::Rect, "Rectangle", egui::Key::R),
     (Tool::RoundRect, "Rounded rectangle", egui::Key::U),
     (Tool::Ellipse, "Ellipse", egui::Key::E),
+    (Tool::Brace, "Curly brace", egui::Key::G),
     (Tool::Text, "Text", egui::Key::T),
     (Tool::Callout, "Speech bubble", egui::Key::K),
     (Tool::Step, "Step number", egui::Key::N),
@@ -80,6 +82,7 @@ pub enum Group {
     Line,
     Box,
     Ellipse,
+    Brace,
     Text,
     Number,
     Highlight,
@@ -91,6 +94,7 @@ fn group_of_tool(t: Tool) -> Option<Group> {
         Tool::Arrow | Tool::Line => Group::Line,
         Tool::Rect | Tool::RoundRect => Group::Box,
         Tool::Ellipse => Group::Ellipse,
+        Tool::Brace => Group::Brace,
         Tool::Text | Tool::Callout => Group::Text,
         Tool::Step => Group::Number,
         Tool::Highlight | Tool::Marker => Group::Highlight,
@@ -104,6 +108,7 @@ fn group_of_shape(s: &Shape) -> Option<Group> {
         Shape::Arrow { .. } | Shape::Line { .. } => Group::Line,
         Shape::Rect { .. } | Shape::RoundRect { .. } => Group::Box,
         Shape::Ellipse { .. } => Group::Ellipse,
+        Shape::Brace { .. } => Group::Brace,
         Shape::Text { .. } | Shape::Callout { .. } => Group::Text,
         Shape::Step { .. } => Group::Number,
         Shape::Highlight { .. } | Shape::Marker { .. } => Group::Highlight,
@@ -245,10 +250,10 @@ fn default_designs() -> Vec<Design> {
             st(&|s| s.fill = Some(dark)),
         ));
     }
-    // frames open on one side, red with a fill that fades out
+    // curly braces, red with a fill that fades out towards the open side
     for sides in [Sides::Left, Sides::Right, Sides::Top, Sides::Bottom] {
         v.push(base(
-            Group::Box,
+            Group::Brace,
             red,
             2.0,
             st(&|s| {
@@ -289,19 +294,12 @@ fn designs() -> Vec<Design> {
         let list = match loaded {
             Some(mut v) => {
                 // designs added in a later version appear in saved lists too
-                if !v
-                    .iter()
-                    .any(|d| d.group == Group::Box && d.style.sides != Sides::All)
-                {
-                    let pos = v
-                        .iter()
-                        .rposition(|d| d.group == Group::Box)
-                        .map_or(v.len(), |i| i + 1);
-                    let new: Vec<Design> = default_designs()
-                        .into_iter()
-                        .filter(|d| d.group == Group::Box && d.style.sides != Sides::All)
-                        .collect();
-                    v.splice(pos..pos, new);
+                if !v.iter().any(|d| d.group == Group::Brace) {
+                    v.extend(
+                        default_designs()
+                            .into_iter()
+                            .filter(|d| d.group == Group::Brace),
+                    );
                 }
                 v
             }
@@ -1196,7 +1194,7 @@ impl Editor {
             self.tool == t || sel_shape.as_ref().is_some_and(f)
         };
         let rounded = is(Tool::RoundRect, &|s| matches!(s, Shape::RoundRect { .. }));
-        let boxy = rounded || is(Tool::Rect, &|s| matches!(s, Shape::Rect { .. }));
+        let bracing = is(Tool::Brace, &|s| matches!(s, Shape::Brace { .. }));
         let tintable = is(Tool::Highlight, &|s| matches!(s, Shape::Highlight { .. }));
         let stepping = is(Tool::Step, &|s| matches!(s, Shape::Step { .. }));
         let lens = is(Tool::Magnify, &|s| matches!(s, Shape::Magnify { .. }));
@@ -1209,6 +1207,7 @@ impl Editor {
         let fillable = texty
             || is(Tool::Rect, &|s| matches!(s, Shape::Rect { .. }))
             || rounded
+            || bracing
             || is(Tool::Ellipse, &|s| matches!(s, Shape::Ellipse { .. }));
 
         // the most used first: designs and the marker number
@@ -1313,15 +1312,17 @@ impl Editor {
                 }
             });
         }
-        if boxy {
-            ui.label(RichText::new("Sides").color(theme::text()));
+        if bracing {
+            if self.style.sides == Sides::All {
+                self.style.sides = Sides::Left;
+            }
+            ui.label(RichText::new("Type").color(theme::text()));
             ui.horizontal(|ui| {
                 for (s, label, tip) in [
-                    (Sides::All, "▢", "All four sides"),
-                    (Sides::Left, "[", "Open on the right"),
-                    (Sides::Right, "]", "Open on the left"),
-                    (Sides::Top, "⊓", "Open at the bottom"),
-                    (Sides::Bottom, "⊔", "Open at the top"),
+                    (Sides::Left, "{", "Brace on the left, open to the right"),
+                    (Sides::Right, "}", "Brace on the right, open to the left"),
+                    (Sides::Top, "︷", "Brace on top, open downwards"),
+                    (Sides::Bottom, "︸", "Brace at the bottom, open upwards"),
                 ] {
                     apply |= ui
                         .selectable_value(&mut self.style.sides, s, label)
@@ -1344,7 +1345,7 @@ impl Editor {
                 }
                 apply |= fin(&r);
             }
-            if self.style.sides != Sides::All && self.style.fill.is_some() {
+            if self.style.fill.is_some() {
                 apply |= ui
                     .checkbox(
                         &mut self.style.fill_fade,
@@ -1353,8 +1354,10 @@ impl Editor {
                     .changed();
             }
         }
-        if rounded {
-            ui.label(RichText::new("Corners").color(theme::text()));
+        if rounded || bracing {
+            ui.label(
+                RichText::new(if bracing { "Curvature" } else { "Corners" }).color(theme::text()),
+            );
             let r = ui.add(egui::Slider::new(&mut self.radius, 0.0..=60.0).step_by(1.0));
             apply |= fin(&r);
         }
@@ -1647,7 +1650,7 @@ impl Editor {
                 *background = self.text_bg;
             }
             Shape::Callout { size, .. } => *size = self.text_size,
-            Shape::RoundRect { radius, .. } => *radius = self.radius,
+            Shape::RoundRect { radius, .. } | Shape::Brace { radius, .. } => *radius = self.radius,
             Shape::Magnify { zoom, .. } => *zoom = self.lens_zoom,
             Shape::Spotlight { round, .. } => *round = self.spot_round,
             _ => {}
@@ -2484,7 +2487,7 @@ impl Editor {
             && a.style.opacity == b.style.opacity
             && a.style.shadow == b.style.shadow
             && a.style.fill == b.style.fill
-            && (a.group != Group::Box
+            && (a.group != Group::Brace
                 || (a.style.sides == b.style.sides && a.style.fill_fade == b.style.fill_fade))
             && (a.group != Group::Text
                 || (a.style.font == b.style.font
@@ -2519,6 +2522,11 @@ impl Editor {
                     }
                 }
             }
+            Group::Brace => Shape::Brace {
+                a: pt(l + 2.0, t + 2.0),
+                b: pt(rr, b - 2.0),
+                radius: 6.0,
+            },
             Group::Box => Shape::Rect {
                 a: pt(l + 2.0, t + 2.0),
                 b: pt(rr, b - 2.0),
@@ -2769,7 +2777,9 @@ impl Editor {
                     self.text_bg = *background;
                 }
                 Shape::Callout { size, .. } => self.text_size = *size,
-                Shape::RoundRect { radius, .. } => self.radius = *radius,
+                Shape::RoundRect { radius, .. } | Shape::Brace { radius, .. } => {
+                    self.radius = *radius
+                }
                 Shape::Magnify { zoom, .. } => self.lens_zoom = *zoom,
                 Shape::Spotlight { round, .. } => self.spot_round = *round,
                 _ => {}
@@ -2784,6 +2794,11 @@ impl Editor {
             Tool::Line => Shape::Line { from: a, to: b },
             Tool::Rect => Shape::Rect { a, b },
             Tool::RoundRect => Shape::RoundRect {
+                a,
+                b,
+                radius: self.radius,
+            },
+            Tool::Brace => Shape::Brace {
                 a,
                 b,
                 radius: self.radius,
@@ -3379,45 +3394,16 @@ fn c32(c: Color) -> Color32 {
 }
 
 /// Lightweight preview of an object using egui.
-/// Points of a three-sided box (bracket), from one open end to the other.
-fn bracket_points(r: ERect, rad: f32, sides: Sides) -> Vec<Pos2> {
-    let (l, t, rr, b) = (r.left(), r.top(), r.right(), r.bottom());
-    let p = Pos2::new;
-    let [p0, c1, c2, p3] = match sides {
-        Sides::Left | Sides::All => [p(rr, t), p(l, t), p(l, b), p(rr, b)],
-        Sides::Right => [p(l, t), p(rr, t), p(rr, b), p(l, b)],
-        Sides::Top => [p(l, b), p(l, t), p(rr, t), p(rr, b)],
-        Sides::Bottom => [p(l, t), p(l, b), p(rr, b), p(rr, t)],
-    };
-    let rad = rad.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
-    let mut pts = vec![p0];
-    for (prev, c, next) in [(p0, c1, c2), (c1, c2, p3)] {
-        let s = c + (prev - c).normalized() * rad;
-        let e = c + (next - c).normalized() * rad;
-        // quadratic curve through the corner
-        for k in 0..=8 {
-            let u = k as f32 / 8.0;
-            let q = s.to_vec2() * (1.0 - u) * (1.0 - u)
-                + c.to_vec2() * 2.0 * u * (1.0 - u)
-                + e.to_vec2() * u * u;
-            pts.push(q.to_pos2());
-        }
-    }
-    pts.push(p3);
-    pts
-}
-
-/// Bracket box: fill (fading towards the open side if wanted) and the three sides.
-fn paint_bracket(
+/// Curly brace: fill (fading towards the open side if wanted) and the outline.
+fn paint_brace(
     painter: &egui::Painter,
     r: ERect,
-    rad: f32,
+    pts: Vec<Pos2>,
     item: &Item,
     alpha: f32,
     stroke: Stroke,
 ) {
     let st = &item.style;
-    let pts = bracket_points(r, rad, st.sides);
     if let Some(f) = st.fill {
         let full = c32(f).gamma_multiply(alpha);
         // 0 at the closed side, 1 at the open side
@@ -3474,18 +3460,19 @@ fn paint_item(painter: &egui::Painter, view: View, item: &Item, offset: Vec2) {
     }
     let box_of = |a: &Pt, b: &Pt| ERect::from_two_pos(s(*a), s(*b));
     let thin = Stroke::new(1.0_f32, Color32::WHITE);
-    if item.style.sides != Sides::All {
-        let bracket = match &item.shape {
-            Shape::Rect { a, b } => Some((box_of(a, b), 0.0)),
-            Shape::RoundRect { a, b, radius } => Some((box_of(a, b), radius * view.scale)),
-            _ => None,
-        };
-        if let Some((r, rad)) = bracket {
-            paint_bracket(painter, r, rad, item, alpha, stroke);
-            return;
-        }
+    if let Shape::Brace { a, b, radius } = &item.shape {
+        let lo = Pt::new(a.x.min(b.x), a.y.min(b.y));
+        let hi = Pt::new(a.x.max(b.x), a.y.max(b.y));
+        let pts = sc_core::document::brace_outline(lo, hi, *radius, item.style.sides)
+            .into_iter()
+            .map(s)
+            .collect();
+        paint_brace(painter, box_of(a, b), pts, item, alpha, stroke);
+        return;
     }
     match &item.shape {
+        // drawn above
+        Shape::Brace { .. } => {}
         Shape::RoundRect { a, b, radius } => {
             let r = box_of(a, b);
             if let Some(f) = item.style.fill {
@@ -3758,6 +3745,7 @@ fn tool_icon(t: Tool) -> Icon {
         Tool::Freehand => Icon::Pen,
         Tool::Crop => Icon::Crop,
         Tool::RoundRect => Icon::RoundRect,
+        Tool::Brace => Icon::Brace,
         Tool::Callout => Icon::Callout,
         Tool::Magnify => Icon::Magnify,
         Tool::Spotlight => Icon::Spotlight,
