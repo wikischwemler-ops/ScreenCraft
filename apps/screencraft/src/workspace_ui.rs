@@ -49,6 +49,8 @@ pub enum UiAction {
     Import(Vec<PathBuf>),
     OpenSettings,
     OpenAbout,
+    /// Drag these files out of the library (always as a copy).
+    DragOut(Vec<PathBuf>),
     SaveSettings(crate::settings_ui::Saved),
     /// Switch "open after capture" changed.
     SetAutoOpen(bool),
@@ -509,6 +511,11 @@ impl WorkspaceUi {
                 .filter_map(|f| f.path.clone())
                 .collect()
         });
+        // files dragged out of the library and dropped back on it are not imported again
+        let dropped: Vec<PathBuf> = dropped
+            .into_iter()
+            .filter(|p| p.parent() != Some(self.dir.as_path()))
+            .collect();
         if !dropped.is_empty() {
             actions.push(UiAction::Import(dropped));
         }
@@ -937,7 +944,16 @@ impl WorkspaceUi {
 
     fn card(&mut self, ui: &mut egui::Ui, rect: Rect, e: &Entry, actions: &mut Vec<UiAction>) {
         let id = ui.id().with(("karte", &e.path));
-        let resp = ui.interact(rect, id, Sense::click());
+        let resp = ui.interact(rect, id, Sense::click_and_drag());
+        if resp.drag_started() {
+            // drag the whole selection when the card belongs to it, else this card
+            let paths = if self.selected.contains(&e.path) {
+                self.selected.clone()
+            } else {
+                vec![e.path.clone()]
+            };
+            actions.push(UiAction::DragOut(paths));
+        }
         if self.scroll_to.as_ref() == Some(&e.path) {
             ui.scroll_to_rect(rect, None);
             self.scroll_to = None;
