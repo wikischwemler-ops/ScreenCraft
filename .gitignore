@@ -15,3 +15,6 @@
 .claude/settings.local.json
 
 .DS_Store
+
+# Lokale Testumgebung (Konfiguration, Testaufnahmen, Messprotokolle)
+/.lokal/

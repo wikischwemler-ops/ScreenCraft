@@ -107,3 +107,12 @@ Auf dem Build-Rechner fehlen die MSVC-C++-Werkzeuge. Die Toolchain `stable-x86_6
 
 ### ADR-05 Aufnahmemodus nur auf dem Bildschirm unter dem Mauszeiger
 Ein Overlay je Aufnahme auf genau einem Bildschirm vermeidet Probleme mit gemischten Skalierungen. Bereichsauswahl über Bildschirmgrenzen folgt später.
+
+### ADR-06 Ersatz-Crates für `windows-link` und `webbrowser`
+`windows-link` und `webbrowser` binden Windows-Bibliotheken per `raw-dylib`. Auf der GNU-Toolchain braucht das `dlltool` samt Assembler, der auf dem Build-Rechner fehlt. Eine MinGW-Installation wurde nicht vorgenommen. `vendor/windows-link` bindet stattdessen gegen die fertige Importbibliothek aus `windows_x86_64_gnu 0.52.6`. `vendor/webbrowser` öffnet http(s)-Adressen über den Explorer. Eingebunden über `[patch.crates-io]`. Fallen beide Gründe weg (MSVC-Toolchain oder vollständiges MinGW), können die Ersatz-Crates entfallen.
+
+### ADR-07 Fenster bleiben bestehen
+Hauptfenster und Auswahlfenster werden einmal angelegt und danach nur verborgen bzw. aus dem Bildschirm geschoben. Ein neues Fenster samt Grafikkontext kostete 350–450 ms je Aufnahme. Außerdem zeichnete egui ein Fenster nicht, das im selben Ablauf neu eingeblendet wurde. Messwerte: [performance.md](performance.md).
+
+### ADR-08 Eigenes Designsystem
+Dunkles Thema mit Indigo-Cyan-Akzent, Windows-Systemschrift Segoe UI zur Laufzeit, eigene Vektorsymbole im Code (`apps/screencraft/src/icons.rs`), dunkle Windows-11-Titelleiste über DWM. Keine Grafiken oder Texte des Referenzprodukts.
