@@ -26,8 +26,14 @@ All texts are our own words. Names, logos, end cards and upsell texts of the ref
 | VREQ-07 | done | Six quality levels, 12 to 60 frames per second |
 | VREQ-08 | done | Settings page and `[video]` in the configuration file |
 | VREQ-09 | done | System sound (with volume) and microphone, mixed |
-| VREQ-10 | stage-1 form | The video is selected in the library and opens in the default player |
-| VREQ-11 to VREQ-23 | open | Stages 2, 3 and open |
+| VREQ-10 | done | The video opens in the built-in player and starts playing |
+| VREQ-11 | done | Built-in player with sound, play/pause, time display, timeline, trim markers, keys, original size, delete |
+| VREQ-12 | done | Saving keeps only the part between the markers; the original stays |
+| VREQ-13 | done | "Export picture" saves the current frame as PNG |
+| VREQ-14 | done | Save as MP4 and save as GIF (10 fps, at most 800 px wide) |
+| VREQ-15, VREQ-16 | open | Format dialog with more formats |
+| VREQ-20 | done | "Normalize sound" when saving as MP4 |
+| VREQ-17 to VREQ-19, VREQ-21 to VREQ-23 | open | Includes subtitles (OQ-V2) |
 
 ## Stage 1: Recording
 
