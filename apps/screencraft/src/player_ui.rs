@@ -209,36 +209,89 @@ impl PlayerWindow {
                 ERect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
                 Color32::WHITE,
             );
-            // subtitle shown now, at the size it will have in the saved video
-            let pos = self.player.as_ref().map_or(0.0, |p| p.position());
-            if let Some(text) = subtitles::active(&self.subs, pos) {
-                let size = subtitles::font_size(self.info.height) * k;
-                let galley = ui.painter().layout(
-                    text,
-                    FontId::proportional(size),
-                    Color32::WHITE,
-                    r.width() * 0.95,
-                );
-                let pad = size * 0.4;
-                let bw = galley.size().x + 2.0 * pad;
-                let bh = galley.size().y + pad;
-                let b = ERect::from_min_size(
-                    Pos2::new(r.center().x - bw / 2.0, r.bottom() - bh - r.height() * 0.05),
-                    Vec2::new(bw, bh),
-                );
-                ui.painter()
-                    .rect_filled(b, 0.0, Color32::from_black_alpha(165));
-                ui.painter().galley(
-                    Pos2::new(b.center().x - galley.size().x / 2.0, b.top() + pad / 2.0),
-                    galley,
-                    Color32::WHITE,
-                );
-            }
         }
         // a click on the picture plays or pauses
         let resp = ui.interact(full, ui.id().with("pic"), Sense::click());
         if resp.clicked() {
             self.toggle();
+        }
+        if !self.original {
+            let k = (full.width() / tsize.x).min(full.height() / tsize.y);
+            let r = ERect::from_center_size(full.center(), tsize * k);
+            self.paint_subtitles(ui, r, k);
+        }
+    }
+
+    /// Subtitles over the picture, at the place and size they get in the saved
+    /// video. They can be dragged to a new place.
+    fn paint_subtitles(&mut self, ui: &mut egui::Ui, r: ERect, k: f32) {
+        let (pos, playing) = self
+            .player
+            .as_ref()
+            .map_or((0.0, false), |p| (p.position(), p.is_playing()));
+        let mut list = subtitles::shown(&self.subs, pos);
+        // the selected subtitle stays visible while it is being placed
+        if let Some(s) = self.sub_sel.filter(|s| *s < self.subs.len()) {
+            if !playing && !list.contains(&s) && !self.subs[s].text.trim().is_empty() {
+                list.push(s);
+            }
+        }
+        let mut moved = false;
+        for i in list {
+            let c = &self.subs[i];
+            let size = subtitles::font_size(self.info.height) * c.scale * k;
+            let galley = ui.painter().layout(
+                c.text.trim().to_string(),
+                FontId::proportional(size),
+                Color32::WHITE,
+                r.width() * 0.95,
+            );
+            let pad = size * 0.4;
+            let bw = galley.size().x + 2.0 * pad;
+            let bh = galley.size().y + pad;
+            let (ox, oy) = subtitles::box_origin(c, bw, bh, r.width(), r.height());
+            let b = ERect::from_min_size(r.min + Vec2::new(ox, oy), Vec2::new(bw, bh));
+            ui.painter()
+                .rect_filled(b, 0.0, Color32::from_black_alpha(165));
+            ui.painter().galley(
+                Pos2::new(b.center().x - galley.size().x / 2.0, b.top() + pad / 2.0),
+                galley,
+                Color32::WHITE,
+            );
+            let drag = ui
+                .interact(b, ui.id().with(("sub", i)), Sense::click_and_drag())
+                .on_hover_cursor(egui::CursorIcon::Grab)
+                .on_hover_text("Drag to move the text");
+            if self.sub_sel == Some(i) && self.subs_open {
+                ui.painter().rect_stroke(
+                    b.expand(2.0),
+                    2.0,
+                    Stroke::new(1.5_f32, Color32::from_rgb(80, 170, 255)),
+                    egui::StrokeKind::Outside,
+                );
+            }
+            if drag.drag_started() || drag.clicked() {
+                self.sub_sel = Some(i);
+                self.subs_open = true;
+            }
+            if drag.dragged() {
+                let d = drag.drag_delta();
+                let c = &mut self.subs[i];
+                c.x = (c.x + d.x / r.width()).clamp(0.0, 1.0);
+                c.y = (c.y + d.y / r.height()).clamp(0.0, 1.0);
+            }
+            if drag.drag_stopped() {
+                moved = true;
+            }
+        }
+        if moved {
+            self.store_subs();
+        }
+    }
+
+    fn store_subs(&mut self) {
+        if let Err(e) = subtitles::save(&self.path, &self.subs) {
+            self.message = Some((format!("Cannot save the subtitles: {e}"), true));
         }
     }
 
@@ -300,7 +353,7 @@ impl PlayerWindow {
 
     fn controls(&mut self, ui: &mut egui::Ui, res: &mut PlayerResult) {
         // the player always has the dark look, whatever the app look is
-        *ui.visuals_mut() = egui::Visuals::dark();
+        crisp_dark(ui);
         ui.visuals_mut().override_text_color = Some(Color32::from_gray(225));
         ui.visuals_mut().widgets.inactive.weak_bg_fill = PANEL;
         ui.visuals_mut().widgets.inactive.bg_fill = PANEL;
@@ -581,7 +634,7 @@ impl PlayerWindow {
 
     /// List of subtitles with start, end and text (saved next to the video at once).
     fn subtitle_editor(&mut self, ui: &mut egui::Ui) {
-        *ui.visuals_mut() = egui::Visuals::dark();
+        crisp_dark(ui);
         let pos = self.player.as_ref().map_or(0.0, |p| p.position());
         let mut changed = false;
         ui.horizontal(|ui| {
@@ -603,11 +656,11 @@ impl PlayerWindow {
                 .on_hover_text("New subtitle from the current position, 2 seconds long")
                 .clicked()
             {
-                self.subs.push(Cue {
-                    start: pos,
-                    end: (pos + 2.0).min(self.info.duration.max(pos + 0.1)),
-                    text: String::new(),
-                });
+                self.subs.push(Cue::new(
+                    pos,
+                    (pos + 2.0).min(self.info.duration.max(pos + 0.1)),
+                    "",
+                ));
                 self.subs.sort_by(|a, b| a.start.total_cmp(&b.start));
                 self.sub_sel = self
                     .subs
@@ -718,6 +771,64 @@ impl PlayerWindow {
                                 .on_hover_text("End")
                                 .changed();
                         });
+                        // sliders for start and end; dragging shows that picture
+                        let w = ui.available_width();
+                        for (label, value, tip) in [
+                            ("Start", &mut c.start, "Drag to set when the text appears"),
+                            ("End", &mut c.end, "Drag to set when the text disappears"),
+                        ] {
+                            ui.horizontal(|ui| {
+                                ui.add_sized([34.0, 18.0], egui::Label::new(label));
+                                ui.spacing_mut().slider_width = (w - 46.0).max(60.0);
+                                let s = ui
+                                    .add(
+                                        egui::Slider::new(value, 0.0..=dur.max(0.1))
+                                            .show_value(false)
+                                            .clamping(egui::SliderClamping::Always),
+                                    )
+                                    .on_hover_text(tip);
+                                if s.changed() {
+                                    changed = true;
+                                    self.sub_sel = Some(i);
+                                    if let Some(p) = &self.player {
+                                        p.pause();
+                                        p.seek(*value);
+                                    }
+                                }
+                            });
+                        }
+                        if selected {
+                            for (label, value, lo, hi, tip) in [
+                                (
+                                    "Left",
+                                    &mut c.x,
+                                    0.0,
+                                    1.0,
+                                    "Left – right place in the picture",
+                                ),
+                                (
+                                    "Top",
+                                    &mut c.y,
+                                    0.0,
+                                    1.0,
+                                    "Top – bottom place in the picture",
+                                ),
+                                ("Size", &mut c.scale, 0.4, 3.0, "Text size"),
+                            ] {
+                                ui.horizontal(|ui| {
+                                    ui.add_sized([34.0, 18.0], egui::Label::new(label));
+                                    ui.spacing_mut().slider_width = (w - 46.0).max(60.0);
+                                    changed |= ui
+                                        .add(
+                                            egui::Slider::new(value, lo..=hi)
+                                                .show_value(false)
+                                                .clamping(egui::SliderClamping::Always),
+                                        )
+                                        .on_hover_text(tip)
+                                        .changed();
+                                });
+                            }
+                        }
                         let te = ui.add(
                             egui::TextEdit::multiline(&mut c.text)
                                 .desired_rows(1)
@@ -742,9 +853,7 @@ impl PlayerWindow {
                     c.end = c.start + 0.1;
                 }
             }
-            if let Err(e) = subtitles::save(&self.path, &self.subs) {
-                self.message = Some((format!("Cannot save the subtitles: {e}"), true));
-            }
+            self.store_subs();
         }
     }
 
@@ -797,9 +906,7 @@ impl PlayerWindow {
             let r = player::frame_at(&src, pos).and_then(|f| {
                 let mut img = image::RgbaImage::from_raw(f.width, f.height, f.rgba)
                     .ok_or_else(|| anyhow::anyhow!("bad picture"))?;
-                if let Some(text) = subtitles::active(&cues, pos) {
-                    subtitles::burn(&mut img, &text);
-                }
+                subtitles::burn_all(&mut img, &cues, pos);
                 img.save(&dst)?;
                 Ok(dst)
             });
@@ -828,5 +935,20 @@ impl PlayerWindow {
             Err(e) if e.to_string().contains("cancelled") => ("Cancelled".into(), false),
             Err(e) => (format!("Failed: {e:#}"), true),
         });
+    }
+}
+
+/// Dark look with bright, high-contrast text, so labels and fields read sharply.
+fn crisp_dark(ui: &mut egui::Ui) {
+    let v = ui.visuals_mut();
+    *v = egui::Visuals::dark();
+    v.override_text_color = Some(Color32::from_gray(240));
+    v.extreme_bg_color = Color32::from_gray(12);
+    v.widgets.inactive.bg_fill = Color32::from_gray(58);
+    v.widgets.inactive.weak_bg_fill = Color32::from_gray(58);
+    v.widgets.hovered.weak_bg_fill = Color32::from_gray(78);
+    v.selection.bg_fill = Color32::from_rgb(0, 110, 200);
+    for font in ui.style_mut().text_styles.values_mut() {
+        font.size = font.size.max(14.5);
     }
 }
