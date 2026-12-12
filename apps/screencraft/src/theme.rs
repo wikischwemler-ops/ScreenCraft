@@ -27,15 +27,16 @@ struct Palette {
     danger: Color32,
 }
 
-/// Light: white surfaces on soft grey, one warm accent.
+/// Light: soft, slightly dimmed surfaces on grey (easier on the eyes than pure
+/// white), one warm accent.
 const LIGHT: Palette = Palette {
-    bg: Color32::from_rgb(234, 235, 238),
-    panel: Color32::from_rgb(248, 248, 250),
-    surface: Color32::from_rgb(255, 255, 255),
-    surface_hi: Color32::from_rgb(241, 242, 245),
-    hover: Color32::from_rgb(232, 234, 238),
-    border: Color32::from_rgb(220, 222, 228),
-    text: Color32::from_rgb(30, 32, 36),
+    bg: Color32::from_rgb(222, 224, 228),
+    panel: Color32::from_rgb(236, 237, 240),
+    surface: Color32::from_rgb(245, 246, 248),
+    surface_hi: Color32::from_rgb(232, 234, 238),
+    hover: Color32::from_rgb(224, 226, 231),
+    border: Color32::from_rgb(208, 211, 217),
+    text: Color32::from_rgb(22, 24, 28),
     muted: Color32::from_rgb(100, 106, 118),
     faint: Color32::from_rgb(150, 155, 166),
     accent: Color32::from_rgb(234, 96, 24),
