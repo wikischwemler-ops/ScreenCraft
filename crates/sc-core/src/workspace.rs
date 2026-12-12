@@ -62,6 +62,78 @@ pub fn list(dir: &Path) -> Result<Vec<Entry>> {
     Ok(out)
 }
 
+/// Time span of the library filter, by capture time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Period {
+    #[default]
+    All,
+    Today,
+    Yesterday,
+    /// Since Monday of the current week.
+    Week,
+    /// Since the first day of the current month.
+    Month,
+    /// Before the current month.
+    Older,
+}
+
+impl Period {
+    pub const ALL: [Period; 6] = [
+        Period::All,
+        Period::Today,
+        Period::Yesterday,
+        Period::Week,
+        Period::Month,
+        Period::Older,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Period::All => "All",
+            Period::Today => "Today",
+            Period::Yesterday => "Yesterday",
+            Period::Week => "This week",
+            Period::Month => "This month",
+            Period::Older => "Older",
+        }
+    }
+
+    /// Whether a capture taken at `taken` (local time) lies in the span, seen from `today`.
+    pub fn contains(self, taken: chrono::NaiveDate, today: chrono::NaiveDate) -> bool {
+        use chrono::Datelike;
+        let monday =
+            today - chrono::Duration::days(i64::from(today.weekday().num_days_from_monday()));
+        let first = today.with_day(1).unwrap_or(today);
+        match self {
+            Period::All => true,
+            Period::Today => taken == today,
+            Period::Yesterday => Some(taken) == today.pred_opt(),
+            Period::Week => taken >= monday && taken <= today,
+            Period::Month => taken >= first && taken <= today,
+            Period::Older => taken < first,
+        }
+    }
+}
+
+/// Local calendar day of a time.
+pub fn local_day(t: SystemTime) -> chrono::NaiveDate {
+    chrono::DateTime::<chrono::Local>::from(t).date_naive()
+}
+
+/// Filter by name and time span (REQ-12).
+pub fn filter_in<'a>(
+    entries: &'a [Entry],
+    text: &str,
+    period: Period,
+    today: chrono::NaiveDate,
+) -> Vec<&'a Entry> {
+    let m = Matcher::new(text);
+    entries
+        .iter()
+        .filter(|e| m.matches(&e.name) && period.contains(local_day(e.taken), today))
+        .collect()
+}
+
 /// Filter by part of the name, case-insensitive (REQ-12).
 pub fn filter<'a>(entries: &'a [Entry], text: &str) -> Vec<&'a Entry> {
     let m = Matcher::new(text);
@@ -263,6 +335,29 @@ mod tests {
         let names: Vec<_> = list(&t.0).unwrap().into_iter().map(|e| e.name).collect();
         assert_eq!(names, ["b.PNG", "a.png"]);
         assert!(list(&t.0.join("missing")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn periods_by_calendar_day() {
+        let d = |y, m, day| chrono::NaiveDate::from_ymd_opt(y, m, day).unwrap();
+        // Friday, 11 December 2026
+        let today = d(2026, 12, 11);
+        assert!(Period::All.contains(d(2001, 1, 1), today));
+        assert!(Period::Today.contains(today, today));
+        assert!(!Period::Today.contains(d(2026, 12, 10), today));
+        assert!(Period::Yesterday.contains(d(2026, 12, 10), today));
+        assert!(!Period::Yesterday.contains(today, today));
+        // the week starts on Monday, 7 December
+        assert!(Period::Week.contains(d(2026, 12, 7), today));
+        assert!(!Period::Week.contains(d(2026, 12, 6), today));
+        assert!(Period::Month.contains(d(2026, 12, 1), today));
+        assert!(!Period::Month.contains(d(2026, 11, 30), today));
+        assert!(Period::Older.contains(d(2026, 11, 30), today));
+        assert!(!Period::Older.contains(d(2026, 12, 1), today));
+        // on a Monday "this week" is just today
+        let monday = d(2026, 12, 7);
+        assert!(Period::Week.contains(monday, monday));
+        assert!(!Period::Week.contains(d(2026, 12, 6), monday));
     }
 
     #[test]
