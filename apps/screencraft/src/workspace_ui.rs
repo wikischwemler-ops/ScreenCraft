@@ -1302,8 +1302,12 @@ impl WorkspaceUi {
         let mut chips: Vec<Chip> = Vec::new();
         for k in workspace::Kind::ALL {
             let n = named.iter().filter(|e| k.contains(&e.path)).count();
-            // plain text: tiny icons in a chip only look smeared
-            chips.push((k.label(), &[], kind_now == k, n, Some(k), None));
+            let icons: &'static [Icon] = match k {
+                workspace::Kind::All => &[Icon::Images, Icon::Video],
+                workspace::Kind::Images => &[Icon::Images],
+                workspace::Kind::Videos => &[Icon::Video],
+            };
+            chips.push((k.label(), icons, kind_now == k, n, Some(k), None));
         }
         for p in workspace::Period::ALL {
             let n = days.iter().filter(|d| p.contains(**d, today)).count();
@@ -1321,7 +1325,7 @@ impl WorkspaceUi {
                 let galley =
                     ui.painter()
                         .layout_no_wrap(text.clone(), theme::font(12.5), theme::text());
-                let icon_w = icons.len() as f32 * 17.0;
+                let icon_w = icons.len() as f32 * 18.0;
                 let size = Vec2::new(galley.size().x + 22.0 + icon_w, 26.0);
                 let (r, resp) = ui.allocate_exact_size(size, Sense::click());
                 let (bg, fg) = if on {
@@ -1343,8 +1347,9 @@ impl WorkspaceUi {
                     );
                 }
                 for (i, icon) in icons.iter().enumerate() {
-                    let c = Pos2::new(r.left() + 18.0 + i as f32 * 17.0, r.center().y);
-                    icons::paint_at(ui.painter(), c, 15.0, *icon, fg);
+                    // whole pixels, so the thin lines stay sharp
+                    let c = Pos2::new(r.left() + 18.0 + i as f32 * 18.0, r.center().y).round();
+                    icons::paint_at(ui.painter(), c, 16.0, *icon, fg);
                 }
                 ui.painter().text(
                     Pos2::new(r.center().x + icon_w / 2.0, r.center().y),
@@ -1910,8 +1915,7 @@ fn section(ui: &mut egui::Ui, text: &str) {
     ui.label(
         egui::RichText::new(text)
             .font(theme::strong(11.0))
-            .color(theme::faint())
-            .extra_letter_spacing(1.2),
+            .color(theme::faint()),
     );
     ui.add_space(2.0);
 }
