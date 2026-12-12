@@ -12,6 +12,7 @@ pub mod hotkeys;
 pub mod instance;
 pub mod print;
 pub mod style;
+pub mod thumbnail;
 pub mod tray_pin;
 pub mod windows_list;
 

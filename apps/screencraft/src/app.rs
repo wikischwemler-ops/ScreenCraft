@@ -422,6 +422,16 @@ impl ScreenCraftApp {
                 }
             }),
             UiAction::Edit(paths) => {
+                // videos play in the default player, images open in the editor
+                let (videos, paths): (Vec<PathBuf>, Vec<PathBuf>) = paths
+                    .into_iter()
+                    .partition(|p| sc_core::workspace::is_video(p));
+                for v in videos {
+                    if let Err(e) = open::that_detached(&v) {
+                        self.ws
+                            .set_status(format!("Cannot play the video: {e}"), true);
+                    }
+                }
                 for path in paths {
                     if let Some(e) = self.editors.iter_mut().find(|e| e.path == path) {
                         e.focus();
@@ -438,6 +448,14 @@ impl ScreenCraftApp {
                         ctx.request_repaint();
                     });
                 }
+            }
+            UiAction::Copy(path) | UiAction::SaveAs(path) | UiAction::Qr(path)
+                if sc_core::workspace::is_video(&path) =>
+            {
+                self.ws.set_status(
+                    "Not available for videos; drag the video out to copy it".into(),
+                    true,
+                );
             }
             UiAction::Copy(path) => jobs::spawn(&self.tx, ctx, move || {
                 match image::open(&path)

@@ -24,7 +24,6 @@
 - **Fast and light.** Starts in well under half a second; 61 to 77 ms from key press to selection frame. Lives quietly in the tray.
 - **Private by design.** Makes no network connections. Your captures stay in your folder.
 - **Everything is free.** No trial, no pro tier, no watermark.
-- **Screenshots only.** ScreenCraft makes still images. It has **no video or screen recording** function, on purpose.
 
 ## Annotate like a pro
 

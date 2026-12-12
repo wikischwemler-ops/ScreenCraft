@@ -22,13 +22,57 @@ pub struct Entry {
     pub size: u64,
 }
 
+/// Video extensions shown by the main window (played in the default player).
+pub const VIDEO_EXTENSIONS: [&str; 7] = ["mp4", "webm", "mkv", "avi", "mov", "wmv", "m4v"];
+
+pub fn is_video(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+impl Entry {
+    pub fn is_video(&self) -> bool {
+        is_video(&self.path)
+    }
+}
+
+/// Kind of files shown in the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Kind {
+    #[default]
+    All,
+    Images,
+    Videos,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 3] = [Kind::All, Kind::Images, Kind::Videos];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::All => "Images & videos",
+            Kind::Images => "Images",
+            Kind::Videos => "Videos",
+        }
+    }
+
+    pub fn contains(self, path: &Path) -> bool {
+        match self {
+            Kind::All => true,
+            Kind::Images => !is_video(path),
+            Kind::Videos => is_video(path),
+        }
+    }
+}
+
 pub fn is_image(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-/// All images in the folder, newest first (REQ-12).
+/// All images and videos in the folder, newest first (REQ-12).
 pub fn list(dir: &Path) -> Result<Vec<Entry>> {
     let mut out = Vec::new();
     let rd = match std::fs::read_dir(dir) {
@@ -39,7 +83,7 @@ pub fn list(dir: &Path) -> Result<Vec<Entry>> {
     for entry in rd.flatten() {
         let path = entry.path();
         let Ok(meta) = entry.metadata() else { continue };
-        if !meta.is_file() || !is_image(&path) {
+        if !meta.is_file() || !(is_image(&path) || is_video(&path)) {
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -120,17 +164,22 @@ pub fn local_day(t: SystemTime) -> chrono::NaiveDate {
     chrono::DateTime::<chrono::Local>::from(t).date_naive()
 }
 
-/// Filter by name and time span (REQ-12).
+/// Filter by name, kind and time span (REQ-12).
 pub fn filter_in<'a>(
     entries: &'a [Entry],
     text: &str,
+    kind: Kind,
     period: Period,
     today: chrono::NaiveDate,
 ) -> Vec<&'a Entry> {
     let m = Matcher::new(text);
     entries
         .iter()
-        .filter(|e| m.matches(&e.name) && period.contains(local_day(e.taken), today))
+        .filter(|e| {
+            m.matches(&e.name)
+                && kind.contains(&e.path)
+                && period.contains(local_day(e.taken), today)
+        })
         .collect()
 }
 
@@ -273,11 +322,12 @@ pub fn cleanup_candidates(entries: &[Entry], keep_last: u32) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Copies image files into the storage folder without overwriting existing ones (REQ-13).
+/// Copies image and video files into the storage folder without overwriting existing
+/// ones (REQ-13).
 pub fn import_files(dir: &Path, files: &[PathBuf]) -> Result<Vec<PathBuf>> {
     std::fs::create_dir_all(dir)?;
     let mut out = Vec::new();
-    for f in files.iter().filter(|f| is_image(f)) {
+    for f in files.iter().filter(|f| is_image(f) || is_video(f)) {
         let stem = f
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
@@ -335,6 +385,29 @@ mod tests {
         let names: Vec<_> = list(&t.0).unwrap().into_iter().map(|e| e.name).collect();
         assert_eq!(names, ["b.PNG", "a.png"]);
         assert!(list(&t.0.join("missing")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn videos_are_listed_and_filtered_by_kind() {
+        let t = Tmp::new("kind");
+        RgbaImage::new(2, 2)
+            .save(t.0.join("SC_2026-12-11_10-00-00.png"))
+            .unwrap();
+        std::fs::write(t.0.join("SC_2026-12-11_11-00-00.mp4"), b"video").unwrap();
+        std::fs::write(t.0.join("notes.txt"), b"x").unwrap();
+        let all = list(&t.0).unwrap();
+        assert_eq!(all.len(), 2);
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        let names = |k: Kind| -> Vec<String> {
+            filter_in(&all, "", k, Period::All, today)
+                .into_iter()
+                .map(|e| e.name.clone())
+                .collect()
+        };
+        assert_eq!(names(Kind::Videos), ["SC_2026-12-11_11-00-00.mp4"]);
+        assert_eq!(names(Kind::Images), ["SC_2026-12-11_10-00-00.png"]);
+        assert_eq!(names(Kind::All).len(), 2);
+        assert!(all[0].is_video());
     }
 
     #[test]
