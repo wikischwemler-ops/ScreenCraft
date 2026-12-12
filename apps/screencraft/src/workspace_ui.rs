@@ -1247,12 +1247,13 @@ impl WorkspaceUi {
         });
     }
 
-    /// Filter chips: images or videos (once there are videos) and the time span
+    /// Filter chips: images or videos and the time span
     /// (All, Today, Yesterday, This week, This month, Older), each with its number
     /// of files (with the search text applied).
     fn period_chips(&mut self, ui: &mut egui::Ui) {
         type Chip = (
             &'static str,
+            &'static [Icon],
             bool,
             usize,
             Option<workspace::Kind>,
@@ -1261,28 +1262,30 @@ impl WorkspaceUi {
         let today = chrono::Local::now().date_naive();
         let named = workspace::filter(&self.entries, &self.filter);
         let kind_now = self.window.kind;
-        let show_kind = named.iter().any(|e| e.is_video()) || kind_now != workspace::Kind::All;
         let days: Vec<chrono::NaiveDate> = named
             .iter()
             .filter(|e| kind_now.contains(&e.path))
             .map(|e| workspace::local_day(e.taken))
             .collect();
         let mut chips: Vec<Chip> = Vec::new();
-        if show_kind {
-            for k in workspace::Kind::ALL {
-                let n = named.iter().filter(|e| k.contains(&e.path)).count();
-                chips.push((k.label(), kind_now == k, n, Some(k), None));
-            }
+        for k in workspace::Kind::ALL {
+            let n = named.iter().filter(|e| k.contains(&e.path)).count();
+            let icons: &'static [Icon] = match k {
+                workspace::Kind::All => &[Icon::Images, Icon::Video],
+                workspace::Kind::Images => &[Icon::Images],
+                workspace::Kind::Videos => &[Icon::Video],
+            };
+            chips.push((k.label(), icons, kind_now == k, n, Some(k), None));
         }
         for p in workspace::Period::ALL {
             let n = days.iter().filter(|d| p.contains(**d, today)).count();
-            chips.push((p.label(), self.window.period == p, n, None, Some(p)));
+            chips.push((p.label(), &[], self.window.period == p, n, None, Some(p)));
         }
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-            for (label, on, n, kind, period) in chips {
-                if show_kind && period == Some(workspace::Period::All) {
+            for (label, icons, on, n, kind, period) in chips {
+                if period == Some(workspace::Period::All) {
                     // gap between the kind and the time chips
                     ui.add_space(14.0);
                 }
@@ -1290,7 +1293,8 @@ impl WorkspaceUi {
                 let galley =
                     ui.painter()
                         .layout_no_wrap(text.clone(), theme::font(12.5), theme::text());
-                let size = Vec2::new(galley.size().x + 22.0, 26.0);
+                let icon_w = icons.len() as f32 * 17.0;
+                let size = Vec2::new(galley.size().x + 22.0 + icon_w, 26.0);
                 let (r, resp) = ui.allocate_exact_size(size, Sense::click());
                 let (bg, fg) = if on {
                     (theme::accent(), Color32::WHITE)
@@ -1310,8 +1314,12 @@ impl WorkspaceUi {
                         StrokeKind::Inside,
                     );
                 }
+                for (i, icon) in icons.iter().enumerate() {
+                    let c = Pos2::new(r.left() + 18.0 + i as f32 * 17.0, r.center().y);
+                    icons::paint_at(ui.painter(), c, 15.0, *icon, fg);
+                }
                 ui.painter().text(
-                    r.center(),
+                    Pos2::new(r.center().x + icon_w / 2.0, r.center().y),
                     Align2::CENTER_CENTER,
                     text,
                     theme::font(12.5),
