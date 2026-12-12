@@ -13,7 +13,7 @@ All texts are our own words. Names, logos, end cards and upsell texts of the ref
 | 3 | Mouse effects, webcam, level control, metadata, sound normalization | VREQ-17 to VREQ-22 |
 | Open | Subtitles, automatic blurring, watermark, joining videos, crash recovery | VREQ-23 |
 
-## Status (version 0.6.0)
+## Status (version 0.6.1)
 
 | Requirement | Status | Note |
 |---|---|---|
