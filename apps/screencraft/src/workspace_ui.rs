@@ -1302,12 +1302,8 @@ impl WorkspaceUi {
         let mut chips: Vec<Chip> = Vec::new();
         for k in workspace::Kind::ALL {
             let n = named.iter().filter(|e| k.contains(&e.path)).count();
-            let icons: &'static [Icon] = match k {
-                workspace::Kind::All => &[Icon::Images, Icon::Video],
-                workspace::Kind::Images => &[Icon::Images],
-                workspace::Kind::Videos => &[Icon::Video],
-            };
-            chips.push((k.label(), icons, kind_now == k, n, Some(k), None));
+            // plain text: tiny icons in a chip only look smeared
+            chips.push((k.label(), &[], kind_now == k, n, Some(k), None));
         }
         for p in workspace::Period::ALL {
             let n = days.iter().filter(|d| p.contains(**d, today)).count();

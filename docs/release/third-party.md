@@ -4,6 +4,8 @@ Generated from `cargo metadata` for the target x86_64-pc-windows-gnu (as of 0.1.
 
 Also in the repository: `vendor/windows-link` and `vendor/webbrowser` (our own replacement crates, MIT OR Apache-2.0, see ADR-06).
 
+`vendor/egui_glow` is egui_glow 0.31.1 (MIT OR Apache-2.0, https://github.com/emilk/egui) with one change: a smaller coverage boost for text glyphs (gamma 0.8 instead of 0.55), so text looks sharper.
+
 | Crate | Version | License | Source |
 |---|---|---|---|
 | ab_glyph | 0.2.32 | Apache-2.0 | https://github.com/alexheretic/ab-glyph |
