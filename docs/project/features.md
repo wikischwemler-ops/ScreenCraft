@@ -59,7 +59,7 @@ Groups marked **optional** are in scope but low priority; they are only worth bu
 | Capture notification popup | A small popup near the tray confirms the capture and offers quick actions. | Missing | ScreenCraft shows nothing after capture by design; toasts only inside the main window. |
 | Start with Windows | Launch automatically at sign-in. | Done | Tray menu and installer option. |
 | No administrator rights | Install and run as a normal user. | Done | Per-user installer. |
-| Portable use | Run without installation, e.g. from a USB stick. | Partial | ZIP exists, but the configuration is still stored in the user profile. |
+| Portable use | Run without installation, e.g. from a USB stick. | Not offered | Since 0.6.0 releases ship the installer only (user decision 2026-12-12). |
 | Single instance | A second start activates the running instance instead of starting again. | Done | |
 | Hotkey conflict handling | Detect or work around other tools that grab PrintScreen. | Partial | Known gap; documented workaround only. |
 | Command line capture | Start captures with region and target file from scripts. | Missing | |
