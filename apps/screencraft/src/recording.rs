@@ -157,7 +157,6 @@ impl Recording {
             .with_position([outer.x as f32 / s, outer.y as f32 / s])
             .with_inner_size([outer.w as f32 / s, outer.h as f32 / s])
             .with_decorations(false)
-            .with_transparent(true)
             .with_always_on_top()
             .with_taskbar(false)
             .with_mouse_passthrough(true)

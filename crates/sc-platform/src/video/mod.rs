@@ -13,6 +13,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub mod audio;
+pub mod player;
 
 /// What to record and where to.
 #[derive(Debug, Clone)]
@@ -263,7 +264,7 @@ mod imp {
         }
     }
 
-    struct Writer {
+    pub(super) struct Writer {
         sink: IMFSinkWriter,
         stream: u32,
         frame_len: u32,
@@ -299,6 +300,19 @@ mod imp {
 
     impl Writer {
         fn open(o: &RecordOptions, r: Rect, with_audio: bool) -> Result<Writer> {
+            Writer::open_raw(&o.path, r.w, r.h, o.fps, o.bitrate, with_audio)
+        }
+
+        /// MP4 writer for BGRA frames (top-down) and optional PCM16 stereo sound.
+        pub(super) fn open_raw(
+            path: &std::path::Path,
+            w: u32,
+            h: u32,
+            fps: u32,
+            bitrate: u32,
+            with_audio: bool,
+        ) -> Result<Writer> {
+            let r = Rect::new(0, 0, w, h);
             // SAFETY: Media Foundation calls with valid arguments; MFStartup done by caller.
             unsafe {
                 let mut attrs: Option<IMFAttributes> = None;
@@ -306,13 +320,13 @@ mod imp {
                 let attrs = attrs.context("no attributes")?;
                 attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
                 attrs.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4)?;
-                let path = HSTRING::from(o.path.as_os_str());
+                let path = HSTRING::from(path.as_os_str());
                 let sink = MFCreateSinkWriterFromURL(&path, None, &attrs)
                     .context("cannot create the video file")?;
-                let out = video_type(&MFVideoFormat_H264, r.w, r.h, o.fps)?;
-                out.SetUINT32(&MF_MT_AVG_BITRATE, o.bitrate)?;
+                let out = video_type(&MFVideoFormat_H264, r.w, r.h, fps)?;
+                out.SetUINT32(&MF_MT_AVG_BITRATE, bitrate)?;
                 let stream = sink.AddStream(&out)?;
-                let input = video_type(&MFVideoFormat_RGB32, r.w, r.h, o.fps)?;
+                let input = video_type(&MFVideoFormat_RGB32, r.w, r.h, fps)?;
                 // positive stride: rows are top-down
                 input.SetUINT32(&MF_MT_DEFAULT_STRIDE, r.w * 4)?;
                 sink.SetInputMediaType(stream, &input, None)
@@ -336,7 +350,7 @@ mod imp {
             }
         }
 
-        fn write(&self, px: &[u8], time: i64, dur: i64) -> Result<()> {
+        pub(super) fn write(&self, px: &[u8], time: i64, dur: i64) -> Result<()> {
             // SAFETY: the buffer is locked while copying exactly `frame_len` bytes.
             unsafe {
                 let buf = MFCreateMemoryBuffer(self.frame_len)?;
@@ -355,7 +369,7 @@ mod imp {
         }
 
         /// Writes PCM16 stereo samples starting at `time`.
-        fn write_audio(&self, pcm: &[u8], time: i64, dur: i64) -> Result<()> {
+        pub(super) fn write_audio(&self, pcm: &[u8], time: i64, dur: i64) -> Result<()> {
             let Some(stream) = self.audio else {
                 return Ok(());
             };
@@ -379,7 +393,7 @@ mod imp {
             }
         }
 
-        fn finish(self) -> Result<()> {
+        pub(super) fn finish(self) -> Result<()> {
             // SAFETY: finalizes the file; the writer is not used afterwards.
             unsafe { self.sink.Finalize().context("cannot finish the video file") }
         }
