@@ -78,6 +78,7 @@ impl Recording {
 
         match &self.state {
             Some(State::Countdown(at, _)) => {
+                self.frame(ctx, s);
                 let left = at.saturating_duration_since(Instant::now()).as_secs_f32();
                 let n = left.ceil().max(1.0) as u32;
                 let c = pt(
@@ -145,60 +146,85 @@ impl Recording {
         req
     }
 
-    /// Dashed red frame just outside the region: four thin click-through windows.
+    /// Dashed red frame just outside the region: one transparent, click-through
+    /// window around the region (left out of the video like the other windows).
     fn frame(&self, ctx: &egui::Context, s: f32) {
         let r = self.rect;
         let t = 3;
-        let strips = [
-            Rect::new(r.x - t, r.y - t, r.w + 2 * t as u32, t as u32),
-            Rect::new(r.x - t, r.bottom(), r.w + 2 * t as u32, t as u32),
-            Rect::new(r.x - t, r.y, t as u32, r.h),
-            Rect::new(r.right(), r.y, t as u32, r.h),
-        ];
-        for (i, q) in strips.iter().enumerate() {
-            let b = egui::ViewportBuilder::default()
-                .with_title(format!("{RECORDING_TITLE} frame"))
-                .with_position([q.x as f32 / s, q.y as f32 / s])
-                .with_inner_size([q.w as f32 / s, q.h as f32 / s])
-                .with_decorations(false)
-                .with_always_on_top()
-                .with_taskbar(false)
-                .with_mouse_passthrough(true)
-                .with_resizable(false);
-            let horizontal = i < 2;
-            ctx.show_viewport_immediate(
-                egui::ViewportId::from_hash_of(("sc-rec-frame", i)),
-                b,
-                |ctx, _| {
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE.fill(Color32::from_rgb(20, 20, 20)))
-                        .show(ctx, |ui| {
-                            let rr = ui.max_rect();
-                            let (len, dash) = if horizontal {
-                                (rr.width(), 10.0)
-                            } else {
-                                (rr.height(), 10.0)
-                            };
-                            let mut p = 0.0;
-                            while p < len {
-                                let seg = if horizontal {
+        let outer = Rect::new(r.x - t, r.y - t, r.w + 2 * t as u32, r.h + 2 * t as u32);
+        let b = egui::ViewportBuilder::default()
+            .with_title(format!("{RECORDING_TITLE} frame"))
+            .with_position([outer.x as f32 / s, outer.y as f32 / s])
+            .with_inner_size([outer.w as f32 / s, outer.h as f32 / s])
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_always_on_top()
+            .with_taskbar(false)
+            .with_mouse_passthrough(true)
+            .with_resizable(false);
+        let tw = t as f32 / s;
+        ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("sc-rec-frame"),
+            b,
+            |ctx, _| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| {
+                        let rr = ui.max_rect();
+                        let p = ui.painter();
+                        let dark = Color32::from_rgb(20, 20, 20);
+                        let dash: f32 = 10.0;
+                        // top and bottom
+                        for y in [rr.top(), rr.bottom() - tw] {
+                            p.rect_filled(
+                                ERect::from_min_size(
+                                    Pos2::new(rr.left(), y),
+                                    Vec2::new(rr.width(), tw),
+                                ),
+                                0.0,
+                                dark,
+                            );
+                            let mut x = 0.0;
+                            while x < rr.width() {
+                                let w = dash.min(rr.width() - x);
+                                p.rect_filled(
                                     ERect::from_min_size(
-                                        Pos2::new(rr.left() + p, rr.top()),
-                                        Vec2::new(dash, rr.height()),
-                                    )
-                                } else {
-                                    ERect::from_min_size(
-                                        Pos2::new(rr.left(), rr.top() + p),
-                                        Vec2::new(rr.width(), dash),
-                                    )
-                                };
-                                ui.painter().rect_filled(seg, 0.0, RED);
-                                p += dash * 2.0;
+                                        Pos2::new(rr.left() + x, y),
+                                        Vec2::new(w, tw),
+                                    ),
+                                    0.0,
+                                    RED,
+                                );
+                                x += dash * 2.0;
                             }
-                        });
-                },
-            );
-        }
+                        }
+                        // left and right
+                        for x in [rr.left(), rr.right() - tw] {
+                            p.rect_filled(
+                                ERect::from_min_size(
+                                    Pos2::new(x, rr.top()),
+                                    Vec2::new(tw, rr.height()),
+                                ),
+                                0.0,
+                                dark,
+                            );
+                            let mut y = 0.0;
+                            while y < rr.height() {
+                                let h = dash.min(rr.height() - y);
+                                p.rect_filled(
+                                    ERect::from_min_size(
+                                        Pos2::new(x, rr.top() + y),
+                                        Vec2::new(tw, h),
+                                    ),
+                                    0.0,
+                                    RED,
+                                );
+                                y += dash * 2.0;
+                            }
+                        }
+                    });
+            },
+        );
     }
 
     /// Control window outside the region (inside if there is no room).
