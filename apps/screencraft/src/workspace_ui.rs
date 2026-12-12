@@ -66,6 +66,9 @@ struct WindowState {
     /// Maximized on the monitor of `pos`.
     #[serde(default)]
     maximized: bool,
+    /// Time span shown in the library.
+    #[serde(default)]
+    period: workspace::Period,
 }
 
 impl Default for WindowState {
@@ -75,6 +78,7 @@ impl Default for WindowState {
             pos: None,
             size: None,
             maximized: false,
+            period: workspace::Period::All,
         }
     }
 }
@@ -643,7 +647,8 @@ impl WorkspaceUi {
     }
 
     fn visible_entries(&self) -> Vec<Entry> {
-        workspace::filter(&self.entries, &self.filter)
+        let today = chrono::Local::now().date_naive();
+        workspace::filter_in(&self.entries, &self.filter, self.window.period, today)
             .into_iter()
             .cloned()
             .collect()
@@ -891,7 +896,9 @@ impl WorkspaceUi {
                         widgets::search_field(ui, &mut self.filter, sw);
                     });
                 });
-                ui.add_space(14.0);
+                ui.add_space(10.0);
+                self.period_chips(ui);
+                ui.add_space(12.0);
 
                 let list = self.visible_entries();
                 if list.is_empty() {
@@ -1205,6 +1212,65 @@ impl WorkspaceUi {
         });
     }
 
+    /// Time filter: All, Today, Yesterday, This week, This month, Older, each with
+    /// its number of captures (with the search text applied).
+    fn period_chips(&mut self, ui: &mut egui::Ui) {
+        let today = chrono::Local::now().date_naive();
+        let named = workspace::filter(&self.entries, &self.filter);
+        let days: Vec<chrono::NaiveDate> = named
+            .iter()
+            .map(|e| workspace::local_day(e.taken))
+            .collect();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+            for p in workspace::Period::ALL {
+                let n = days.iter().filter(|d| p.contains(**d, today)).count();
+                let on = self.window.period == p;
+                let text = format!("{}  {n}", p.label());
+                let galley =
+                    ui.painter()
+                        .layout_no_wrap(text.clone(), theme::font(12.5), theme::text());
+                let size = Vec2::new(galley.size().x + 22.0, 26.0);
+                let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+                let hovered = resp.hovered();
+                let (bg, fg) = if on {
+                    (theme::accent(), Color32::WHITE)
+                } else if hovered {
+                    (theme::surface_hi(), theme::text())
+                } else {
+                    (
+                        theme::surface(),
+                        if n == 0 {
+                            theme::muted()
+                        } else {
+                            theme::text()
+                        },
+                    )
+                };
+                ui.painter().rect_filled(r, 13.0, bg);
+                if !on {
+                    ui.painter().rect_stroke(
+                        r,
+                        13.0,
+                        egui::Stroke::new(1.0_f32, theme::border()),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                ui.painter().text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    text,
+                    theme::font(12.5),
+                    fg,
+                );
+                if resp.clicked() && !on {
+                    self.window.period = p;
+                    self.save_window_state();
+                }
+            }
+        });
+    }
+
     fn empty_state(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
         let searching = !self.entries.is_empty();
         ui.vertical_centered(|ui| {
@@ -1221,7 +1287,14 @@ impl WorkspaceUi {
             ui.ctx().request_repaint();
             ui.add_space(22.0);
             let (title, text) = if searching {
-                ("Nothing matches", "Try another search term.")
+                (
+                    "Nothing matches",
+                    if self.window.period == workspace::Period::All {
+                        "Try another search term."
+                    } else {
+                        "Try another search term or time span, for example All."
+                    },
+                )
             } else {
                 ("Capture your first screenshot", "Grab a region, a window or the whole screen. It lands here, ready to annotate and share.")
             };
