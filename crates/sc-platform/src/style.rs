@@ -126,7 +126,7 @@ pub fn exclude_recording_windows() {
     }
 }
 
-/// Cuts the window down to a 3-pixel border, so the inside is not covered at all:
+/// Cuts the window down to a 2-pixel border, so the inside is not covered at all:
 /// what is recorded stays visible and clicks and drags reach the windows below.
 #[cfg(windows)]
 fn frame_shape(hwnd: windows::Win32::Foundation::HWND) {
@@ -135,7 +135,7 @@ fn frame_shape(hwnd: windows::Win32::Foundation::HWND) {
         CombineRgn, CreateRectRgn, DeleteObject, GetWindowRgnBox, SetWindowRgn, RGN_DIFF,
     };
     use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
-    const T: i32 = 3;
+    const T: i32 = 2;
     // SAFETY: GDI regions are created, combined and handed to the window, which owns
     // the outer one afterwards; the inner one is deleted here.
     unsafe {
