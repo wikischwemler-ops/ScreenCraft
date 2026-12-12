@@ -588,7 +588,7 @@ impl PlayerWindow {
             ui.label(egui::RichText::new("Subtitles").strong().size(15.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .small_button("✕")
+                    .small_button("Close")
                     .on_hover_text("Close the list")
                     .clicked()
                 {
