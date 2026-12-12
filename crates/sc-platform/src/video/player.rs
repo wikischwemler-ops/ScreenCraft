@@ -242,9 +242,7 @@ pub fn save_gif(
         next = start + k * step;
         let mut img = RgbaImage::from_raw(f.width, f.height, f.rgba.clone())
             .ok_or_else(|| anyhow::anyhow!("bad frame"))?;
-        if let Some(text) = subtitles::active(cues, f.time) {
-            subtitles::burn(&mut img, &text);
-        }
+        subtitles::burn_all(&mut img, cues, f.time);
         if f.width > max_width && max_width > 0 {
             let h = (f.height as u64 * max_width as u64 / f.width as u64).max(1) as u32;
             img =
@@ -861,14 +859,13 @@ mod imp {
                     }
                 }
                 bgra.clear();
-                match subtitles::active(cues, f.time) {
-                    Some(text) => {
-                        let mut img = image::RgbaImage::from_raw(f.width, f.height, f.rgba.clone())
-                            .context("bad frame")?;
-                        subtitles::burn(&mut img, &text);
-                        bgra.extend_from_slice(img.as_raw());
-                    }
-                    None => bgra.extend_from_slice(&f.rgba),
+                if subtitles::shown(cues, f.time).is_empty() {
+                    bgra.extend_from_slice(&f.rgba);
+                } else {
+                    let mut img = image::RgbaImage::from_raw(f.width, f.height, f.rgba.clone())
+                        .context("bad frame")?;
+                    subtitles::burn_all(&mut img, cues, f.time);
+                    bgra.extend_from_slice(img.as_raw());
                 }
                 for px in bgra.as_chunks_mut::<4>().0 {
                     px.swap(0, 2);
