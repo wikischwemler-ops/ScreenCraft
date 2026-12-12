@@ -105,7 +105,11 @@ pub fn exclude_recording_windows() {
             }
             let mut buf = [0u16; 64];
             let n = GetWindowTextW(hwnd, &mut buf).max(0) as usize;
-            if String::from_utf16_lossy(&buf[..n]).starts_with(RECORDING_TITLE) {
+            let title = String::from_utf16_lossy(&buf[..n]);
+            if title.starts_with(RECORDING_TITLE) && title.ends_with(" frame") {
+                frame_shape(hwnd);
+            }
+            if title.starts_with(RECORDING_TITLE) {
                 let mut cur = 0u32;
                 let _ = GetWindowDisplayAffinity(hwnd, &mut cur);
                 if cur != WDA_EXCLUDEFROMCAPTURE.0 {
@@ -119,6 +123,40 @@ pub fn exclude_recording_windows() {
     unsafe {
         let own = GetCurrentProcessId() as isize;
         let _ = EnumWindows(Some(cb), LPARAM(own));
+    }
+}
+
+/// Cuts the window down to a 3-pixel border, so the inside is not covered at all:
+/// what is recorded stays visible and clicks and drags reach the windows below.
+#[cfg(windows)]
+fn frame_shape(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{
+        CombineRgn, CreateRectRgn, DeleteObject, GetWindowRgnBox, SetWindowRgn, RGN_DIFF,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    const T: i32 = 3;
+    // SAFETY: GDI regions are created, combined and handed to the window, which owns
+    // the outer one afterwards; the inner one is deleted here.
+    unsafe {
+        let mut wr = RECT::default();
+        if GetWindowRect(hwnd, &mut wr).is_err() {
+            return;
+        }
+        let (w, h) = (wr.right - wr.left, wr.bottom - wr.top);
+        if w <= 2 * T || h <= 2 * T {
+            return;
+        }
+        let mut b = RECT::default();
+        let kind = GetWindowRgnBox(hwnd, &mut b);
+        if kind.0 != 0 && b.right - b.left == w && b.bottom - b.top == h {
+            return; // already shaped for this size
+        }
+        let outer = CreateRectRgn(0, 0, w, h);
+        let inner = CreateRectRgn(T, T, w - T, h - T);
+        CombineRgn(outer, outer, inner, RGN_DIFF);
+        let _ = DeleteObject(inner);
+        SetWindowRgn(hwnd, outer, true);
     }
 }
 

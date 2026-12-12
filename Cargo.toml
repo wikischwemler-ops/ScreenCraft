@@ -13,7 +13,7 @@ thiserror = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "webp", "ico"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "webp", "ico", "gif"] }
 tiny-skia = "0.11"
 ab_glyph = "0.2"
 rqrr = { version = "0.8", default-features = false }

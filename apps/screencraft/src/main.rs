@@ -10,6 +10,7 @@ mod integration;
 mod jobs;
 mod measure;
 mod overlay;
+mod player_ui;
 mod recording;
 mod settings_ui;
 mod theme;
