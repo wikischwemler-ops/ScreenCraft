@@ -64,6 +64,7 @@ pub struct ScreenCraftApp {
     main_visible: bool,
     overlay: Overlay,
     editors: Vec<Editor>,
+    players: Vec<crate::player_ui::PlayerWindow>,
     last_region: Option<Rect>,
     delayed_until: Option<Instant>,
     /// Capture that starts as soon as the main window is hidden.
@@ -142,6 +143,7 @@ impl ScreenCraftApp {
             main_visible: !start_hidden,
             overlay: Overlay::new(),
             editors: Vec::new(),
+            players: Vec::new(),
             last_region: None,
             delayed_until: None,
             pending: None,
@@ -409,6 +411,20 @@ impl ScreenCraftApp {
         }
     }
 
+    /// Opens a video in the built-in player (or brings its window to the front).
+    fn open_player(&mut self, path: PathBuf, autoplay: bool) {
+        if let Some(p) = self.players.iter_mut().find(|p| p.path == path) {
+            p.focus();
+            return;
+        }
+        match crate::player_ui::PlayerWindow::open(path, autoplay) {
+            Ok(p) => self.players.push(p),
+            Err(e) => self
+                .ws
+                .set_status(format!("Cannot play the video: {e:#}"), true),
+        }
+    }
+
     /// Stops the recording, shows the video in the library and opens the preview.
     fn finish_recording(&mut self, _ctx: &egui::Context) {
         let Some(rec) = self.recording.take() else {
@@ -427,10 +443,7 @@ impl ScreenCraftApp {
                     .unwrap_or_default();
                 self.ws.set_status(format!("{name} saved"), false);
                 if self.config.video.preview {
-                    if let Err(e) = open::that_detached(&path) {
-                        self.ws
-                            .set_status(format!("Cannot play the video: {e}"), true);
-                    }
+                    self.open_player(path.clone(), true);
                 }
                 // the player takes the focus, so the docked window would close again at once
                 if show && !self.config.video.preview {
@@ -533,15 +546,12 @@ impl ScreenCraftApp {
                 }
             }),
             UiAction::Edit(paths) => {
-                // videos play in the default player, images open in the editor
+                // videos open in the built-in player, images in the editor
                 let (videos, paths): (Vec<PathBuf>, Vec<PathBuf>) = paths
                     .into_iter()
                     .partition(|p| sc_core::workspace::is_video(p));
                 for v in videos {
-                    if let Err(e) = open::that_detached(&v) {
-                        self.ws
-                            .set_status(format!("Cannot play the video: {e}"), true);
-                    }
+                    self.open_player(v, false);
                 }
                 for path in paths {
                     if let Some(e) = self.editors.iter_mut().find(|e| e.path == path) {
@@ -807,6 +817,23 @@ impl eframe::App for ScreenCraftApp {
             }
         } else {
             self.ws.mark_hidden();
+        }
+
+        let mut changed = None;
+        let mut refresh = false;
+        self.players.retain_mut(|p| {
+            let r = p.show(ctx);
+            if let Some(s) = r.saved {
+                changed = Some(s);
+            }
+            refresh |= r.deleted;
+            r.keep
+        });
+        if let Some(path) = changed {
+            self.ws.refresh();
+            self.ws.select_only(path);
+        } else if refresh {
+            self.ws.refresh();
         }
 
         let mut saved = false;
