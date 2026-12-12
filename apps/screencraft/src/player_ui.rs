@@ -4,6 +4,7 @@
 
 use crate::egui::{self, Color32, FontId, Pos2, Rect as ERect, Sense, Stroke, Vec2};
 use crate::theme;
+use sc_core::subtitles::{self, Cue};
 use sc_platform::video::player::{self, Info, Player, Progress};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -54,11 +55,15 @@ pub struct PlayerWindow {
     grab: Option<Grab>,
     focus: bool,
     autoplay: bool,
+    subs: Vec<Cue>,
+    subs_open: bool,
+    sub_sel: Option<usize>,
 }
 
 impl PlayerWindow {
     pub fn open(path: PathBuf, autoplay: bool) -> anyhow::Result<PlayerWindow> {
         let player = Player::open(&path)?;
+        let path_for_subs = path.clone();
         let info = player.info();
         Ok(PlayerWindow {
             id: egui::ViewportId::from_hash_of(("sc-player", &path)),
@@ -75,6 +80,9 @@ impl PlayerWindow {
             grab: None,
             focus: true,
             autoplay,
+            subs: subtitles::load(&path_for_subs),
+            subs_open: false,
+            sub_sel: None,
         })
     }
 
@@ -157,6 +165,17 @@ impl PlayerWindow {
                     .inner_margin(egui::Margin::symmetric(14, 8)),
             )
             .show(ctx, |ui| self.controls(ui, &mut res));
+        if self.subs_open {
+            egui::SidePanel::right("player-subs")
+                .exact_width(400.0)
+                .resizable(false)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(BG)
+                        .inner_margin(egui::Margin::symmetric(10, 8)),
+                )
+                .show(ctx, |ui| self.subtitle_editor(ui));
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(Color32::BLACK))
             .show(ctx, |ui| self.picture(ui));
@@ -190,6 +209,31 @@ impl PlayerWindow {
                 ERect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
                 Color32::WHITE,
             );
+            // subtitle shown now, at the size it will have in the saved video
+            let pos = self.player.as_ref().map_or(0.0, |p| p.position());
+            if let Some(text) = subtitles::active(&self.subs, pos) {
+                let size = subtitles::font_size(self.info.height) * k;
+                let galley = ui.painter().layout(
+                    text,
+                    FontId::proportional(size),
+                    Color32::WHITE,
+                    r.width() * 0.95,
+                );
+                let pad = size * 0.4;
+                let bw = galley.size().x + 2.0 * pad;
+                let bh = galley.size().y + pad;
+                let b = ERect::from_min_size(
+                    Pos2::new(r.center().x - bw / 2.0, r.bottom() - bh - r.height() * 0.05),
+                    Vec2::new(bw, bh),
+                );
+                ui.painter()
+                    .rect_filled(b, 0.0, Color32::from_black_alpha(165));
+                ui.painter().galley(
+                    Pos2::new(b.center().x - galley.size().x / 2.0, b.top() + pad / 2.0),
+                    galley,
+                    Color32::WHITE,
+                );
+            }
         }
         // a click on the picture plays or pauses
         let resp = ui.interact(full, ui.id().with("pic"), Sense::click());
@@ -273,6 +317,21 @@ impl PlayerWindow {
                 .clicked()
             {
                 self.export_picture(pos);
+            }
+            ui.add_space(12.0);
+            let label = if self.subs.is_empty() {
+                "💬  Subtitles".to_string()
+            } else {
+                format!("💬  Subtitles ({})", self.subs.len())
+            };
+            if ui
+                .selectable_label(self.subs_open, label)
+                .on_hover_text(
+                    "Lay text over the video for a chosen time; it is burned in when you save",
+                )
+                .clicked()
+            {
+                self.subs_open = !self.subs_open;
             }
             ui.add_space(12.0);
             ui.add_enabled(
@@ -407,7 +466,12 @@ impl PlayerWindow {
                     .clicked()
                 {
                     self.player = None; // release the file first
-                    match sc_core::workspace::delete(std::slice::from_ref(&self.path)) {
+                    let mut files = vec![self.path.clone()];
+                    let srt = subtitles::sidecar(&self.path);
+                    if srt.exists() {
+                        files.push(srt);
+                    }
+                    match sc_core::workspace::delete(&files) {
                         Ok(()) => {
                             res.deleted = true;
                             res.keep = false;
@@ -515,6 +579,175 @@ impl PlayerWindow {
         }
     }
 
+    /// List of subtitles with start, end and text (saved next to the video at once).
+    fn subtitle_editor(&mut self, ui: &mut egui::Ui) {
+        *ui.visuals_mut() = egui::Visuals::dark();
+        let pos = self.player.as_ref().map_or(0.0, |p| p.position());
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Subtitles").strong().size(15.0));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .small_button("✕")
+                    .on_hover_text("Close the list")
+                    .clicked()
+                {
+                    self.subs_open = false;
+                }
+            });
+        });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button("➕ Add here")
+                .on_hover_text("New subtitle from the current position, 2 seconds long")
+                .clicked()
+            {
+                self.subs.push(Cue {
+                    start: pos,
+                    end: (pos + 2.0).min(self.info.duration.max(pos + 0.1)),
+                    text: String::new(),
+                });
+                self.subs.sort_by(|a, b| a.start.total_cmp(&b.start));
+                self.sub_sel = self
+                    .subs
+                    .iter()
+                    .position(|c| c.start == pos && c.text.is_empty());
+                changed = true;
+            }
+            let sel = self.sub_sel.filter(|i| *i < self.subs.len());
+            ui.add_enabled_ui(sel.is_some(), |ui| {
+                if ui
+                    .button("Start = position")
+                    .on_hover_text("The selected subtitle starts at the current position")
+                    .clicked()
+                {
+                    if let Some(c) = sel.and_then(|i| self.subs.get_mut(i)) {
+                        c.start = pos;
+                        if c.end <= c.start {
+                            c.end = c.start + 2.0;
+                        }
+                        changed = true;
+                    }
+                }
+                if ui
+                    .button("End = position")
+                    .on_hover_text("The selected subtitle ends at the current position")
+                    .clicked()
+                {
+                    if let Some(c) = sel.and_then(|i| self.subs.get_mut(i)) {
+                        c.end = pos.max(c.start + 0.1);
+                        changed = true;
+                    }
+                }
+                if ui
+                    .button("🗑 Delete")
+                    .on_hover_text("Delete the selected subtitle")
+                    .clicked()
+                {
+                    if let Some(i) = sel {
+                        self.subs.remove(i);
+                        self.sub_sel = None;
+                        changed = true;
+                    }
+                }
+            });
+        });
+        ui.add_space(6.0);
+        if self.subs.is_empty() {
+            ui.label(
+                egui::RichText::new(
+                    "Go to the place in the video, click \"Add here\" and type the text. It shows during playback and is burned into saved MP4 and GIF files.",
+                )
+                .color(Color32::from_gray(160)),
+            );
+        }
+        let fmt = |v: f64, _r: std::ops::RangeInclusive<usize>| subtitles::srt_time(v);
+        let parse = |s: &str| {
+            let s = s.trim().replace(',', ".");
+            let mut sec = 0.0;
+            for part in s.split(':') {
+                sec = sec * 60.0 + part.trim().parse::<f64>().ok()?;
+            }
+            Some(sec)
+        };
+        let dur = self.info.duration;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for (i, c) in self.subs.iter_mut().enumerate() {
+                let selected = self.sub_sel == Some(i);
+                let frame = egui::Frame::NONE
+                    .fill(if selected {
+                        Color32::from_rgb(40, 70, 105)
+                    } else {
+                        PANEL
+                    })
+                    .corner_radius(6.0)
+                    .inner_margin(egui::Margin::same(6));
+                let resp = frame
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if ui
+                                .selectable_label(selected, format!("{}", i + 1))
+                                .on_hover_text("Select and jump to the start")
+                                .clicked()
+                            {
+                                self.sub_sel = Some(i);
+                                if let Some(p) = &self.player {
+                                    p.seek(c.start);
+                                }
+                            }
+                            changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut c.start)
+                                        .range(0.0..=dur)
+                                        .speed(0.02)
+                                        .custom_formatter(fmt)
+                                        .custom_parser(parse),
+                                )
+                                .on_hover_text("Start")
+                                .changed();
+                            ui.label("–");
+                            changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut c.end)
+                                        .range(0.0..=dur)
+                                        .speed(0.02)
+                                        .custom_formatter(fmt)
+                                        .custom_parser(parse),
+                                )
+                                .on_hover_text("End")
+                                .changed();
+                        });
+                        let te = ui.add(
+                            egui::TextEdit::multiline(&mut c.text)
+                                .desired_rows(1)
+                                .desired_width(f32::INFINITY)
+                                .hint_text("Text"),
+                        );
+                        if te.gained_focus() {
+                            self.sub_sel = Some(i);
+                        }
+                        changed |= te.changed();
+                    })
+                    .response;
+                if resp.clicked() {
+                    self.sub_sel = Some(i);
+                }
+                ui.add_space(4.0);
+            }
+        });
+        if changed {
+            for c in &mut self.subs {
+                if c.end <= c.start {
+                    c.end = c.start + 0.1;
+                }
+            }
+            if let Err(e) = subtitles::save(&self.path, &self.subs) {
+                self.message = Some((format!("Cannot save the subtitles: {e}"), true));
+            }
+        }
+    }
+
     fn target(&self, ext: &str) -> PathBuf {
         let dir = self
             .path
@@ -531,15 +764,16 @@ impl PlayerWindow {
         }
         let (src, start, end, normalize) =
             (self.path.clone(), self.start, self.end, self.normalize);
+        let cues = self.subs.clone();
         let dst = self.target(if gif { "gif" } else { "mp4" });
         let progress = Progress::default();
         let pr = progress.clone();
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let r = if gif {
-                player::save_gif(&src, &dst, start, end, 10, 800, &pr)
+                player::save_gif(&src, &dst, start, end, 10, 800, &cues, &pr)
             } else {
-                player::save_mp4(&src, &dst, start, end, normalize, &pr)
+                player::save_mp4(&src, &dst, start, end, normalize, &cues, &pr)
             };
             if r.is_err() {
                 let _ = std::fs::remove_file(&dst);
@@ -557,11 +791,15 @@ impl PlayerWindow {
     fn export_picture(&mut self, pos: f64) {
         let src = self.path.clone();
         let dst = self.target("png");
+        let cues = self.subs.clone();
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let r = player::frame_at(&src, pos).and_then(|f| {
-                let img = image::RgbaImage::from_raw(f.width, f.height, f.rgba)
+                let mut img = image::RgbaImage::from_raw(f.width, f.height, f.rgba)
                     .ok_or_else(|| anyhow::anyhow!("bad picture"))?;
+                if let Some(text) = subtitles::active(&cues, pos) {
+                    subtitles::burn(&mut img, &text);
+                }
                 img.save(&dst)?;
                 Ok(dst)
             });
