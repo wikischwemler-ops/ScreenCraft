@@ -69,9 +69,13 @@ struct WindowState {
     /// Time span shown in the library.
     #[serde(default)]
     period: workspace::Period,
-    /// Images, videos or both.
-    #[serde(default)]
+    /// Images, videos or both; every opening of the window starts with images.
+    #[serde(skip, default = "images_only")]
     kind: workspace::Kind,
+}
+
+fn images_only() -> workspace::Kind {
+    workspace::Kind::Images
 }
 
 impl Default for WindowState {
@@ -82,7 +86,7 @@ impl Default for WindowState {
             size: None,
             maximized: false,
             period: workspace::Period::All,
-            kind: workspace::Kind::All,
+            kind: workspace::Kind::Images,
         }
     }
 }
@@ -328,6 +332,9 @@ impl WorkspaceUi {
     pub fn mark_hidden(&mut self) {
         if self.shown {
             self.shown = false;
+            // the next opening shows images again
+            self.window.kind = workspace::Kind::Images;
+            self.window_saved.kind = workspace::Kind::Images;
             self.had_focus = false;
             self.focus_frames = 0;
             if self.window_changed.is_some() {
