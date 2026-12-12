@@ -778,8 +778,8 @@ impl PlayerWindow {
                             ("End", &mut c.end, "Drag to set when the text disappears"),
                         ] {
                             ui.horizontal(|ui| {
-                                ui.add_sized([34.0, 18.0], egui::Label::new(label));
-                                ui.spacing_mut().slider_width = (w - 46.0).max(60.0);
+                                ui.add_sized([44.0, 18.0], egui::Label::new(label));
+                                ui.spacing_mut().slider_width = (w - 56.0).max(60.0);
                                 let s = ui
                                     .add(
                                         egui::Slider::new(value, 0.0..=dur.max(0.1))
@@ -800,14 +800,14 @@ impl PlayerWindow {
                         if selected {
                             for (label, value, lo, hi, tip) in [
                                 (
-                                    "Left",
+                                    "Pos X",
                                     &mut c.x,
                                     0.0,
                                     1.0,
                                     "Left – right place in the picture",
                                 ),
                                 (
-                                    "Top",
+                                    "Pos Y",
                                     &mut c.y,
                                     0.0,
                                     1.0,
@@ -816,8 +816,8 @@ impl PlayerWindow {
                                 ("Size", &mut c.scale, 0.4, 3.0, "Text size"),
                             ] {
                                 ui.horizontal(|ui| {
-                                    ui.add_sized([34.0, 18.0], egui::Label::new(label));
-                                    ui.spacing_mut().slider_width = (w - 46.0).max(60.0);
+                                    ui.add_sized([44.0, 18.0], egui::Label::new(label));
+                                    ui.spacing_mut().slider_width = (w - 56.0).max(60.0);
                                     changed |= ui
                                         .add(
                                             egui::Slider::new(value, lo..=hi)
