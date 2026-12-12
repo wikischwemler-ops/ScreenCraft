@@ -787,12 +787,19 @@ mod imp {
         )?;
         let total = (end - start).max(0.001);
         let result = (|| -> Result<()> {
+            // The sink writer blocks when one stream runs far ahead of the other,
+            // so sound and pictures are written in time order: the sound is decoded
+            // first (it is small) and written in step with the frames.
+            let mut sound: VecDeque<(i64, Vec<u8>, i64)> = VecDeque::new();
             if info.has_audio {
                 let a = AudioReader::open(src)?;
                 let gain = if normalize {
                     seek(&a.reader, start)?;
                     let mut peak = 0i32;
                     while let Some((t0, s)) = a.next()? {
+                        if progress.cancelled() {
+                            bail!("cancelled");
+                        }
                         if t0 >= end {
                             break;
                         }
@@ -827,7 +834,7 @@ mod imp {
                     let n = (part.len() / CHANNELS as usize) as u64;
                     let t = (written as f64 / RATE as f64 * 1e7) as i64;
                     let d = (n as f64 / RATE as f64 * 1e7) as i64;
-                    w.write_audio(&bytes, t, d)?;
+                    sound.push_back((t, bytes, d));
                     written += n;
                 }
             }
@@ -837,16 +844,25 @@ mod imp {
                 if progress.cancelled() {
                     bail!("cancelled");
                 }
+                let t = ((f.time - start) * 1e7) as i64;
+                // sound up to a little past this frame
+                while sound.front().is_some_and(|s| s.0 <= t + 2_000_000) {
+                    if let Some((st, b, d)) = sound.pop_front() {
+                        w.write_audio(&b, st, d)?;
+                    }
+                }
                 bgra.clear();
                 bgra.extend_from_slice(&f.rgba);
                 for px in bgra.as_chunks_mut::<4>().0 {
                     px.swap(0, 2);
                 }
-                let t = ((f.time - start) * 1e7) as i64;
                 w.write(&bgra, t, frame_dur)?;
                 progress.set(f.time - start, total);
                 Ok(())
             })?;
+            for (st, b, d) in sound.drain(..) {
+                w.write_audio(&b, st, d)?;
+            }
             Ok(())
         })();
         match result {

@@ -27,7 +27,9 @@ fn main() -> anyhow::Result<()> {
         .unwrap()
         .save(out.join("pl_frame.png"))?;
     let pr = Progress::default();
-    player::save_mp4(&src, &out.join("pl_cut.mp4"), 1.0, 4.0, true, &pr)?;
+    let t0 = std::time::Instant::now();
+    player::save_mp4(&src, &out.join("pl_cut.mp4"), 0.0, i.duration, true, &pr)?;
+    println!("mp4 whole video in {:.1} s", t0.elapsed().as_secs_f64());
     println!("mp4 ok");
     player::save_gif(&src, &out.join("pl_cut.gif"), 1.0, 3.0, 10, 800, &pr)?;
     println!("gif ok");
