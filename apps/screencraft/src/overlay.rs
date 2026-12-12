@@ -22,8 +22,19 @@ use std::time::Instant;
 pub enum OverlayOutcome {
     Running,
     Cancelled,
-    Captured { image: RgbaImage, rect: Rect },
+    Captured {
+        image: RgbaImage,
+        rect: Rect,
+    },
     Color(String),
+    /// Video mode: start recording with these choices.
+    Record(crate::video_setup::Setup),
+}
+
+/// Video mode state: settings and, once a region is chosen, the setup step.
+struct VideoMode {
+    cfg: sc_core::config::VideoConfig,
+    setup: Option<crate::video_setup::Setup>,
 }
 
 /// Red like the documented highlight of the reference product (user request).
@@ -49,6 +60,7 @@ pub struct Overlay {
     show_help: bool,
     t0: Instant,
     logged: bool,
+    video: Option<VideoMode>,
 }
 
 impl Overlay {
@@ -70,7 +82,20 @@ impl Overlay {
             show_help: false,
             t0: Instant::now(),
             logged: true,
+            video: None,
         }
+    }
+
+    /// Capture mode for a video: the region stays adjustable afterwards.
+    pub fn begin_video(
+        &mut self,
+        ctx: &egui::Context,
+        cfg: sc_core::config::VideoConfig,
+        t0: Instant,
+    ) -> Result<()> {
+        self.begin(ctx, false, t0)?;
+        self.video = Some(VideoMode { cfg, setup: None });
+        Ok(())
     }
 
     pub fn is_active(&self) -> bool {
@@ -116,6 +141,7 @@ impl Overlay {
         self.include_cursor = include_cursor;
         self.windows = windows;
         self.drag = None;
+        self.video = None;
         self.t0 = t0;
         self.logged = false;
         self.active = true;
@@ -231,6 +257,9 @@ impl Overlay {
         let Some(mon) = self.monitors.get(index).copied() else {
             return OverlayOutcome::Running;
         };
+        if self.video.as_ref().is_some_and(|v| v.setup.is_some()) {
+            return self.ui_video(ctx, mon);
+        }
         let mut outcome = OverlayOutcome::Running;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
@@ -391,13 +420,19 @@ impl Overlay {
                 if let Some((cx, cy)) = self.cursor {
                     if mon.rect.contains(cx, cy) {
                         let p = to_pt(cx, cy) + Vec2::splat(0.5 / k);
+                        // full-width crosshair: dark halo plus light line, visible on any background
+                        let halo =
+                            Stroke::new(3.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 110));
                         let line = Stroke::new(
                             1.0_f32,
-                            Color32::from_rgba_unmultiplied(255, 255, 255, 150),
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 220),
                         );
-                        painter.hline(full.x_range(), p.y, line);
-                        painter.vline(p.x, full.y_range(), line);
-                        self.magnifier(painter, full, p, (cx, cy), &tex);
+                        for s in [halo, line] {
+                            painter.hline(full.x_range(), p.y, s);
+                            painter.vline(p.x, full.y_range(), s);
+                        }
+                        let size_of = selection.map(|r| (r.w, r.h));
+                        self.magnifier(painter, full, p, (cx, cy), &tex, size_of);
                         if self.show_help {
                             help(painter, full);
                         }
@@ -413,10 +448,128 @@ impl Overlay {
                     let rect = dragged.or_else(|| self.cursor.map(|(x, y)| self.target_at(x, y)));
                     self.drag = None;
                     if let Some(r) = rect.and_then(|r| r.intersect(&self.desk)) {
-                        outcome = OverlayOutcome::Captured {
-                            image: self.crop(r),
-                            rect: r,
-                        };
+                        let displays: Vec<Rect> = self.monitors.iter().map(|m| m.rect).collect();
+                        if let Some(v) = &mut self.video {
+                            v.setup = Some(crate::video_setup::Setup::new(r, &displays, &v.cfg));
+                        } else {
+                            outcome = OverlayOutcome::Captured {
+                                image: self.crop(r),
+                                rect: r,
+                            };
+                        }
+                    }
+                }
+            });
+        outcome
+    }
+
+    /// Setup step of the video mode on one monitor (VREQ-02, VREQ-03).
+    fn ui_video(&mut self, ctx: &egui::Context, mon: Monitor) -> OverlayOutcome {
+        use crate::video_setup::{BarAction, Setup};
+        let mut outcome = OverlayOutcome::Running;
+        let desk = self.desk;
+        let Some(tex) = self.tex_plain.clone() else {
+            return OverlayOutcome::Cancelled;
+        };
+        let (esc, secondary) = ctx.input(|i| {
+            (
+                i.key_pressed(egui::Key::Escape),
+                i.pointer.secondary_clicked(),
+            )
+        });
+        if esc || secondary {
+            return OverlayOutcome::Cancelled;
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| {
+                let full = ui.max_rect();
+                let k = mon.rect.w as f32 / full.width().max(1.0);
+                let to_desk = |p: Pos2| -> (i32, i32) {
+                    (
+                        mon.rect.x + ((p.x - full.left()) * k).floor() as i32,
+                        mon.rect.y + ((p.y - full.top()) * k).floor() as i32,
+                    )
+                };
+                let to_pt = |x: i32, y: i32| {
+                    Pos2::new(
+                        full.left() + (x - mon.rect.x) as f32 / k,
+                        full.top() + (y - mon.rect.y) as f32 / k,
+                    )
+                };
+                let (dw, dh) = (desk.w as f32, desk.h as f32);
+                let uv_of = |r: Rect| {
+                    ERect::from_min_max(
+                        Pos2::new((r.x - desk.x) as f32 / dw, (r.y - desk.y) as f32 / dh),
+                        Pos2::new(
+                            (r.right() - desk.x) as f32 / dw,
+                            (r.bottom() - desk.y) as f32 / dh,
+                        ),
+                    )
+                };
+                let resp = ui.allocate_rect(full, Sense::click_and_drag());
+                let Some(setup) = self.video.as_mut().and_then(|v| v.setup.as_mut()) else {
+                    return;
+                };
+                let painter = ui.painter().clone();
+                painter.image(tex.id(), full, uv_of(mon.rect), Color32::from_gray(80));
+                let region = setup.region;
+                let r = ERect::from_min_max(
+                    to_pt(region.x, region.y),
+                    to_pt(region.right(), region.bottom()),
+                );
+                if let Some(part) = region.intersect(&mon.rect) {
+                    let pr = ERect::from_min_max(
+                        to_pt(part.x, part.y),
+                        to_pt(part.right(), part.bottom()),
+                    );
+                    painter.image(tex.id(), pr, uv_of(part), Color32::WHITE);
+                }
+                setup.paint_frame(&painter, r);
+
+                // dragging handles, moving, or drawing a new region
+                let tol = (8.0 * k) as i32;
+                if let Some(p) = resp
+                    .hover_pos()
+                    .or_else(|| ctx.input(|i| i.pointer.latest_pos()))
+                {
+                    let d = to_desk(p);
+                    if let Some((g, _, _)) = setup.grip {
+                        ctx.set_cursor_icon(Setup::cursor_for(g));
+                    } else if let Some(g) = setup.grip_at(d.0, d.1, tol) {
+                        ctx.set_cursor_icon(Setup::cursor_for(g));
+                    }
+                }
+                if resp.drag_started() {
+                    if let Some(p) = ctx.input(|i| i.pointer.press_origin()) {
+                        let d = to_desk(p);
+                        let g = setup
+                            .grip_at(d.0, d.1, tol)
+                            .unwrap_or(crate::video_setup::Grip::Edges(false, false, true, true));
+                        if setup.grip_at(d.0, d.1, tol).is_none() {
+                            // new region from the press point
+                            setup.region = Rect::new(d.0, d.1, 2, 2);
+                        }
+                        setup.grip = Some((g, d, setup.region));
+                    }
+                }
+                if resp.dragged() {
+                    if let Some(p) = ctx.input(|i| i.pointer.latest_pos()) {
+                        setup.drag_to(to_desk(p), desk);
+                    }
+                }
+                if resp.drag_stopped() {
+                    setup.grip = None;
+                }
+
+                // toolbar on the monitor that holds the bottom centre of the region
+                let anchor = (region.x + region.w as i32 / 2, region.bottom() - 1);
+                if mon.rect.contains(anchor.0, anchor.1) && setup.grip.is_none() {
+                    let bar = Setup::bar_rect(r, full);
+                    match setup.bar(ui, bar, full, desk) {
+                        BarAction::Record => outcome = OverlayOutcome::Record(setup.clone()),
+                        BarAction::Cancel => outcome = OverlayOutcome::Cancelled,
+                        BarAction::None => {}
                     }
                 }
             });
@@ -430,7 +583,8 @@ impl Overlay {
             .unwrap_or(0)
     }
 
-    /// Magnifier with 11x zoom, coordinates and color value (REQ-04, REQ-11).
+    /// Round magnifier with pixel grid and a ruler crosshair, plus coordinates,
+    /// colour and size of what would be captured (REQ-04, REQ-11).
     fn magnifier(
         &self,
         painter: &egui::Painter,
@@ -438,45 +592,105 @@ impl Overlay {
         p: Pos2,
         px: (i32, i32),
         tex: &egui::TextureHandle,
+        size_of: Option<(u32, u32)>,
     ) {
-        let cells = 15.0;
-        let size = 165.0;
-        let mut origin = p + Vec2::new(26.0, 26.0);
+        let cells = 17.0_f32;
+        let size = 170.0_f32;
+        let gap = 28.0;
+        let mut origin = p + Vec2::new(gap, gap);
         if origin.x + size > full.right() {
-            origin.x = p.x - 26.0 - size;
+            origin.x = p.x - gap - size;
         }
-        if origin.y + size + 40.0 > full.bottom() {
-            origin.y = p.y - 26.0 - size - 40.0;
+        if origin.y + size + 46.0 > full.bottom() {
+            origin.y = p.y - gap - size - 46.0;
         }
         let r = ERect::from_min_size(origin, Vec2::splat(size));
+        let c = r.center();
+        let radius = size / 2.0;
         let half = cells / 2.0;
         let (dw, dh) = (self.desk.w as f32, self.desk.h as f32);
         let (cx, cy) = (
             (px.0 - self.desk.x) as f32 + 0.5,
             (px.1 - self.desk.y) as f32 + 0.5,
         );
-        let uv = ERect::from_min_max(
-            Pos2::new((cx - half) / dw, (cy - half) / dh),
-            Pos2::new((cx + half) / dw, (cy + half) / dh),
-        );
-        painter.rect_filled(r.expand(3.0), 8.0, Color32::from_rgb(19, 22, 29));
-        painter.image(tex.id(), r, uv, Color32::WHITE);
+        let uv = |dx: f32, dy: f32| Pos2::new((cx + dx * half) / dw, (cy + dy * half) / dh);
+
+        // dark ring, then the magnified pixels as a round textured fan
+        painter.circle_filled(c, radius + 5.0, Color32::from_rgb(19, 22, 29));
+        let mut mesh = egui::Mesh::with_texture(tex.id());
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: c,
+            uv: uv(0.0, 0.0),
+            color: Color32::WHITE,
+        });
+        let steps = 72_u32;
+        for i in 0..=steps {
+            let a = i as f32 / steps as f32 * std::f32::consts::TAU;
+            let (dx, dy) = (a.cos(), a.sin());
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: c + Vec2::new(dx, dy) * radius,
+                uv: uv(dx, dy),
+                color: Color32::WHITE,
+            });
+            if i > 0 {
+                mesh.add_triangle(0, i, i + 1);
+            }
+        }
+        painter.add(egui::Shape::mesh(mesh));
+
+        // faint pixel grid inside the circle
         let cell = size / cells;
-        let center = ERect::from_center_size(r.center(), Vec2::splat(cell));
+        let grid = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 70));
+        for i in 1..cells as i32 {
+            let o = -radius + i as f32 * cell;
+            let w = (radius * radius - o * o).max(0.0).sqrt();
+            painter.line_segment([c + Vec2::new(o, -w), c + Vec2::new(o, w)], grid);
+            painter.line_segment([c + Vec2::new(-w, o), c + Vec2::new(w, o)], grid);
+        }
+
+        // ruler crosshair: lines up to the centre pixel, a tick per pixel, long every 5
+        let cross = Stroke::new(1.5_f32, FRAME);
+        let hc = cell / 2.0;
+        for (a, b) in [
+            (Vec2::new(-radius, 0.0), Vec2::new(-hc, 0.0)),
+            (Vec2::new(hc, 0.0), Vec2::new(radius, 0.0)),
+            (Vec2::new(0.0, -radius), Vec2::new(0.0, -hc)),
+            (Vec2::new(0.0, hc), Vec2::new(0.0, radius)),
+        ] {
+            painter.line_segment([c + a, c + b], cross);
+        }
+        for k in 1..=(half as i32) {
+            let d = k as f32 * cell;
+            let len = if k % 5 == 0 { 7.0 } else { 3.5 };
+            for s in [-1.0_f32, 1.0] {
+                let x = c.x + s * d;
+                painter.line_segment([Pos2::new(x, c.y - len), Pos2::new(x, c.y + len)], cross);
+                let y = c.y + s * d;
+                painter.line_segment([Pos2::new(c.x - len, y), Pos2::new(c.x + len, y)], cross);
+            }
+        }
         painter.rect_stroke(
-            center,
+            ERect::from_center_size(c, Vec2::splat(cell)),
             0.0,
-            Stroke::new(1.5_f32, FRAME),
+            Stroke::new(1.5_f32, Color32::WHITE),
             StrokeKind::Outside,
         );
+        painter.circle_stroke(c, radius, Stroke::new(2.0_f32, FRAME));
+
+        // info line: colour, coordinates, size of what would be captured
         let [cr, cg, cb, _] = self
             .image()
             .get_pixel((px.0 - self.desk.x) as u32, (px.1 - self.desk.y) as u32)
             .0;
-        let info = format!("{} , {}   {}", px.0, px.1, color_hex(cr, cg, cb));
+        let mut info = format!("{} , {}   {}", px.0, px.1, color_hex(cr, cg, cb));
+        if let Some((w, h)) = size_of {
+            info.push_str(&format!("   {w} × {h}"));
+        }
+        let galley = painter.layout_no_wrap(info, FontId::monospace(12.0), Color32::WHITE);
+        let tw = galley.size().x + 40.0;
         let tr = ERect::from_min_size(
-            Pos2::new(r.left() - 3.0, r.bottom() + 6.0),
-            Vec2::new(size + 6.0, 26.0),
+            Pos2::new(c.x - tw / 2.0, r.bottom() + 10.0),
+            Vec2::new(tw, 26.0),
         );
         painter.rect_filled(tr, 8.0, Color32::from_rgb(19, 22, 29));
         painter.circle_filled(
@@ -484,11 +698,9 @@ impl Overlay {
             6.0,
             Color32::from_rgb(cr, cg, cb),
         );
-        painter.text(
-            Pos2::new(tr.left() + 26.0, tr.center().y),
-            Align2::LEFT_CENTER,
-            info,
-            FontId::monospace(12.0),
+        painter.galley(
+            Pos2::new(tr.left() + 28.0, tr.center().y - galley.size().y / 2.0),
+            galley,
             Color32::WHITE,
         );
     }

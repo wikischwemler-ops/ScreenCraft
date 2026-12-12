@@ -242,7 +242,7 @@ unsafe fn read_bits(
 
 /// Draws the current mouse pointer into a memory DC with origin `(ox, oy)`.
 #[cfg(windows)]
-unsafe fn draw_cursor(dc: HDC, ox: i32, oy: i32) {
+pub(crate) unsafe fn draw_cursor(dc: HDC, ox: i32, oy: i32) {
     let mut ci = CURSORINFO {
         cbSize: std::mem::size_of::<CURSORINFO>() as u32,
         ..Default::default()

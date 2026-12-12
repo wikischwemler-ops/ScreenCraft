@@ -53,7 +53,7 @@ How basic values such as keyboard shortcuts and the save folder are set without 
 ## Out of scope
 
 - All social media integrations and sharing, for example Facebook and Instagram. Classification of Imgur: OQ-05.
-- All video features: screen video, audio and webcam, video editing, video export, subtitles, videos from Android devices. This also rules out YouTube.
+- ~~All video features~~ – lifted on 2026-12-12: the user asked for the video features to be rebuilt, see [video-requirements.md](video-requirements.md). Still excluded: videos from Android devices and YouTube.
 - The settings dialog of the reference product, including settings export. Whether administrator policies fall under this is clarified by OQ-18.
 - The Quick Capture menu. Which user interface element exactly is meant is clarified by OQ-19.
 - Name, logo, icons, stamps, manual and user interface texts of the reference product
