@@ -27,11 +27,15 @@ fn main() -> anyhow::Result<()> {
         .unwrap()
         .save(out.join("pl_frame.png"))?;
     let pr = Progress::default();
-    let cues = vec![sc_platform::video::player::Cue {
-        start: 1.0,
-        end: 2.5,
-        text: "Subtitle test".into(),
-    }];
+    let cues = vec![
+        sc_platform::video::player::Cue::new(1.0, 2.5, "Subtitle test"),
+        sc_platform::video::player::Cue {
+            x: 0.3,
+            y: 0.12,
+            scale: 1.8,
+            ..sc_platform::video::player::Cue::new(1.0, 2.5, "Top left, big")
+        },
+    ];
     let t0 = std::time::Instant::now();
     player::save_mp4(
         &src,
