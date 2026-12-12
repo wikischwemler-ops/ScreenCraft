@@ -15,11 +15,13 @@ pub struct Integration {
     pub problems: Vec<String>,
 }
 
-const ACTIONS: [Action; 4] = [
+const ACTIONS: [Action; 6] = [
     Action::Region,
     Action::Fullscreen,
     Action::LastRegion,
     Action::MainWindow,
+    Action::VideoRegion,
+    Action::VideoScreen,
 ];
 
 /// Shortcut texts of the configuration as hook bindings (invalid or empty ones are skipped).
@@ -29,6 +31,8 @@ pub fn bindings(keys: &Hotkeys) -> Vec<Binding> {
         &keys.fullscreen,
         &keys.last_region,
         &keys.main_window,
+        &keys.video_region,
+        &keys.video_screen,
     ];
     let mut out = Vec::new();
     for (i, text) in texts.iter().enumerate() {
@@ -109,6 +113,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
     // REQ-01 / OQ-19: no capture types in the menu (quick capture menu excluded).
     let menu = Menu::new();
     let show = MenuItem::new("Open ScreenCraft", true, None);
+    let video = MenuItem::new("Record video …", true, None);
     let folder = MenuItem::new("Open capture folder", true, None);
     let config = MenuItem::new("Settings …", true, None);
     let autostart = CheckMenuItem::new(
@@ -120,6 +125,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
     let about = MenuItem::new("About ScreenCraft", true, None);
     let quit = MenuItem::new("Quit ScreenCraft", true, None);
     menu.append(&show)?;
+    menu.append(&video)?;
     menu.append(&folder)?;
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&config)?;
@@ -134,6 +140,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
         autostart.id().clone(),
         quit.id().clone(),
         about.id().clone(),
+        video.id().clone(),
     );
 
     let size = 32;
@@ -162,6 +169,8 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
                 Some(Event::Quit)
             } else if e.id == ids.5 {
                 Some(Event::About)
+            } else if e.id == ids.6 {
+                Some(Event::Hotkey(Action::VideoRegion, Instant::now()))
             } else {
                 None
             };
@@ -181,7 +190,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
                 ..
             } = e
             {
-                let _ = tx.send(Event::ShowMain);
+                let _ = tx.send(Event::TrayClick);
                 ctx.request_repaint();
             }
         }));

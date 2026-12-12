@@ -19,12 +19,12 @@
 ## Why ScreenCraft?
 
 - **One key, no fuss.** PrintScreen freezes all monitors, a frame shows the window, screen or region under the mouse. Click and it is saved and on the clipboard.
+- **Record videos too.** Pick a region, press record, get an MP4 with system sound and microphone. No watermark, no time limit.
 - **Explain anything in seconds.** Arrows, numbered steps, highlights, speech bubbles, blur and crop, with ready-made designs one click away.
 - **Nothing is final.** Every arrow, marker and text stays editable, even after you close and reopen the image.
 - **Fast and light.** Starts in well under half a second; 61 to 77 ms from key press to selection frame. Lives quietly in the tray.
 - **Private by design.** Makes no network connections. Your captures stay in your folder.
 - **Everything is free.** No trial, no pro tier, no watermark.
-- **Screenshots only.** ScreenCraft makes still images. It has **no video or screen recording** function, on purpose.
 
 ## Annotate like a pro
 
@@ -47,6 +47,17 @@ Select any object and its options open right next to it:
 <p align="center">
   <img src="docs/images/braces.png" alt="Four curly braces opening to the right, left, bottom and top" width="560">
 </p>
+
+## Record your screen
+
+Click **Record video** in the main window, choose *Record video …* in the tray menu or press **Ctrl+Shift+PrintScreen**:
+
+- Drag the region to record. It stays adjustable: move it, pull its handles or pick a fixed size (640 × 480 up to 4K, a whole monitor or all monitors) from the bar below it.
+- Switch on **system sound** and the **microphone** (with a choice of device) right in the bar, then press the red button.
+- While recording, a dashed frame marks the region and a small control window shows the time with **Pause** and **Stop**. Neither appears in the video. A click on the tray icon or the shortcut again also stops.
+- **Ctrl+PrintScreen** records the monitor under the mouse at once.
+- The video is saved as `SC_YYYY-MM-DD_hh-mm-ss.mp4` (H.264 with AAC sound) next to your images, shows up in the library and plays in your default player.
+- In the settings: quality from 12 to 60 frames per second, a 3-second countdown, automatic stop after some minutes, system sound volume and the default microphone.
 
 ## Your library, light or dark
 
@@ -72,13 +83,13 @@ Select any object and its options open right next to it:
 2. **Press PrintScreen.** A red frame shows what will be captured: the window or screen under the mouse, or the region you drag, even across monitors. Esc or right-click cancels.
 3. The capture is saved as `SC_YYYY-MM-DD_hh-mm-ss.png` and copied to the clipboard. Click the tray icon to open the library and the editor.
 
-In capture mode, **M** toggles the mouse pointer, **C** copies the colour under it and **H** shows a short key overview.
+In capture mode a full-screen crosshair and a round magnifier with a pixel ruler, the coordinates, the colour and the selection size help you hit the exact pixel. **M** toggles the mouse pointer, **C** copies the colour under it and **H** shows a short key overview.
 
 If another capture tool is running, it may grab the PrintScreen key first. Close it or turn off its PrintScreen handling.
 
 ## Settings
 
-Open **Settings** in the main window or the tray menu to assign shortcuts for full screen, last region and the main window, choose the folders, the capture delay, JPEG quality, automatic clean-up, the look and more. Settings can be exported and imported as JSON. They are stored in `%APPDATA%\ScreenCraft\config.toml`.
+Open **Settings** in the main window or the tray menu to assign shortcuts for full screen, last region, the main window and video recording, set the video quality and sound, choose the folders, the capture delay, JPEG quality, automatic clean-up, the look and more. Settings can be exported and imported as JSON. They are stored in `%APPDATA%\ScreenCraft\config.toml`.
 
 ## Version and help
 

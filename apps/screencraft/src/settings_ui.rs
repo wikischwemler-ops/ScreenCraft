@@ -22,13 +22,14 @@ pub struct SettingsUi {
     pub open: bool,
     draft: Option<Config>,
     autostart: bool,
-    /// Index of the shortcut that waits for a key (0..4).
+    /// Index of the shortcut that waits for a key (index into GLOBAL).
     recording: Option<usize>,
     message: Option<(String, bool)>,
+    microphones: Vec<sc_platform::video::audio::Device>,
 }
 
 /// Global shortcuts: label and description.
-const GLOBAL: [(&str, &str); 4] = [
+const GLOBAL: [(&str, &str); 6] = [
     (
         "Capture region",
         "Red frame: window or monitor under the mouse, or drag a region",
@@ -39,6 +40,14 @@ const GLOBAL: [(&str, &str); 4] = [
     ),
     ("Last region", "Captures the previous region again"),
     ("Show main window", "Opens or hides this window"),
+    (
+        "Record video",
+        "Select a region and record it as MP4; press again to stop",
+    ),
+    (
+        "Record screen as video",
+        "Records the monitor under the mouse at once; press again to stop",
+    ),
 ];
 
 /// Fixed shortcuts inside ScreenCraft (shown for reference).
@@ -100,6 +109,7 @@ impl SettingsUi {
         self.autostart = sc_platform::autostart::is_enabled();
         self.recording = None;
         self.message = None;
+        self.microphones = sc_platform::video::audio::microphones();
     }
 
     fn close(&mut self) {
@@ -246,14 +256,14 @@ impl SettingsUi {
     /// Two actions with the same shortcut.
     fn conflict(&self) -> Option<String> {
         let d = self.draft.as_ref()?;
-        let keys: Vec<String> = (0..4)
+        let keys: Vec<String> = (0..GLOBAL.len())
             .map(|i| {
                 let t = slot(d, i);
                 HotkeySpec::parse(t).map(|s| s.text()).unwrap_or_default()
             })
             .collect();
-        for i in 0..4 {
-            for j in i + 1..4 {
+        for i in 0..GLOBAL.len() {
+            for j in i + 1..GLOBAL.len() {
                 if !keys[i].is_empty() && keys[i] == keys[j] {
                     return Some(format!(
                         "{} is used for \"{}\" and \"{}\"",
@@ -412,6 +422,80 @@ impl SettingsUi {
         });
 
         ui.add_space(14.0);
+        heading(ui, "VIDEO");
+        ui.horizontal(|ui| {
+            ui.label("Quality");
+            egui::ComboBox::from_id_salt("video-quality")
+                .selected_text(d.video.quality.label())
+                .show_ui(ui, |ui| {
+                    for q in sc_core::video::Quality::ALL {
+                        ui.selectable_value(&mut d.video.quality, q, q.label());
+                    }
+                });
+            ui.label(
+                RichText::new(format!(
+                    "{} frames per second, about {:.1} Mbit/s at Full HD",
+                    d.video.quality.fps(),
+                    d.video.quality.bitrate(1920, 1080) as f64 / 1_000_000.0
+                ))
+                .color(theme::faint()),
+            );
+        });
+        ui.checkbox(
+            &mut d.video.countdown,
+            "Count down 3 seconds before recording",
+        );
+        ui.horizontal(|ui| {
+            ui.label("Stop automatically after");
+            ui.add(
+                egui::DragValue::new(&mut d.video.stop_after_minutes)
+                    .range(0..=600)
+                    .suffix(" min"),
+            );
+            ui.label(RichText::new("(0 = never)").color(theme::faint()));
+        });
+        ui.checkbox(&mut d.video.system_sound, "Record the system sound");
+        ui.add_enabled_ui(d.video.system_sound, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("System sound volume");
+                ui.add(egui::Slider::new(&mut d.video.system_volume, 0..=100).suffix(" %"));
+            });
+        });
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut d.video.microphone, "Record the microphone");
+            let devices = &self.microphones;
+            let name = devices
+                .iter()
+                .find(|m| m.id == d.video.microphone_device)
+                .map(|m| m.name.clone())
+                .unwrap_or_else(|| "Default microphone".into());
+            ui.add_enabled_ui(d.video.microphone, |ui| {
+                egui::ComboBox::from_id_salt("video-mic")
+                    .width(240.0)
+                    .selected_text(name)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut d.video.microphone_device,
+                            String::new(),
+                            "Default microphone",
+                        );
+                        for m in devices {
+                            ui.selectable_value(
+                                &mut d.video.microphone_device,
+                                m.id.clone(),
+                                &m.name,
+                            );
+                        }
+                    });
+            });
+        });
+        ui.checkbox(&mut d.video.preview, "Play the video after recording");
+        hint(
+            ui,
+            "Videos are saved as MP4 (H.264 and AAC) in the capture folder. Stop a recording with Stop, a click on the tray icon or the video shortcut.",
+        );
+
+        ui.add_space(14.0);
         heading(ui, "GENERAL");
         ui.checkbox(
             &mut self.autostart,
@@ -483,7 +567,9 @@ fn slot(d: &Config, i: usize) -> &String {
         0 => &d.hotkeys.region,
         1 => &d.hotkeys.fullscreen,
         2 => &d.hotkeys.last_region,
-        _ => &d.hotkeys.main_window,
+        3 => &d.hotkeys.main_window,
+        4 => &d.hotkeys.video_region,
+        _ => &d.hotkeys.video_screen,
     }
 }
 
@@ -492,7 +578,9 @@ fn slot_mut(d: &mut Config, i: usize) -> &mut String {
         0 => &mut d.hotkeys.region,
         1 => &mut d.hotkeys.fullscreen,
         2 => &mut d.hotkeys.last_region,
-        _ => &mut d.hotkeys.main_window,
+        3 => &mut d.hotkeys.main_window,
+        4 => &mut d.hotkeys.video_region,
+        _ => &mut d.hotkeys.video_screen,
     }
 }
 
