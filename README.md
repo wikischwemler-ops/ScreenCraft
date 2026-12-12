@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/wikischwemler-ops/ScreenCraft/releases/latest"><b>⬇ Download the latest version</b></a>
-  &nbsp;·&nbsp; Installer or ZIP &nbsp;·&nbsp; no administrator rights &nbsp;·&nbsp; no account, no cloud, no ads
+  &nbsp;·&nbsp; Installer &nbsp;·&nbsp; no administrator rights &nbsp;·&nbsp; no account, no cloud, no ads
 </p>
 
 ---
@@ -79,7 +79,7 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 
 ## How it works
 
-1. **Install** with the installer (or unpack the ZIP). ScreenCraft starts in the tray.
+1. **Install** with the installer. ScreenCraft starts in the tray.
 2. **Press PrintScreen.** A red frame shows what will be captured: the window or screen under the mouse, or the region you drag, even across monitors. Esc or right-click cancels.
 3. The capture is saved as `SC_YYYY-MM-DD_hh-mm-ss.png` and copied to the clipboard. Click the tray icon to open the library and the editor.
 

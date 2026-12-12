@@ -1,6 +1,6 @@
 # ScreenCraft 0.6.0
 
-Windows 11, x64. Installer (`ScreenCraft-Setup-0.6.0.exe`, no administrator rights required) or ZIP. User interface in English.
+Windows 11, x64. Installer (`ScreenCraft-Setup-0.6.0.exe`, no administrator rights required). User interface in English.
 
 ## New
 
