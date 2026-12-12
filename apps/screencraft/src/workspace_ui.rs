@@ -69,6 +69,9 @@ struct WindowState {
     /// Time span shown in the library.
     #[serde(default)]
     period: workspace::Period,
+    /// Images, videos or both.
+    #[serde(default)]
+    kind: workspace::Kind,
 }
 
 impl Default for WindowState {
@@ -79,6 +82,7 @@ impl Default for WindowState {
             size: None,
             maximized: false,
             period: workspace::Period::All,
+            kind: workspace::Kind::All,
         }
     }
 }
@@ -154,10 +158,21 @@ impl WorkspaceUi {
                     break;
                 };
                 let max = if large { LARGE } else { THUMB_PX };
-                let Ok(img) = image::open(&path) else {
-                    continue;
+                let (img, dims) = if workspace::is_video(&path) {
+                    // a frame from Windows, or a dark 16:9 area
+                    let img = sc_platform::thumbnail::shell_thumbnail(&path, max)
+                        .and_then(|(w, h, px)| image::RgbaImage::from_raw(w, h, px))
+                        .unwrap_or_else(|| {
+                            image::RgbaImage::from_pixel(320, 180, image::Rgba([30, 30, 34, 255]))
+                        });
+                    (image::DynamicImage::ImageRgba8(img), (0, 0))
+                } else {
+                    let Ok(img) = image::open(&path) else {
+                        continue;
+                    };
+                    let dims = (img.width(), img.height());
+                    (img, dims)
                 };
-                let dims = (img.width(), img.height());
                 let small = if img.width() > max || img.height() > max {
                     img.thumbnail(max, max)
                 } else {
@@ -648,10 +663,16 @@ impl WorkspaceUi {
 
     fn visible_entries(&self) -> Vec<Entry> {
         let today = chrono::Local::now().date_naive();
-        workspace::filter_in(&self.entries, &self.filter, self.window.period, today)
-            .into_iter()
-            .cloned()
-            .collect()
+        workspace::filter_in(
+            &self.entries,
+            &self.filter,
+            self.window.kind,
+            self.window.period,
+            today,
+        )
+        .into_iter()
+        .cloned()
+        .collect()
     }
 
     fn sidebar(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>, compact: bool) {
@@ -1057,7 +1078,21 @@ impl WorkspaceUi {
             theme::text(),
         );
         let mut meta = relative_time(e.taken);
-        if let Some((w, h)) = dims {
+        if e.is_video() {
+            meta = format!("Video   ·   {meta}");
+            // play symbol over the frame
+            let c = img_area.center();
+            painter.circle_filled(c, 22.0, Color32::from_black_alpha(150));
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    c + Vec2::new(-7.0, -11.0),
+                    c + Vec2::new(12.0, 0.0),
+                    c + Vec2::new(-7.0, 11.0),
+                ],
+                Color32::WHITE,
+                Stroke::NONE,
+            ));
+        } else if let Some((w, h)) = dims {
             meta = format!("{w} × {h}   ·   {meta}");
         }
         painter.text(
@@ -1212,48 +1247,67 @@ impl WorkspaceUi {
         });
     }
 
-    /// Time filter: All, Today, Yesterday, This week, This month, Older, each with
-    /// its number of captures (with the search text applied).
+    /// Filter chips: images or videos (once there are videos) and the time span
+    /// (All, Today, Yesterday, This week, This month, Older), each with its number
+    /// of files (with the search text applied).
     fn period_chips(&mut self, ui: &mut egui::Ui) {
+        type Chip = (
+            &'static str,
+            bool,
+            usize,
+            Option<workspace::Kind>,
+            Option<workspace::Period>,
+        );
         let today = chrono::Local::now().date_naive();
         let named = workspace::filter(&self.entries, &self.filter);
+        let kind_now = self.window.kind;
+        let show_kind = named.iter().any(|e| e.is_video()) || kind_now != workspace::Kind::All;
         let days: Vec<chrono::NaiveDate> = named
             .iter()
+            .filter(|e| kind_now.contains(&e.path))
             .map(|e| workspace::local_day(e.taken))
             .collect();
+        let mut chips: Vec<Chip> = Vec::new();
+        if show_kind {
+            for k in workspace::Kind::ALL {
+                let n = named.iter().filter(|e| k.contains(&e.path)).count();
+                chips.push((k.label(), kind_now == k, n, Some(k), None));
+            }
+        }
+        for p in workspace::Period::ALL {
+            let n = days.iter().filter(|d| p.contains(**d, today)).count();
+            chips.push((p.label(), self.window.period == p, n, None, Some(p)));
+        }
+        let mut changed = false;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-            for p in workspace::Period::ALL {
-                let n = days.iter().filter(|d| p.contains(**d, today)).count();
-                let on = self.window.period == p;
-                let text = format!("{}  {n}", p.label());
+            for (label, on, n, kind, period) in chips {
+                if show_kind && period == Some(workspace::Period::All) {
+                    // gap between the kind and the time chips
+                    ui.add_space(14.0);
+                }
+                let text = format!("{label}  {n}");
                 let galley =
                     ui.painter()
                         .layout_no_wrap(text.clone(), theme::font(12.5), theme::text());
                 let size = Vec2::new(galley.size().x + 22.0, 26.0);
                 let (r, resp) = ui.allocate_exact_size(size, Sense::click());
-                let hovered = resp.hovered();
                 let (bg, fg) = if on {
                     (theme::accent(), Color32::WHITE)
-                } else if hovered {
+                } else if resp.hovered() {
                     (theme::surface_hi(), theme::text())
+                } else if n == 0 {
+                    (theme::surface(), theme::muted())
                 } else {
-                    (
-                        theme::surface(),
-                        if n == 0 {
-                            theme::muted()
-                        } else {
-                            theme::text()
-                        },
-                    )
+                    (theme::surface(), theme::text())
                 };
                 ui.painter().rect_filled(r, 13.0, bg);
                 if !on {
                     ui.painter().rect_stroke(
                         r,
                         13.0,
-                        egui::Stroke::new(1.0_f32, theme::border()),
-                        egui::StrokeKind::Inside,
+                        Stroke::new(1.0_f32, theme::border()),
+                        StrokeKind::Inside,
                     );
                 }
                 ui.painter().text(
@@ -1264,11 +1318,19 @@ impl WorkspaceUi {
                     fg,
                 );
                 if resp.clicked() && !on {
-                    self.window.period = p;
-                    self.save_window_state();
+                    if let Some(k) = kind {
+                        self.window.kind = k;
+                    }
+                    if let Some(p) = period {
+                        self.window.period = p;
+                    }
+                    changed = true;
                 }
             }
         });
+        if changed {
+            self.save_window_state();
+        }
     }
 
     fn empty_state(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
@@ -1289,10 +1351,12 @@ impl WorkspaceUi {
             let (title, text) = if searching {
                 (
                     "Nothing matches",
-                    if self.window.period == workspace::Period::All {
+                    if self.window.period == workspace::Period::All
+                        && self.window.kind == workspace::Kind::All
+                    {
                         "Try another search term."
                     } else {
-                        "Try another search term or time span, for example All."
+                        "Try another search term or filter, for example All."
                     },
                 )
             } else {
