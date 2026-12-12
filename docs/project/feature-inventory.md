@@ -65,28 +65,28 @@ Retrieved on 2026-11-04.
 
 ## Video capture and video editing
 
-Entire section excluded (user decision 2026-11-30, X-08). The entries remain for traceability.
+Excluded on 2026-11-30 (X-08); the user lifted the exclusion on 2026-12-12. Requirements and stages: [video-requirements.md](video-requirements.md). Observations: OBS-V01 to OBS-V12.
 
 | ID | Feature | User goal | Prio | Platform | Evidence | Confidence |
 |---|---|---|---|---|---|---|
-| V-01 | Select a region, resize it, dim the rest, show a toolbar | prepare recording | X | W11 | H§8.1, H§8.2 | High |
-| V-02 | Start, pause, stop by key, button or menu | control recording | X | W11 | H§8.6 | High |
-| V-03 | Recording as MP4 | small, common files | X | W11 | R238, F, P | High |
-| V-04 | Microphone and system sound with separate volume, level meter | include sound | X | W11 | H§8.3, R238, R240 | High |
-| V-05 | Preview after recording, trim start and end, export a single frame | check the result | X | W11 | H§8.8, H§13.1, F | High |
-| V-06 | Choose formats and sizes: MP4, MKV (AV1), GIF, APNG, animated WebP, WMV, OGV, WEBM | pick the right output | X | W11 | H§8.8 | Medium |
-| V-07 | Original is kept, repeated conversion without quality loss | no losses | X | W11 | H§8.9 | Medium |
-| V-08 | Mute, change speed | post-processing | X | W11 | F | Medium |
-| V-09 | Webcam overlay, blur or replace background | show the speaker | X | W11 + Webcam | H§8.4, R238, R240 | Medium |
-| V-10 | Zoom around the mouse pointer during recording | show details | X | W11 | H§8.5 | Medium |
-| V-11 | Click effects during recording | make actions visible | X | W11 | H§8.2 | Medium |
-| V-12 | Join videos, same resolution and same codec (PRO) | one result | X | W11 | H§8.10, P | High |
-| V-13 | Generate subtitles and transcript, edit text and timings, store in the MP4 and as a file (PRO) | make video accessible | X | W11 | R238, H§8.11 (older), P | High |
-| V-14 | 4K at 60 frames per second, HEVC (PRO) | high quality | X | W11 | P, R228 | High |
-| V-15 | Automatic blurring of sensitive data in video (PRO) | privacy | X | W11 | F, P | Medium |
-| V-16 | Recover a recording after a crash | no data loss | X | W11 | R238 | Medium |
-| V-17 | Normalize sound | even volume | X | W11 | R240 | High |
-| V-18 | Output as an HTML page with embedded video | publish on the web | X | W11 | H§8.9 | Low |
+| V-01 | Select a region, resize it, dim the rest, show a toolbar | prepare recording | P0 | W11 | H§8.1, H§8.2 | High |
+| V-02 | Start, pause, stop by key, button or menu | control recording | P0 | W11 | H§8.6 | High |
+| V-03 | Recording as MP4 | small, common files | P0 | W11 | R238, F, P | High |
+| V-04 | Microphone and system sound with separate volume, level meter | include sound | P0 | W11 | H§8.3, R238, R240 | High |
+| V-05 | Preview after recording, trim start and end, export a single frame | check the result | P1 | W11 | H§8.8, H§13.1, F | High |
+| V-06 | Choose formats and sizes: MP4, MKV (AV1), GIF, APNG, animated WebP, WMV, OGV, WEBM | pick the right output | P1 | W11 | H§8.8 | Medium |
+| V-07 | Original is kept, repeated conversion without quality loss | no losses | P1 | W11 | H§8.9 | Medium |
+| V-08 | Mute, change speed | post-processing | P1 | W11 | F | Medium |
+| V-09 | Webcam overlay, blur or replace background | show the speaker | P2 | W11 + Webcam | H§8.4, R238, R240 | Medium |
+| V-10 | Zoom around the mouse pointer during recording | show details | P2 | W11 | H§8.5 | Medium |
+| V-11 | Click effects during recording | make actions visible | P2 | W11 | H§8.2 | Medium |
+| V-12 | Join videos, same resolution and same codec (PRO) | one result | P3 | W11 | H§8.10, P | High |
+| V-13 | Generate subtitles and transcript, edit text and timings, store in the MP4 and as a file (PRO) | make video accessible | P3 | W11 | R238, H§8.11 (older), P | High |
+| V-14 | 4K at 60 frames per second, HEVC (PRO) | high quality | P1 | W11 | P, R228 | High |
+| V-15 | Automatic blurring of sensitive data in video (PRO) | privacy | P3 | W11 | F, P | Medium |
+| V-16 | Recover a recording after a crash | no data loss | P3 | W11 | R238 | Medium |
+| V-17 | Normalize sound | even volume | P2 | W11 | R240 | High |
+| V-18 | Output as an HTML page with embedded video | publish on the web | P3 | W11 | H§8.9 | Low |
 
 ## Main window and file management
 
@@ -201,6 +201,6 @@ The settings dialog of the reference product is excluded (X-09). H§16 describes
 | X-05 | Forced updates, usage statistics sent to the vendor | Not part of the user goal | L II, privacy policy: the vendor's official website |
 | X-06 | Name, logo, icons, stamps, texts | User decision | L V |
 | X-07 | The reference product's own file format | Not documented (OQ-07) | H§10.3 |
-| X-08 | All video features: V-01 to V-18, video parts of A-01 and B-06, video formats and shortcuts | User decision 2026-11-30 | User request |
+| X-08 | ~~All video features~~ lifted on 2026-12-12; see the video section | User decision 2026-11-30, lifted 2026-12-12 | User request |
 | X-09 | Settings dialog and settings export (B-08); basic values see OQ-18 | User decision 2026-11-30 | User request |
 | X-10 | Quick-capture menu; exact boundary open (OQ-19) | User decision 2026-11-30 | User request |
