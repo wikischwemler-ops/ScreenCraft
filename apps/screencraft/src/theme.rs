@@ -30,15 +30,15 @@ struct Palette {
 /// Light: soft, slightly dimmed surfaces on grey (easier on the eyes than pure
 /// white), one warm accent.
 const LIGHT: Palette = Palette {
-    bg: Color32::from_rgb(222, 224, 228),
-    panel: Color32::from_rgb(236, 237, 240),
-    surface: Color32::from_rgb(245, 246, 248),
-    surface_hi: Color32::from_rgb(232, 234, 238),
-    hover: Color32::from_rgb(224, 226, 231),
-    border: Color32::from_rgb(208, 211, 217),
+    bg: Color32::from_rgb(190, 193, 198),
+    panel: Color32::from_rgb(204, 207, 212),
+    surface: Color32::from_rgb(216, 218, 222),
+    surface_hi: Color32::from_rgb(206, 209, 214),
+    hover: Color32::from_rgb(198, 201, 207),
+    border: Color32::from_rgb(178, 182, 189),
     text: Color32::from_rgb(22, 24, 28),
-    muted: Color32::from_rgb(100, 106, 118),
-    faint: Color32::from_rgb(150, 155, 166),
+    muted: Color32::from_rgb(78, 84, 96),
+    faint: Color32::from_rgb(112, 117, 128),
     accent: Color32::from_rgb(234, 96, 24),
     accent_2: Color32::from_rgb(245, 140, 60),
     success: Color32::from_rgb(22, 150, 80),
@@ -118,12 +118,20 @@ pub const R_MD: u8 = 10;
 pub const R_LG: u8 = 14;
 
 /// Font sizes.
+/// Smallest text size. Below it glyphs without hinting fall apart on screen.
+const MIN_TEXT: f32 = 13.0;
+
+/// Whole pixel sizes, at least [`MIN_TEXT`]: keeps small text clean.
+fn text_size(size: f32) -> f32 {
+    size.round().max(MIN_TEXT)
+}
+
 pub fn font(size: f32) -> FontId {
-    FontId::proportional(size)
+    FontId::proportional(text_size(size))
 }
 
 pub fn strong(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name("strong".into()))
+    FontId::new(text_size(size), FontFamily::Name("strong".into()))
 }
 
 /// Sets up fonts and colors. Uses the Windows system font Segoe UI if available.
@@ -216,7 +224,7 @@ pub fn apply_look(ctx: &egui::Context, dark: bool) {
         s.spacing.slider_width = 140.0;
         s.text_styles.insert(egui::TextStyle::Body, font(14.0));
         s.text_styles.insert(egui::TextStyle::Button, font(14.0));
-        s.text_styles.insert(egui::TextStyle::Small, font(12.0));
+        s.text_styles.insert(egui::TextStyle::Small, font(13.0));
         s.text_styles.insert(egui::TextStyle::Heading, strong(22.0));
         s.animation_time = 0.14;
     });

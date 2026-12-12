@@ -413,7 +413,7 @@ fn chip(ui: &mut egui::Ui, r: ERect, text: &str, enabled: bool, tip: &str) -> bo
         Pos2::new(r.right() - 10.0, r.center().y),
         Align2::CENTER_CENTER,
         "▾",
-        FontId::proportional(12.0),
+        FontId::proportional(13.0),
         color,
     );
     resp.clicked() && enabled

@@ -2568,7 +2568,7 @@ impl Editor {
                 let font = if d.style.font == FontFace::Mono {
                     egui::FontId::monospace(12.0)
                 } else {
-                    egui::FontId::proportional(12.0)
+                    egui::FontId::proportional(13.0)
                 };
                 let mut job = egui::text::LayoutJob::single_section(
                     "AaBb".into(),
