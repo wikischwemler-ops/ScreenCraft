@@ -594,9 +594,9 @@ impl Overlay {
         tex: &egui::TextureHandle,
         size_of: Option<(u32, u32)>,
     ) {
-        let cells = 17.0_f32;
-        let size = 170.0_f32;
-        let gap = 28.0;
+        let cells = 9.0_f32;
+        let size = 90.0_f32;
+        let gap = 22.0;
         let mut origin = p + Vec2::new(gap, gap);
         if origin.x + size > full.right() {
             origin.x = p.x - gap - size;

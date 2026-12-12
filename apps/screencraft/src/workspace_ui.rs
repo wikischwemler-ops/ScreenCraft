@@ -349,7 +349,8 @@ impl WorkspaceUi {
         // As in the reference product: bottom right above the notification area of the primary monitor.
         let (dock_pos, dock_size) = popup_place(self.window.size);
         let (pos, size, maximized) = if self.window.docked {
-            (dock_pos, self.window.size.unwrap_or(dock_size), false)
+            // the docked window always fits on its monitor (a saved size may be larger)
+            (dock_pos, dock_size, false)
         } else {
             let (p, s, full) = fit_on_screen(
                 self.window.pos.unwrap_or(dock_pos),
@@ -470,11 +471,16 @@ impl WorkspaceUi {
                 (outer.min.x - dock_pos[0]).abs() > 3.0 || (outer.min.y - dock_pos[1]).abs() > 3.0;
             let resized = self.window.size.is_some_and(|s| s != size);
             if resized {
-                // size changed by the user: keep it and re-anchor in the corner
-                self.window.size = Some(size);
+                // size changed by the user: keep it (at most the monitor) and re-anchor in the corner
+                let (p, fit) = popup_place(Some(size));
+                self.window.size = Some(fit);
                 self.window_changed = Some(std::time::Instant::now());
-                let (p, _) = popup_place(Some(size));
                 self.last_snap = Some(std::time::Instant::now());
+                if fit != size {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(
+                        fit[0], fit[1],
+                    )));
+                }
                 ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(p[0], p[1])));
             } else if moved {
                 self.last_snap = Some(std::time::Instant::now());
@@ -525,7 +531,10 @@ impl WorkspaceUi {
     fn set_docked(&mut self, ctx: &egui::Context, docked: bool) {
         self.window.docked = docked;
         if docked {
-            let (p, _) = popup_place(self.window.size);
+            let (p, fit) = popup_place(self.window.size);
+            self.window.size = Some(fit);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(fit[0], fit[1])));
             ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(p[0], p[1])));
         }
         self.save_window_state();
