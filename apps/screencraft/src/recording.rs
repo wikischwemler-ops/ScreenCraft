@@ -150,7 +150,7 @@ impl Recording {
     /// window around the region (left out of the video like the other windows).
     fn frame(&self, ctx: &egui::Context, s: f32) {
         let r = self.rect;
-        let t = 3;
+        let t = 2;
         let outer = Rect::new(r.x - t, r.y - t, r.w + 2 * t as u32, r.h + 2 * t as u32);
         let b = egui::ViewportBuilder::default()
             .with_title(format!("{RECORDING_TITLE} frame"))

@@ -57,7 +57,7 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 - While recording, a dashed frame marks the region and a small control window shows the time with **Pause** and **Stop**. Neither appears in the video. A click on the tray icon or the shortcut again also stops.
 - **Ctrl+PrintScreen** records the monitor under the mouse at once.
 - The video is saved as `SC_YYYY-MM-DD_hh-mm-ss.mp4` (H.264 with AAC sound) next to your images, shows up in the library and plays at once in the built-in player.
-- **Built-in player**: play and pause with sound, drag the two markers on the timeline to keep only a part, then **save it as MP4 or GIF**. **Export picture** saves the frame shown as PNG, **Normalize sound** evens out quiet recordings, **Delete** moves the video to the Recycle Bin. Space plays and pauses, the arrow keys seek.
+- **Built-in player**: play and pause with sound, drag the two markers on the timeline to keep only a part, then **save it as MP4 or GIF**. **Export picture** saves the frame shown as PNG, **Normalize sound** evens out quiet recordings, **Subtitles** lays your own text over the video for chosen times (stored next to the video as `.srt` and burned in when you save), **Delete** moves the video to the Recycle Bin. Space plays and pauses, the arrow keys seek.
 - In the settings: quality from 12 to 60 frames per second, a 3-second countdown, automatic stop after some minutes, system sound volume and the default microphone.
 
 ## Your library, light or dark
