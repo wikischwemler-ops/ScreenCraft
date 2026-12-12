@@ -22,13 +22,57 @@ pub struct Entry {
     pub size: u64,
 }
 
+/// Video extensions shown by the main window (played in the default player).
+pub const VIDEO_EXTENSIONS: [&str; 7] = ["mp4", "webm", "mkv", "avi", "mov", "wmv", "m4v"];
+
+pub fn is_video(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| VIDEO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+impl Entry {
+    pub fn is_video(&self) -> bool {
+        is_video(&self.path)
+    }
+}
+
+/// Kind of files shown in the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Kind {
+    #[default]
+    All,
+    Images,
+    Videos,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 3] = [Kind::All, Kind::Images, Kind::Videos];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::All => "Images & videos",
+            Kind::Images => "Images",
+            Kind::Videos => "Videos",
+        }
+    }
+
+    pub fn contains(self, path: &Path) -> bool {
+        match self {
+            Kind::All => true,
+            Kind::Images => !is_video(path),
+            Kind::Videos => is_video(path),
+        }
+    }
+}
+
 pub fn is_image(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-/// All images in the folder, newest first (REQ-12).
+/// All images and videos in the folder, newest first (REQ-12).
 pub fn list(dir: &Path) -> Result<Vec<Entry>> {
     let mut out = Vec::new();
     let rd = match std::fs::read_dir(dir) {
@@ -39,7 +83,7 @@ pub fn list(dir: &Path) -> Result<Vec<Entry>> {
     for entry in rd.flatten() {
         let path = entry.path();
         let Ok(meta) = entry.metadata() else { continue };
-        if !meta.is_file() || !is_image(&path) {
+        if !meta.is_file() || !(is_image(&path) || is_video(&path)) {
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -60,6 +104,83 @@ pub fn list(dir: &Path) -> Result<Vec<Entry>> {
     // always newest on top
     out.sort_by(|a, b| b.taken.cmp(&a.taken).then_with(|| b.name.cmp(&a.name)));
     Ok(out)
+}
+
+/// Time span of the library filter, by capture time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum Period {
+    #[default]
+    All,
+    Today,
+    Yesterday,
+    /// Since Monday of the current week.
+    Week,
+    /// Since the first day of the current month.
+    Month,
+    /// Before the current month.
+    Older,
+}
+
+impl Period {
+    pub const ALL: [Period; 6] = [
+        Period::All,
+        Period::Today,
+        Period::Yesterday,
+        Period::Week,
+        Period::Month,
+        Period::Older,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Period::All => "All",
+            Period::Today => "Today",
+            Period::Yesterday => "Yesterday",
+            Period::Week => "This week",
+            Period::Month => "This month",
+            Period::Older => "Older",
+        }
+    }
+
+    /// Whether a capture taken at `taken` (local time) lies in the span, seen from `today`.
+    pub fn contains(self, taken: chrono::NaiveDate, today: chrono::NaiveDate) -> bool {
+        use chrono::Datelike;
+        let monday =
+            today - chrono::Duration::days(i64::from(today.weekday().num_days_from_monday()));
+        let first = today.with_day(1).unwrap_or(today);
+        match self {
+            Period::All => true,
+            Period::Today => taken == today,
+            Period::Yesterday => Some(taken) == today.pred_opt(),
+            Period::Week => taken >= monday && taken <= today,
+            Period::Month => taken >= first && taken <= today,
+            Period::Older => taken < first,
+        }
+    }
+}
+
+/// Local calendar day of a time.
+pub fn local_day(t: SystemTime) -> chrono::NaiveDate {
+    chrono::DateTime::<chrono::Local>::from(t).date_naive()
+}
+
+/// Filter by name, kind and time span (REQ-12).
+pub fn filter_in<'a>(
+    entries: &'a [Entry],
+    text: &str,
+    kind: Kind,
+    period: Period,
+    today: chrono::NaiveDate,
+) -> Vec<&'a Entry> {
+    let m = Matcher::new(text);
+    entries
+        .iter()
+        .filter(|e| {
+            m.matches(&e.name)
+                && kind.contains(&e.path)
+                && period.contains(local_day(e.taken), today)
+        })
+        .collect()
 }
 
 /// Filter by part of the name, case-insensitive (REQ-12).
@@ -201,11 +322,12 @@ pub fn cleanup_candidates(entries: &[Entry], keep_last: u32) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Copies image files into the storage folder without overwriting existing ones (REQ-13).
+/// Copies image and video files into the storage folder without overwriting existing
+/// ones (REQ-13).
 pub fn import_files(dir: &Path, files: &[PathBuf]) -> Result<Vec<PathBuf>> {
     std::fs::create_dir_all(dir)?;
     let mut out = Vec::new();
-    for f in files.iter().filter(|f| is_image(f)) {
+    for f in files.iter().filter(|f| is_image(f) || is_video(f)) {
         let stem = f
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
@@ -263,6 +385,52 @@ mod tests {
         let names: Vec<_> = list(&t.0).unwrap().into_iter().map(|e| e.name).collect();
         assert_eq!(names, ["b.PNG", "a.png"]);
         assert!(list(&t.0.join("missing")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn videos_are_listed_and_filtered_by_kind() {
+        let t = Tmp::new("kind");
+        RgbaImage::new(2, 2)
+            .save(t.0.join("SC_2026-12-11_10-00-00.png"))
+            .unwrap();
+        std::fs::write(t.0.join("SC_2026-12-11_11-00-00.mp4"), b"video").unwrap();
+        std::fs::write(t.0.join("notes.txt"), b"x").unwrap();
+        let all = list(&t.0).unwrap();
+        assert_eq!(all.len(), 2);
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        let names = |k: Kind| -> Vec<String> {
+            filter_in(&all, "", k, Period::All, today)
+                .into_iter()
+                .map(|e| e.name.clone())
+                .collect()
+        };
+        assert_eq!(names(Kind::Videos), ["SC_2026-12-11_11-00-00.mp4"]);
+        assert_eq!(names(Kind::Images), ["SC_2026-12-11_10-00-00.png"]);
+        assert_eq!(names(Kind::All).len(), 2);
+        assert!(all[0].is_video());
+    }
+
+    #[test]
+    fn periods_by_calendar_day() {
+        let d = |y, m, day| chrono::NaiveDate::from_ymd_opt(y, m, day).unwrap();
+        // Friday, 11 December 2026
+        let today = d(2026, 12, 11);
+        assert!(Period::All.contains(d(2001, 1, 1), today));
+        assert!(Period::Today.contains(today, today));
+        assert!(!Period::Today.contains(d(2026, 12, 10), today));
+        assert!(Period::Yesterday.contains(d(2026, 12, 10), today));
+        assert!(!Period::Yesterday.contains(today, today));
+        // the week starts on Monday, 7 December
+        assert!(Period::Week.contains(d(2026, 12, 7), today));
+        assert!(!Period::Week.contains(d(2026, 12, 6), today));
+        assert!(Period::Month.contains(d(2026, 12, 1), today));
+        assert!(!Period::Month.contains(d(2026, 11, 30), today));
+        assert!(Period::Older.contains(d(2026, 11, 30), today));
+        assert!(!Period::Older.contains(d(2026, 12, 1), today));
+        // on a Monday "this week" is just today
+        let monday = d(2026, 12, 7);
+        assert!(Period::Week.contains(monday, monday));
+        assert!(!Period::Week.contains(d(2026, 12, 6), monday));
     }
 
     #[test]

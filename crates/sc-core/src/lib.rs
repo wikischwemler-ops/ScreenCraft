@@ -13,6 +13,7 @@ pub mod naming;
 pub mod qr;
 pub mod render;
 pub mod stitch;
+pub mod video;
 pub mod workspace;
 
 pub use image::RgbaImage;

@@ -20,6 +20,40 @@ pub struct Config {
     pub delay_seconds: u32,
     /// Dark look instead of the light one.
     pub dark_mode: bool,
+    pub video: VideoConfig,
+}
+
+/// Video recording settings (VREQ-03, VREQ-08).
+#[derive(Debug, Clone, PartialEq)]
+pub struct VideoConfig {
+    pub quality: crate::video::Quality,
+    /// Countdown of 3 seconds before recording.
+    pub countdown: bool,
+    /// Stop automatically after this many minutes; 0 = never.
+    pub stop_after_minutes: u32,
+    pub microphone: bool,
+    /// Microphone device id; empty = default device.
+    pub microphone_device: String,
+    pub system_sound: bool,
+    /// System sound volume in percent.
+    pub system_volume: u32,
+    /// Open the preview after recording.
+    pub preview: bool,
+}
+
+impl Default for VideoConfig {
+    fn default() -> Self {
+        Self {
+            quality: crate::video::Quality::Normal,
+            countdown: false,
+            stop_after_minutes: 0,
+            microphone: false,
+            microphone_device: String::new(),
+            system_sound: false,
+            system_volume: 100,
+            preview: true,
+        }
+    }
 }
 
 /// Keyboard shortcuts as text, e.g. `Ctrl+Alt+S`.
@@ -29,6 +63,8 @@ pub struct Hotkeys {
     pub fullscreen: String,
     pub last_region: String,
     pub main_window: String,
+    pub video_region: String,
+    pub video_screen: String,
 }
 
 impl Default for Hotkeys {
@@ -38,6 +74,8 @@ impl Default for Hotkeys {
             fullscreen: String::new(),
             last_region: String::new(),
             main_window: String::new(),
+            video_region: "Ctrl+Shift+PrintScreen".into(),
+            video_screen: "Ctrl+PrintScreen".into(),
         }
     }
 }
@@ -53,6 +91,7 @@ impl Default for Config {
             keep_last: 0,
             jpeg_quality: 90,
             delay_seconds: 3,
+            video: VideoConfig::default(),
         }
     }
 }
@@ -117,6 +156,25 @@ region = "PrintScreen"
 fullscreen = ""
 last_region = ""
 main_window = ""
+# Video recording of a region and of the display under the mouse pointer
+video_region = "Ctrl+Shift+PrintScreen"
+video_screen = "Ctrl+PrintScreen"
+
+[video]
+# very_low (12 fps), low (15), normal (30), high (60), very_high (60), maximum (60)
+quality = "normal"
+# Count down 3 seconds before recording starts
+countdown = false
+# Stop recording automatically after N minutes, 0 = never
+stop_after_minutes = 0
+# Record the microphone; device id, empty = default microphone
+microphone = false
+microphone_device = ""
+# Record what the speakers play, with volume in percent (0 to 100)
+system_sound = false
+system_volume = 100
+# Open the video in the player after recording
+preview = true
 "#;
 
 /// Result of loading: values plus warnings for the main window.
@@ -249,11 +307,13 @@ pub fn parse(text: &str) -> Loaded {
     match table.get("hotkeys") {
         None => {}
         Some(toml::Value::Table(hk)) => {
-            let slots: [(&str, &mut String); 4] = [
+            let slots: [(&str, &mut String); 6] = [
                 ("region", &mut cfg.hotkeys.region),
                 ("fullscreen", &mut cfg.hotkeys.fullscreen),
                 ("last_region", &mut cfg.hotkeys.last_region),
                 ("main_window", &mut cfg.hotkeys.main_window),
+                ("video_region", &mut cfg.hotkeys.video_region),
+                ("video_screen", &mut cfg.hotkeys.video_screen),
             ];
             for (key, slot) in slots {
                 let Some(v) = hk.get(key) else { continue };
@@ -269,6 +329,45 @@ pub fn parse(text: &str) -> Loaded {
             }
         }
         Some(_) => warn("hotkeys", "section expected"),
+    }
+
+    match table.get("video") {
+        None => {}
+        Some(toml::Value::Table(v)) => {
+            let mut vwarn = |key: &str, why: &str| warn(&format!("video.{key}"), why);
+            let vc = &mut cfg.video;
+            if let Some(q) = v.get("quality") {
+                match q
+                    .clone()
+                    .try_into::<crate::video::Quality>()
+                    .ok()
+                    .filter(|_| q.is_str())
+                {
+                    Some(q) => vc.quality = q,
+                    None => vwarn(
+                        "quality",
+                        "very_low, low, normal, high, very_high or maximum expected",
+                    ),
+                }
+            }
+            read_bool(v, "countdown", &mut vc.countdown, &mut vwarn);
+            if let Some(n) = read_int(v, "stop_after_minutes", 0, 600, &mut vwarn) {
+                vc.stop_after_minutes = n as u32;
+            }
+            read_bool(v, "microphone", &mut vc.microphone, &mut vwarn);
+            if let Some(d) = v.get("microphone_device") {
+                match d.as_str() {
+                    Some(s) => vc.microphone_device = s.to_string(),
+                    None => vwarn("microphone_device", "text expected"),
+                }
+            }
+            read_bool(v, "system_sound", &mut vc.system_sound, &mut vwarn);
+            if let Some(n) = read_int(v, "system_volume", 0, 100, &mut vwarn) {
+                vc.system_volume = n as u32;
+            }
+            read_bool(v, "preview", &mut vc.preview, &mut vwarn);
+        }
+        Some(_) => warn("video", "section expected"),
     }
 
     Loaded {
@@ -303,6 +402,16 @@ pub fn render(cfg: &Config) -> String {
             "fullscreen" => Some(q(&cfg.hotkeys.fullscreen)),
             "last_region" => Some(q(&cfg.hotkeys.last_region)),
             "main_window" => Some(q(&cfg.hotkeys.main_window)),
+            "video_region" => Some(q(&cfg.hotkeys.video_region)),
+            "video_screen" => Some(q(&cfg.hotkeys.video_screen)),
+            "quality" => Some(q(cfg.video.quality.key())),
+            "countdown" => Some(cfg.video.countdown.to_string()),
+            "stop_after_minutes" => Some(cfg.video.stop_after_minutes.to_string()),
+            "microphone" => Some(cfg.video.microphone.to_string()),
+            "microphone_device" => Some(q(&cfg.video.microphone_device)),
+            "system_sound" => Some(cfg.video.system_sound.to_string()),
+            "system_volume" => Some(cfg.video.system_volume.to_string()),
+            "preview" => Some(cfg.video.preview.to_string()),
             _ => None,
         };
         match value {
@@ -603,6 +712,8 @@ mod tests {
                 fullscreen: "F9".into(),
                 last_region: String::new(),
                 main_window: "Ctrl+Alt+W".into(),
+                video_region: "Ctrl+Alt+V".into(),
+                video_screen: String::new(),
             },
             include_cursor: true,
             show_main_window_after_capture: true,
@@ -610,6 +721,16 @@ mod tests {
             jpeg_quality: 70,
             delay_seconds: 5,
             dark_mode: true,
+            video: VideoConfig {
+                quality: crate::video::Quality::VeryHigh,
+                countdown: true,
+                stop_after_minutes: 10,
+                microphone: true,
+                microphone_device: r"{0.0.1.00000000}.{abc}".into(),
+                system_sound: true,
+                system_volume: 40,
+                preview: false,
+            },
         };
         let l = parse(&render(&cfg));
         assert!(l.warnings.is_empty(), "{:?}", l.warnings);

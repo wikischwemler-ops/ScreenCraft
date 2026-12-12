@@ -66,6 +66,16 @@ struct WindowState {
     /// Maximized on the monitor of `pos`.
     #[serde(default)]
     maximized: bool,
+    /// Time span shown in the library.
+    #[serde(default)]
+    period: workspace::Period,
+    /// Images, videos or both; every opening of the window starts with images.
+    #[serde(skip, default = "images_only")]
+    kind: workspace::Kind,
+}
+
+fn images_only() -> workspace::Kind {
+    workspace::Kind::Images
 }
 
 impl Default for WindowState {
@@ -75,6 +85,8 @@ impl Default for WindowState {
             pos: None,
             size: None,
             maximized: false,
+            period: workspace::Period::All,
+            kind: workspace::Kind::Images,
         }
     }
 }
@@ -100,6 +112,7 @@ pub struct WorkspaceUi {
     pub notices: Vec<String>,
     /// Shortcuts for region, full screen, last region, main window.
     pub shortcuts: [String; 4],
+    pub video_shortcut: String,
     pub delay_seconds: u32,
     pub qr: Option<Vec<String>>,
     pub request_focus: bool,
@@ -150,10 +163,21 @@ impl WorkspaceUi {
                     break;
                 };
                 let max = if large { LARGE } else { THUMB_PX };
-                let Ok(img) = image::open(&path) else {
-                    continue;
+                let (img, dims) = if workspace::is_video(&path) {
+                    // a frame from Windows, or a dark 16:9 area
+                    let img = sc_platform::thumbnail::shell_thumbnail(&path, max)
+                        .and_then(|(w, h, px)| image::RgbaImage::from_raw(w, h, px))
+                        .unwrap_or_else(|| {
+                            image::RgbaImage::from_pixel(320, 180, image::Rgba([30, 30, 34, 255]))
+                        });
+                    (image::DynamicImage::ImageRgba8(img), (0, 0))
+                } else {
+                    let Ok(img) = image::open(&path) else {
+                        continue;
+                    };
+                    let dims = (img.width(), img.height());
+                    (img, dims)
                 };
-                let dims = (img.width(), img.height());
                 let small = if img.width() > max || img.height() > max {
                     img.thumbnail(max, max)
                 } else {
@@ -191,6 +215,7 @@ impl WorkspaceUi {
             config_path: PathBuf::new(),
             notices: Vec::new(),
             shortcuts: Default::default(),
+            video_shortcut: String::new(),
             delay_seconds: 3,
             qr: None,
             request_focus: true,
@@ -309,6 +334,9 @@ impl WorkspaceUi {
     pub fn mark_hidden(&mut self) {
         if self.shown {
             self.shown = false;
+            // the next opening shows images again
+            self.window.kind = workspace::Kind::Images;
+            self.window_saved.kind = workspace::Kind::Images;
             self.had_focus = false;
             self.focus_frames = 0;
             if self.window_changed.is_some() {
@@ -643,10 +671,17 @@ impl WorkspaceUi {
     }
 
     fn visible_entries(&self) -> Vec<Entry> {
-        workspace::filter(&self.entries, &self.filter)
-            .into_iter()
-            .cloned()
-            .collect()
+        let today = chrono::Local::now().date_naive();
+        workspace::filter_in(
+            &self.entries,
+            &self.filter,
+            self.window.kind,
+            self.window.period,
+            today,
+        )
+        .into_iter()
+        .cloned()
+        .collect()
     }
 
     fn sidebar(&mut self, ctx: &egui::Context, actions: &mut Vec<UiAction>, compact: bool) {
@@ -736,6 +771,20 @@ impl WorkspaceUi {
                     }
                     ui.add_space(4.0);
                 }
+                if widgets::capture_tile(
+                    ui,
+                    Icon::Video,
+                    "Record video",
+                    &self.video_shortcut,
+                    false,
+                    compact,
+                )
+                .on_hover_text("Select a region, then record it as MP4 with sound. Stop with the Stop button, the tray icon or the shortcut.")
+                .clicked()
+                {
+                    actions.push(UiAction::Capture(Action::VideoRegion));
+                }
+                ui.add_space(4.0);
                 let delay = format!("{} s", self.delay_seconds);
                 if widgets::capture_tile(ui, Icon::Timer, "Delayed capture", &delay, false, compact)
                     .clicked()
@@ -891,7 +940,9 @@ impl WorkspaceUi {
                         widgets::search_field(ui, &mut self.filter, sw);
                     });
                 });
-                ui.add_space(14.0);
+                ui.add_space(10.0);
+                self.period_chips(ui);
+                ui.add_space(12.0);
 
                 let list = self.visible_entries();
                 if list.is_empty() {
@@ -1050,7 +1101,21 @@ impl WorkspaceUi {
             theme::text(),
         );
         let mut meta = relative_time(e.taken);
-        if let Some((w, h)) = dims {
+        if e.is_video() {
+            meta = format!("Video   ·   {meta}");
+            // play symbol over the frame
+            let c = img_area.center();
+            painter.circle_filled(c, 22.0, Color32::from_black_alpha(150));
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    c + Vec2::new(-7.0, -11.0),
+                    c + Vec2::new(12.0, 0.0),
+                    c + Vec2::new(-7.0, 11.0),
+                ],
+                Color32::WHITE,
+                Stroke::NONE,
+            ));
+        } else if let Some((w, h)) = dims {
             meta = format!("{w} × {h}   ·   {meta}");
         }
         painter.text(
@@ -1205,6 +1270,100 @@ impl WorkspaceUi {
         });
     }
 
+    /// Filter chips: images or videos and the time span
+    /// (All, Today, Yesterday, This week, This month, Older), each with its number
+    /// of files (with the search text applied).
+    fn period_chips(&mut self, ui: &mut egui::Ui) {
+        type Chip = (
+            &'static str,
+            &'static [Icon],
+            bool,
+            usize,
+            Option<workspace::Kind>,
+            Option<workspace::Period>,
+        );
+        let today = chrono::Local::now().date_naive();
+        let named = workspace::filter(&self.entries, &self.filter);
+        let kind_now = self.window.kind;
+        let days: Vec<chrono::NaiveDate> = named
+            .iter()
+            .filter(|e| kind_now.contains(&e.path))
+            .map(|e| workspace::local_day(e.taken))
+            .collect();
+        let mut chips: Vec<Chip> = Vec::new();
+        for k in workspace::Kind::ALL {
+            let n = named.iter().filter(|e| k.contains(&e.path)).count();
+            let icons: &'static [Icon] = match k {
+                workspace::Kind::All => &[Icon::Images, Icon::Video],
+                workspace::Kind::Images => &[Icon::Images],
+                workspace::Kind::Videos => &[Icon::Video],
+            };
+            chips.push((k.label(), icons, kind_now == k, n, Some(k), None));
+        }
+        for p in workspace::Period::ALL {
+            let n = days.iter().filter(|d| p.contains(**d, today)).count();
+            chips.push((p.label(), &[], self.window.period == p, n, None, Some(p)));
+        }
+        let mut changed = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+            for (label, icons, on, n, kind, period) in chips {
+                if period == Some(workspace::Period::All) {
+                    // gap between the kind and the time chips
+                    ui.add_space(14.0);
+                }
+                let text = format!("{label}  {n}");
+                let galley =
+                    ui.painter()
+                        .layout_no_wrap(text.clone(), theme::font(12.5), theme::text());
+                let icon_w = icons.len() as f32 * 17.0;
+                let size = Vec2::new(galley.size().x + 22.0 + icon_w, 26.0);
+                let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+                let (bg, fg) = if on {
+                    (theme::accent(), Color32::WHITE)
+                } else if resp.hovered() {
+                    (theme::surface_hi(), theme::text())
+                } else if n == 0 {
+                    (theme::surface(), theme::muted())
+                } else {
+                    (theme::surface(), theme::text())
+                };
+                ui.painter().rect_filled(r, 13.0, bg);
+                if !on {
+                    ui.painter().rect_stroke(
+                        r,
+                        13.0,
+                        Stroke::new(1.0_f32, theme::border()),
+                        StrokeKind::Inside,
+                    );
+                }
+                for (i, icon) in icons.iter().enumerate() {
+                    let c = Pos2::new(r.left() + 18.0 + i as f32 * 17.0, r.center().y);
+                    icons::paint_at(ui.painter(), c, 15.0, *icon, fg);
+                }
+                ui.painter().text(
+                    Pos2::new(r.center().x + icon_w / 2.0, r.center().y),
+                    Align2::CENTER_CENTER,
+                    text,
+                    theme::font(12.5),
+                    fg,
+                );
+                if resp.clicked() && !on {
+                    if let Some(k) = kind {
+                        self.window.kind = k;
+                    }
+                    if let Some(p) = period {
+                        self.window.period = p;
+                    }
+                    changed = true;
+                }
+            }
+        });
+        if changed {
+            self.save_window_state();
+        }
+    }
+
     fn empty_state(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
         let searching = !self.entries.is_empty();
         ui.vertical_centered(|ui| {
@@ -1221,7 +1380,16 @@ impl WorkspaceUi {
             ui.ctx().request_repaint();
             ui.add_space(22.0);
             let (title, text) = if searching {
-                ("Nothing matches", "Try another search term.")
+                (
+                    "Nothing matches",
+                    if self.window.period == workspace::Period::All
+                        && self.window.kind == workspace::Kind::All
+                    {
+                        "Try another search term."
+                    } else {
+                        "Try another search term or filter, for example All."
+                    },
+                )
             } else {
                 ("Capture your first screenshot", "Grab a region, a window or the whole screen. It lands here, ready to annotate and share.")
             };
