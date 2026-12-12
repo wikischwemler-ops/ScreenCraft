@@ -5,6 +5,8 @@
 //! writes an animated GIF.
 
 use anyhow::Result;
+use sc_core::subtitles;
+pub use sc_core::subtitles::Cue;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -197,14 +199,16 @@ pub fn save_mp4(
     start: f64,
     end: f64,
     normalize: bool,
+    cues: &[Cue],
     progress: &Progress,
 ) -> Result<PathBuf> {
-    imp::save_mp4(src, dst, start, end, normalize, progress)?;
+    imp::save_mp4(src, dst, start, end, normalize, cues, progress)?;
     Ok(dst.to_path_buf())
 }
 
 /// Saves the part from `start` to `end` seconds as an endless animated GIF with
 /// `fps` frames per second, at most `max_width` pixels wide.
+#[allow(clippy::too_many_arguments)]
 pub fn save_gif(
     src: &Path,
     dst: &Path,
@@ -212,6 +216,7 @@ pub fn save_gif(
     end: f64,
     fps: u32,
     max_width: u32,
+    cues: &[Cue],
     progress: &Progress,
 ) -> Result<PathBuf> {
     use image::codecs::gif::{GifEncoder, Repeat};
@@ -237,6 +242,9 @@ pub fn save_gif(
         next = start + k * step;
         let mut img = RgbaImage::from_raw(f.width, f.height, f.rgba.clone())
             .ok_or_else(|| anyhow::anyhow!("bad frame"))?;
+        if let Some(text) = subtitles::active(cues, f.time) {
+            subtitles::burn(&mut img, &text);
+        }
         if f.width > max_width && max_width > 0 {
             let h = (f.height as u64 * max_width as u64 / f.width as u64).max(1) as u32;
             img =
@@ -771,6 +779,7 @@ mod imp {
         start: f64,
         end: f64,
         normalize: bool,
+        cues: &[Cue],
         progress: &Progress,
     ) -> Result<()> {
         let info = probe(src)?;
@@ -852,7 +861,15 @@ mod imp {
                     }
                 }
                 bgra.clear();
-                bgra.extend_from_slice(&f.rgba);
+                match subtitles::active(cues, f.time) {
+                    Some(text) => {
+                        let mut img = image::RgbaImage::from_raw(f.width, f.height, f.rgba.clone())
+                            .context("bad frame")?;
+                        subtitles::burn(&mut img, &text);
+                        bgra.extend_from_slice(img.as_raw());
+                    }
+                    None => bgra.extend_from_slice(&f.rgba),
+                }
                 for px in bgra.as_chunks_mut::<4>().0 {
                     px.swap(0, 2);
                 }
@@ -901,6 +918,7 @@ mod imp {
         _a: f64,
         _b: f64,
         _n: bool,
+        _c: &[Cue],
         _p: &Progress,
     ) -> Result<()> {
         anyhow::bail!("video export needs Windows")

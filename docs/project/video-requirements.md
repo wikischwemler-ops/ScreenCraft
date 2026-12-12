@@ -33,7 +33,8 @@ All texts are our own words. Names, logos, end cards and upsell texts of the ref
 | VREQ-14 | done | Save as MP4 and save as GIF (10 fps, at most 800 px wide) |
 | VREQ-15, VREQ-16 | open | Format dialog with more formats |
 | VREQ-20 | done | "Normalize sound" when saving as MP4 |
-| VREQ-17 to VREQ-19, VREQ-21 to VREQ-23 | open | Includes subtitles (OQ-V2) |
+| Subtitles | done | Typed by hand: list with start, end and text, "Add here", "Start = position", "End = position", delete; shown during playback, stored as `.srt`, burned into saved MP4, GIF and exported pictures. Speech recognition is not planned (OQ-V2) |
+| VREQ-17 to VREQ-19, VREQ-21 to VREQ-23 | open | |
 
 ## Stage 1: Recording
 
