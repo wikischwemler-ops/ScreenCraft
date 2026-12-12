@@ -23,12 +23,16 @@ pub enum Action {
     Fullscreen,
     LastRegion,
     MainWindow,
+    VideoRegion,
+    VideoScreen,
 }
 
 /// Messages to the UI thread.
 pub enum Event {
     Hotkey(Action, Instant),
     ShowMain,
+    /// Left click on the tray icon: stops a recording, otherwise opens the main window.
+    TrayClick,
     OpenFolder,
     Settings,
     About,
@@ -46,6 +50,8 @@ enum Pending {
     Region,
     Fullscreen,
     LastRegion,
+    VideoRegion,
+    VideoScreen,
 }
 
 pub struct ScreenCraftApp {
@@ -69,6 +75,7 @@ pub struct ScreenCraftApp {
     startup_logged: bool,
     /// From when the hidden selection window is prepared (after the first frame).
     warm_overlay_at: Instant,
+    recording: Option<crate::recording::Recording>,
 }
 
 impl ScreenCraftApp {
@@ -116,6 +123,7 @@ impl ScreenCraftApp {
             config.hotkeys.main_window.clone(),
         ];
         ws.delay_seconds = config.delay_seconds;
+        ws.video_shortcut = config.hotkeys.video_region.clone();
         ws.config_path = config_path.clone();
         ws.load_window_state();
         ws.auto_open = config.show_main_window_after_capture;
@@ -142,12 +150,30 @@ impl ScreenCraftApp {
             startup_logged: start_hidden,
             warm_overlay_at: Instant::now()
                 + Duration::from_millis(if start_hidden { 0 } else { 600 }),
+            recording: None,
         }
     }
 
     fn drain_events(&mut self, ctx: &egui::Context) {
         while let Ok(ev) = self.rx.try_recv() {
+            // while recording, a capture shortcut or a tray click stops the video (VREQ-04)
+            if self.recording.is_some() {
+                match ev {
+                    Event::TrayClick
+                    | Event::Hotkey(
+                        Action::Region | Action::VideoRegion | Action::VideoScreen,
+                        _,
+                    ) => {
+                        self.finish_recording(ctx);
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
             match ev {
+                Event::TrayClick => self.show_main(),
+                Event::Hotkey(Action::VideoRegion, t0) => self.start(Pending::VideoRegion, t0),
+                Event::Hotkey(Action::VideoScreen, t0) => self.start(Pending::VideoScreen, t0),
                 Event::Hotkey(a, _)
                     if {
                         sc_platform::hotkeys::diag(format_args!(
@@ -246,6 +272,7 @@ impl ScreenCraftApp {
             cfg.hotkeys.main_window.clone(),
         ];
         self.ws.delay_seconds = cfg.delay_seconds;
+        self.ws.video_shortcut = cfg.hotkeys.video_region.clone();
         self.ws.auto_open = cfg.show_main_window_after_capture;
         self.config = cfg;
         self.ws.refresh();
@@ -332,6 +359,88 @@ impl ScreenCraftApp {
                 Some(r) => self.capture_direct(ctx, r, with_cursor),
                 None => self.execute(ctx, Pending::Region, t0),
             },
+            Pending::VideoRegion => {
+                if let Err(e) = self.overlay.begin_video(ctx, self.config.video.clone(), t0) {
+                    self.ws.set_status(format!("Recording failed: {e:#}"), true);
+                }
+            }
+            Pending::VideoScreen => {
+                let (x, y) = sc_platform::cursor_pos();
+                let rect = sc_platform::monitor_at(x, y).rect;
+                let v = self.config.video.clone();
+                let mic = v.microphone.then(|| v.microphone_device.clone());
+                self.start_recording(ctx, rect, mic, v.system_sound);
+            }
+        }
+    }
+
+    /// Starts recording a region with the configured quality (VREQ-06 to VREQ-08).
+    fn start_recording(
+        &mut self,
+        ctx: &egui::Context,
+        rect: Rect,
+        microphone: Option<String>,
+        system_sound: bool,
+    ) {
+        let v = self.config.video.clone();
+        let dir = self.ws.dir.clone();
+        let _ = std::fs::create_dir_all(&dir);
+        let base = sc_core::naming::base_name(chrono::Local::now().naive_local());
+        let path = sc_core::naming::unique_path(&dir, &base, "mp4");
+        let rect = sc_core::video::even_size(rect);
+        let opts = sc_platform::video::RecordOptions {
+            rect,
+            fps: v.quality.fps(),
+            bitrate: v.quality.bitrate(rect.w, rect.h),
+            with_cursor: true,
+            path,
+            system_sound: system_sound.then_some(v.system_volume as f32 / 100.0),
+            microphone,
+        };
+        match crate::recording::Recording::new(opts, v.countdown, v.stop_after_minutes) {
+            Ok(r) => {
+                self.recording = Some(r);
+                ctx.request_repaint();
+            }
+            Err(e) => {
+                self.ws.set_status(format!("Recording failed: {e:#}"), true);
+                self.show_main();
+            }
+        }
+    }
+
+    /// Stops the recording, shows the video in the library and opens the preview.
+    fn finish_recording(&mut self, _ctx: &egui::Context) {
+        let Some(rec) = self.recording.take() else {
+            return;
+        };
+        let show =
+            self.config.show_main_window_after_capture || std::mem::take(&mut self.reopen_main);
+        match rec.stop() {
+            None => self.ws.set_status("Recording cancelled".into(), false),
+            Some(Ok(path)) => {
+                self.ws.refresh();
+                self.ws.select_only(path.clone());
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.ws.set_status(format!("{name} saved"), false);
+                if self.config.video.preview {
+                    if let Err(e) = open::that_detached(&path) {
+                        self.ws
+                            .set_status(format!("Cannot play the video: {e}"), true);
+                    }
+                }
+                // the player takes the focus, so the docked window would close again at once
+                if show && !self.config.video.preview {
+                    self.show_main();
+                }
+            }
+            Some(Err(e)) => {
+                self.ws.set_status(format!("Recording failed: {e:#}"), true);
+                self.show_main();
+            }
         }
     }
 
@@ -399,6 +508,8 @@ impl ScreenCraftApp {
                 Action::Fullscreen => self.start(Pending::Fullscreen, Instant::now()),
                 Action::LastRegion => self.start(Pending::LastRegion, Instant::now()),
                 Action::MainWindow => self.toggle_main(),
+                Action::VideoRegion => self.start(Pending::VideoRegion, Instant::now()),
+                Action::VideoScreen => self.start(Pending::VideoScreen, Instant::now()),
             },
             UiAction::Delayed => {
                 self.ws
@@ -624,6 +735,17 @@ impl eframe::App for ScreenCraftApp {
         }
         self.drain_events(ctx);
         self.tick(ctx);
+        if let Some(rec) = &mut self.recording {
+            match rec.show(ctx) {
+                crate::recording::Request::None => {}
+                crate::recording::Request::Stop => self.finish_recording(ctx),
+                crate::recording::Request::Failed(e) => {
+                    self.recording = None;
+                    self.ws.set_status(format!("Recording failed: {e}"), true);
+                    self.show_main();
+                }
+            }
+        }
 
         let warm = Instant::now() >= self.warm_overlay_at;
         if !warm {
@@ -640,6 +762,20 @@ impl eframe::App for ScreenCraftApp {
                 OverlayOutcome::Captured { image, rect } => {
                     self.last_region = Some(rect);
                     self.store_capture(ctx, image);
+                }
+                OverlayOutcome::Record(setup) => {
+                    // remember the sound choices for the next recording
+                    let v = &mut self.config.video;
+                    if (v.microphone, &v.microphone_device, v.system_sound)
+                        != (setup.microphone, &setup.device, setup.system_sound)
+                    {
+                        v.microphone = setup.microphone;
+                        v.microphone_device = setup.device.clone();
+                        v.system_sound = setup.system_sound;
+                        let _ = config::save(&self.config_path, &self.config);
+                    }
+                    let mic = setup.microphone.then(|| setup.device.clone());
+                    self.start_recording(ctx, setup.region, mic, setup.system_sound);
                 }
                 OverlayOutcome::Color(hex) => {
                     match jobs::copy_text(&hex) {

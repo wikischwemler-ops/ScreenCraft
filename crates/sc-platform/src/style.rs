@@ -79,3 +79,48 @@ pub fn style_own_windows(dark: bool) {
 pub fn style_own_windows(dark: bool) {
     DARK.store(dark, Ordering::Relaxed);
 }
+
+/// Title prefix of the windows shown while a video is recorded.
+pub const RECORDING_TITLE: &str = "ScreenCraft – Recording";
+
+/// Keeps the recording windows of this process out of screen copies
+/// (`WDA_EXCLUDEFROMCAPTURE`), so they never end up in the video.
+#[cfg(windows)]
+pub fn exclude_recording_windows() {
+    use windows::Win32::{
+        Foundation::{BOOL, HWND, LPARAM, TRUE},
+        System::Threading::GetCurrentProcessId,
+        UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowDisplayAffinity, GetWindowTextW, GetWindowThreadProcessId,
+            SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
+        },
+    };
+    unsafe extern "system" fn cb(hwnd: HWND, own: LPARAM) -> BOOL {
+        let mut pid = 0u32;
+        // SAFETY: `hwnd` comes from EnumWindows.
+        unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid as isize != own.0 {
+                return TRUE;
+            }
+            let mut buf = [0u16; 64];
+            let n = GetWindowTextW(hwnd, &mut buf).max(0) as usize;
+            if String::from_utf16_lossy(&buf[..n]).starts_with(RECORDING_TITLE) {
+                let mut cur = 0u32;
+                let _ = GetWindowDisplayAffinity(hwnd, &mut cur);
+                if cur != WDA_EXCLUDEFROMCAPTURE.0 {
+                    let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+                }
+            }
+        }
+        TRUE
+    }
+    // SAFETY: the callback only reads the passed value.
+    unsafe {
+        let own = GetCurrentProcessId() as isize;
+        let _ = EnumWindows(Some(cb), LPARAM(own));
+    }
+}
+
+#[cfg(not(windows))]
+pub fn exclude_recording_windows() {}

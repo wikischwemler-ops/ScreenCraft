@@ -13,6 +13,22 @@ All texts are our own words. Names, logos, end cards and upsell texts of the ref
 | 3 | Mouse effects, webcam, level control, metadata, sound normalization | VREQ-17 to VREQ-22 |
 | Open | Subtitles, automatic blurring, watermark, joining videos, crash recovery | VREQ-23 |
 
+## Status (version 0.6.0)
+
+| Requirement | Status | Note |
+|---|---|---|
+| VREQ-01 | done | Tile "Record video", tray item, shortcuts Ctrl+Shift+PrintScreen (region) and Ctrl+PrintScreen (monitor under the mouse) |
+| VREQ-02 | done | Region stays adjustable with eight handles; dragging outside draws a new one |
+| VREQ-03 | partly | Record, microphone and device, system sound, size list, close. No settings button in the bar; the settings are on the settings page |
+| VREQ-04 | done | Dashed frame, control window with time, pause and stop; tray click or video shortcut stops; frame and control window are left out of the video |
+| VREQ-05 | done | Paused time is not in the video |
+| VREQ-06 | done | MP4, H.264 and AAC 48 kHz stereo, even width and height |
+| VREQ-07 | done | Six quality levels, 12 to 60 frames per second |
+| VREQ-08 | done | Settings page and `[video]` in the configuration file |
+| VREQ-09 | done | System sound (with volume) and microphone, mixed |
+| VREQ-10 | stage-1 form | The video is selected in the library and opens in the default player |
+| VREQ-11 to VREQ-23 | open | Stages 2, 3 and open |
+
 ## Stage 1: Recording
 
 ### VREQ-01 Starting a recording

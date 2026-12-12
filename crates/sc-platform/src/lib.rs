@@ -14,6 +14,7 @@ pub mod print;
 pub mod style;
 pub mod thumbnail;
 pub mod tray_pin;
+pub mod video;
 pub mod windows_list;
 
 /// A monitor with its area in virtual desktop coordinates.

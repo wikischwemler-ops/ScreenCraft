@@ -112,6 +112,7 @@ pub struct WorkspaceUi {
     pub notices: Vec<String>,
     /// Shortcuts for region, full screen, last region, main window.
     pub shortcuts: [String; 4],
+    pub video_shortcut: String,
     pub delay_seconds: u32,
     pub qr: Option<Vec<String>>,
     pub request_focus: bool,
@@ -214,6 +215,7 @@ impl WorkspaceUi {
             config_path: PathBuf::new(),
             notices: Vec::new(),
             shortcuts: Default::default(),
+            video_shortcut: String::new(),
             delay_seconds: 3,
             qr: None,
             request_focus: true,
@@ -769,6 +771,20 @@ impl WorkspaceUi {
                     }
                     ui.add_space(4.0);
                 }
+                if widgets::capture_tile(
+                    ui,
+                    Icon::Video,
+                    "Record video",
+                    &self.video_shortcut,
+                    false,
+                    compact,
+                )
+                .on_hover_text("Select a region, then record it as MP4 with sound. Stop with the Stop button, the tray icon or the shortcut.")
+                .clicked()
+                {
+                    actions.push(UiAction::Capture(Action::VideoRegion));
+                }
+                ui.add_space(4.0);
                 let delay = format!("{} s", self.delay_seconds);
                 if widgets::capture_tile(ui, Icon::Timer, "Delayed capture", &delay, false, compact)
                     .clicked()
