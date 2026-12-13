@@ -109,7 +109,10 @@ impl PlayerWindow {
                 height: 64,
             }));
         let id = self.id;
-        ctx.show_viewport_immediate(id, builder, |ctx, _| self.ui(ctx))
+        ctx.show_viewport_immediate(id, builder, |ctx, _| {
+            crate::theme::sync_modifiers(ctx);
+            self.ui(ctx)
+        })
     }
 
     fn ui(&mut self, ctx: &egui::Context) -> PlayerResult {
@@ -262,13 +265,58 @@ impl PlayerWindow {
                 .interact(b, ui.id().with(("sub", i)), Sense::click_and_drag())
                 .on_hover_cursor(egui::CursorIcon::Grab)
                 .on_hover_text("Drag to move the text");
+            let blue = Color32::from_rgb(80, 170, 255);
             if self.sub_sel == Some(i) && self.subs_open {
                 ui.painter().rect_stroke(
                     b.expand(2.0),
                     2.0,
-                    Stroke::new(1.5_f32, Color32::from_rgb(80, 170, 255)),
+                    Stroke::new(1.5_f32, blue),
                     egui::StrokeKind::Outside,
                 );
+                // corner handles: drag to change the text size
+                let frame = b.expand(2.0);
+                for (n, corner) in [
+                    frame.left_top(),
+                    frame.right_top(),
+                    frame.left_bottom(),
+                    frame.right_bottom(),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let hr = ERect::from_center_size(corner, Vec2::splat(10.0));
+                    let cursor = if n == 0 || n == 3 {
+                        egui::CursorIcon::ResizeNwSe
+                    } else {
+                        egui::CursorIcon::ResizeNeSw
+                    };
+                    let h = ui
+                        .interact(
+                            hr.expand(3.0),
+                            ui.id().with(("sub-size", i, n)),
+                            Sense::drag(),
+                        )
+                        .on_hover_cursor(cursor)
+                        .on_hover_text("Drag to change the text size");
+                    ui.painter().rect_filled(hr, 2.0, Color32::WHITE);
+                    ui.painter().rect_stroke(
+                        hr,
+                        2.0,
+                        Stroke::new(1.5_f32, blue),
+                        egui::StrokeKind::Inside,
+                    );
+                    if h.dragged() {
+                        if let Some(p) = h.interact_pointer_pos() {
+                            let half = (b.size() / 2.0).length().max(1.0);
+                            let now = (p - b.center()).length().max(4.0);
+                            let c = &mut self.subs[i];
+                            c.scale = (c.scale * now / half).clamp(0.4, 3.0);
+                        }
+                    }
+                    if h.drag_stopped() {
+                        moved = true;
+                    }
+                }
             }
             if drag.drag_started() || drag.clicked() {
                 self.sub_sel = Some(i);
