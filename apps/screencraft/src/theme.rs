@@ -137,7 +137,21 @@ pub fn strong(size: f32) -> FontId {
 /// Adds Ctrl, Shift and Alt from Windows to this frame's input, so Ctrl+click,
 /// Shift+click and shortcuts work in every window.
 pub fn sync_modifiers(ctx: &egui::Context) {
-    let (ctrl, shift, alt) = sc_platform::held_modifiers();
+    let (mut ctrl, mut shift, mut alt) = sc_platform::held_modifiers();
+    // A quick Ctrl+click can be over before the frame runs: use the state that
+    // came with this frame's mouse and key events too.
+    ctx.input(|i| {
+        for e in &i.events {
+            let m = match e {
+                egui::Event::PointerButton { modifiers, .. } => modifiers,
+                egui::Event::Key { modifiers, .. } => modifiers,
+                _ => continue,
+            };
+            ctrl |= m.ctrl || m.command;
+            shift |= m.shift;
+            alt |= m.alt;
+        }
+    });
     if ctrl || shift || alt {
         ctx.input_mut(|i| {
             i.modifiers.ctrl |= ctrl;
