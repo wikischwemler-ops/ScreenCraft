@@ -599,7 +599,10 @@ impl Editor {
                 height: 64,
             }));
         let id = self.id;
-        ctx.show_viewport_immediate(id, builder, |ctx, _| self.ui(ctx))
+        ctx.show_viewport_immediate(id, builder, |ctx, _| {
+            crate::theme::sync_modifiers(ctx);
+            self.ui(ctx)
+        })
     }
 
     fn ui(&mut self, ctx: &egui::Context) -> ShowResult {

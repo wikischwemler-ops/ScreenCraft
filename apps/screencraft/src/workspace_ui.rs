@@ -401,6 +401,7 @@ impl WorkspaceUi {
         }
         self.shown = visible;
         ctx.show_viewport_immediate(self.id, builder, |ctx, _| {
+            theme::sync_modifiers(ctx);
             if !visible {
                 // The change in the builder alone does not hide the window; without this
                 // command a black window remained after closing.

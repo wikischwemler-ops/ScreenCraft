@@ -134,6 +134,20 @@ pub fn strong(size: f32) -> FontId {
     FontId::new(text_size(size), FontFamily::Name("strong".into()))
 }
 
+/// Adds Ctrl, Shift and Alt from Windows to this frame's input, so Ctrl+click,
+/// Shift+click and shortcuts work in every window.
+pub fn sync_modifiers(ctx: &egui::Context) {
+    let (ctrl, shift, alt) = sc_platform::held_modifiers();
+    if ctrl || shift || alt {
+        ctx.input_mut(|i| {
+            i.modifiers.ctrl |= ctrl;
+            i.modifiers.command |= ctrl;
+            i.modifiers.shift |= shift;
+            i.modifiers.alt |= alt;
+        });
+    }
+}
+
 /// Sets up fonts and colors. Uses the Windows system font Segoe UI if available.
 pub fn install(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();

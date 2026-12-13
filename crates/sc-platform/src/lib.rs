@@ -29,6 +29,20 @@ pub struct Monitor {
 }
 
 pub use capture::capture_rect;
+
+/// Ctrl, Shift and Alt as Windows sees them right now. egui does not always get
+/// the modifier state in windows shown as viewports of a hidden root window.
+#[cfg(windows)]
+pub fn held_modifiers() -> (bool, bool, bool) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+    let down = |vk: i32| (unsafe { GetKeyState(vk) } as u16 & 0x8000) != 0;
+    (down(0x11), down(0x10), down(0x12))
+}
+
+#[cfg(not(windows))]
+pub fn held_modifiers() -> (bool, bool, bool) {
+    (false, false, false)
+}
 #[cfg(windows)]
 pub use capture::{
     capture_rect_pair, cursor_pos, enable_dpi_awareness, foreground_is_foreign, left_button_down,
