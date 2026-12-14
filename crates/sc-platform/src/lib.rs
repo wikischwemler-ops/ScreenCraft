@@ -10,6 +10,7 @@ pub mod capture;
 pub mod dragout;
 pub mod hotkeys;
 pub mod instance;
+pub mod mouse_guard;
 pub mod print;
 pub mod style;
 pub mod thumbnail;

@@ -19,6 +19,60 @@ use sc_platform::windows_list::{visible_windows, window_at, WindowInfo};
 use sc_platform::{capture_rect_pair, Monitor};
 use std::time::Instant;
 
+/// The frozen desktop: screen image, monitors and windows at one moment.
+pub struct Snapshot {
+    monitors: Vec<Monitor>,
+    desk: Rect,
+    windows: Vec<WindowInfo>,
+    plain: RgbaImage,
+    with_cursor: RgbaImage,
+    cursor: (i32, i32),
+}
+
+impl Snapshot {
+    pub fn take() -> Result<Self> {
+        let monitors = sc_platform::monitors();
+        let desk = desktop_bounds(&monitors);
+        let windows = visible_windows();
+        let cursor = sc_platform::cursor_pos();
+        let (plain, with_cursor) = capture_rect_pair(desk)?;
+        Ok(Self {
+            monitors,
+            desk,
+            windows,
+            plain,
+            with_cursor,
+            cursor,
+        })
+    }
+}
+
+/// Snapshot taken the moment the shortcut was pressed, on a worker thread.
+/// When the PC is busy, the app may react a second or more later; by then
+/// a short-lived window (an error box) may already be gone.
+static EARLY: std::sync::Mutex<Option<(Instant, Snapshot)>> = std::sync::Mutex::new(None);
+
+/// Takes the desktop now and keeps it for the next capture mode.
+pub fn take_early() -> Option<Snapshot> {
+    let (at, s) = EARLY.lock().ok()?.take()?;
+    (at.elapsed() < std::time::Duration::from_secs(10)).then_some(s)
+}
+
+pub fn store_early() {
+    if let Ok(s) = Snapshot::take() {
+        if let Ok(mut g) = EARLY.lock() {
+            *g = Some((Instant::now(), s));
+        }
+    }
+}
+
+/// Drops a kept snapshot (it would show the main window).
+pub fn discard_early() {
+    if let Ok(mut g) = EARLY.lock() {
+        *g = None;
+    }
+}
+
 pub enum OverlayOutcome {
     Running,
     Cancelled,
@@ -47,6 +101,8 @@ pub struct Overlay {
     desk: Rect,
     active: bool,
     focus_pending: bool,
+    /// Clicks taken from windows that lie above the overlay (Windows error boxes).
+    clicks: Vec<sc_platform::mouse_guard::Click>,
     plain: RgbaImage,
     with_cursor: RgbaImage,
     include_cursor: bool,
@@ -71,6 +127,7 @@ impl Overlay {
             desk: Rect::new(0, 0, 1, 1),
             active: false,
             focus_pending: false,
+            clicks: Vec::new(),
             plain: RgbaImage::new(1, 1),
             with_cursor: RgbaImage::new(1, 1),
             include_cursor: false,
@@ -110,16 +167,24 @@ impl Overlay {
     /// Ends a capture mode that got stuck.
     pub fn cancel(&mut self) {
         self.active = false;
+        sc_platform::mouse_guard::stop();
         self.drag = None;
     }
 
     /// Freezes all monitors and shows the capture mode.
     pub fn begin(&mut self, ctx: &egui::Context, include_cursor: bool, t0: Instant) -> Result<()> {
         let t = Instant::now();
-        let monitors = sc_platform::monitors();
-        let desk = desktop_bounds(&monitors);
-        let windows = visible_windows();
-        let (plain, with_cursor) = capture_rect_pair(desk)?;
+        let Snapshot {
+            monitors,
+            desk,
+            windows,
+            plain,
+            with_cursor,
+            cursor,
+        } = match take_early() {
+            Some(s) => s,
+            None => Snapshot::take()?,
+        };
         measure::record("screen_capture_ms", t.elapsed().as_secs_f64() * 1000.0);
         let upload = |slot: &mut Option<egui::TextureHandle>, name: &str, img: &RgbaImage| {
             let ci = egui::ColorImage::from_rgba_unmultiplied(
@@ -133,7 +198,7 @@ impl Overlay {
         };
         upload(&mut self.tex_plain, "overlay-plain", &plain);
         upload(&mut self.tex_cursor, "overlay-cursor", &with_cursor);
-        self.cursor = Some(sc_platform::cursor_pos());
+        self.cursor = Some(cursor);
         self.monitors = monitors;
         self.desk = desk;
         self.plain = plain;
@@ -146,6 +211,7 @@ impl Overlay {
         self.logged = false;
         self.active = true;
         self.focus_pending = true;
+        sc_platform::mouse_guard::start();
         ctx.request_repaint();
         Ok(())
     }
@@ -155,6 +221,9 @@ impl Overlay {
         let count = self.monitors.len().max(self.created).max(1);
         self.created = count;
         let mut outcome = OverlayOutcome::Running;
+        if self.active {
+            self.clicks = sc_platform::mouse_guard::take();
+        }
         let focus_on = self
             .cursor
             .and_then(|(x, y)| self.monitors.iter().position(|m| m.rect.contains(x, y)))
@@ -204,6 +273,7 @@ impl Overlay {
         }
         if !matches!(outcome, OverlayOutcome::Running) {
             self.active = false;
+            sc_platform::mouse_guard::stop();
             self.drag = None;
             ctx.request_repaint();
         } else if self.active {
@@ -281,15 +351,35 @@ impl Overlay {
                     )
                 };
 
-                let (esc, key_m, key_h, key_c, secondary) = ctx.input(|i| {
+                let (esc, key_m, key_h, key_c, secondary, enter) = ctx.input(|i| {
                     (
                         i.key_pressed(egui::Key::Escape),
                         i.key_pressed(egui::Key::M),
                         i.key_pressed(egui::Key::H),
                         i.key_pressed(egui::Key::C),
                         i.pointer.secondary_clicked(),
+                        i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space),
                     )
                 });
+                // clicks on a window above the overlay (see mouse_guard)
+                use sc_platform::mouse_guard::Click;
+                let mut foreign_up = None;
+                for c in std::mem::take(&mut self.clicks) {
+                    match c {
+                        Click::Right(..) => {
+                            outcome = OverlayOutcome::Cancelled;
+                            return;
+                        }
+                        Click::LeftDown(x, y) => {
+                            self.drag = Some(((x, y), self.monitor_of(x, y)));
+                            self.cursor = Some((x, y));
+                        }
+                        Click::LeftUp(x, y) => {
+                            self.cursor = Some((x, y));
+                            foreign_up = Some((x, y));
+                        }
+                    }
+                }
                 if esc || secondary {
                     outcome = OverlayOutcome::Cancelled;
                     return;
@@ -310,6 +400,14 @@ impl Overlay {
                 };
                 if let Some(p) = pointer {
                     self.cursor = Some(to_desk(p));
+                } else if foreign_up.is_none() {
+                    // the pointer is over a window that lies above the overlay (a
+                    // Windows error box): follow it anyway, so that box can be chosen
+                    let (x, y) = sc_platform::cursor_pos();
+                    if mon.rect.contains(x, y) {
+                        self.cursor = Some((x, y));
+                        ctx.request_repaint_after(std::time::Duration::from_millis(30));
+                    }
                 }
                 if key_c {
                     if let Some((x, y)) = self.cursor {
@@ -439,8 +537,13 @@ impl Overlay {
                     }
                 }
 
-                if resp.drag_stopped() || (resp.clicked() && self.drag.is_none()) {
-                    let dragged = if resp.drag_stopped() {
+                let foreign_done = foreign_up.is_some();
+                if resp.drag_stopped()
+                    || (resp.clicked() && self.drag.is_none())
+                    || foreign_done
+                    || (enter && self.drag.is_none())
+                {
+                    let dragged = if resp.drag_stopped() || foreign_done {
                         selection.filter(|r| !r.is_tiny())
                     } else {
                         None

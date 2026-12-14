@@ -312,10 +312,13 @@ impl ScreenCraftApp {
                 self.overlay.cancel();
             } else {
                 sc_platform::hotkeys::diag(format_args!("ignored: capture mode already open"));
+                crate::overlay::discard_early();
                 return;
             }
         }
         let wait = if self.main_visible {
+            // the snapshot from the key press shows the main window
+            crate::overlay::discard_early();
             self.main_visible = false;
             self.reopen_main = true;
             Duration::from_millis(300)
@@ -330,6 +333,7 @@ impl ScreenCraftApp {
         if let Some(due) = self.delayed_until {
             if now >= due {
                 self.delayed_until = None;
+                crate::overlay::discard_early();
                 self.start(Pending::Region, now);
             } else {
                 ctx.request_repaint_after(due - now);
