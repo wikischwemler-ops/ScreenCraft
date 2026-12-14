@@ -15,7 +15,7 @@ use crate::measure;
 use anyhow::Result;
 use image::RgbaImage;
 use sc_core::geometry::{color_hex, Rect};
-use sc_platform::windows_list::{visible_windows, window_at, WindowInfo};
+use sc_platform::windows_list::{window_map, WindowMap};
 use sc_platform::{capture_rect_pair, Monitor};
 use std::time::Instant;
 
@@ -23,7 +23,7 @@ use std::time::Instant;
 pub struct Snapshot {
     monitors: Vec<Monitor>,
     desk: Rect,
-    windows: Vec<WindowInfo>,
+    windows: WindowMap,
     plain: RgbaImage,
     with_cursor: RgbaImage,
     cursor: (i32, i32),
@@ -33,9 +33,12 @@ impl Snapshot {
     pub fn take() -> Result<Self> {
         let monitors = sc_platform::monitors();
         let desk = desktop_bounds(&monitors);
-        let windows = visible_windows();
         let cursor = sc_platform::cursor_pos();
         let (plain, with_cursor) = capture_rect_pair(desk)?;
+        // right after the image, while menus and pop-ups are still open
+        let t = Instant::now();
+        let windows = window_map(desk);
+        measure::record("window_map_ms", t.elapsed().as_secs_f64() * 1000.0);
         Ok(Self {
             monitors,
             desk,
@@ -108,7 +111,7 @@ pub struct Overlay {
     include_cursor: bool,
     tex_plain: Option<egui::TextureHandle>,
     tex_cursor: Option<egui::TextureHandle>,
-    windows: Vec<WindowInfo>,
+    windows: WindowMap,
     /// Start point of a frame in desktop coordinates and the window that started it.
     drag: Option<((i32, i32), usize)>,
     /// Last mouse position in desktop coordinates.
@@ -133,7 +136,7 @@ impl Overlay {
             include_cursor: false,
             tex_plain: None,
             tex_cursor: None,
-            windows: Vec::new(),
+            windows: WindowMap::default(),
             drag: None,
             cursor: None,
             show_help: false,
@@ -297,7 +300,8 @@ impl Overlay {
             .iter()
             .find(|m| m.rect.contains(x, y))
             .map_or(self.desk, |m| m.rect);
-        window_at(&self.windows, x, y)
+        self.windows
+            .at(x, y)
             .and_then(|w| w.rect.intersect(&self.desk))
             .unwrap_or(screen)
     }

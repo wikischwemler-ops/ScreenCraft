@@ -7,6 +7,77 @@ use sc_core::geometry::Rect;
 pub struct WindowInfo {
     pub rect: Rect,
     pub title: String,
+    /// Window handle as a number (0 in tests).
+    pub id: isize,
+}
+
+/// Which window the user sees at each point of the desktop, taken once when the
+/// screen is frozen. Windows keeps shell surfaces (Start menu, search, jump
+/// lists, notifications), menus and system boxes in Z orders that the window
+/// list does not reflect; asking Windows point by point what is on top
+/// (`WindowFromPoint`) finds all of them the same way.
+#[derive(Debug, Clone, Default)]
+pub struct WindowMap {
+    /// Windows in Z order (topmost first), plus those only found by sight.
+    pub windows: Vec<WindowInfo>,
+    x0: i32,
+    y0: i32,
+    step: i32,
+    cols: i32,
+    rows: i32,
+    /// Index + 1 into `windows` of the window seen at each grid point, 0 = none.
+    cells: Vec<u16>,
+}
+
+impl WindowMap {
+    /// Map with only a window list (no grid), e.g. for tests.
+    pub fn from_list(windows: Vec<WindowInfo>) -> Self {
+        Self {
+            windows,
+            ..Self::default()
+        }
+    }
+
+    fn cell(&self, cx: i32, cy: i32) -> Option<usize> {
+        if cx < 0 || cy < 0 || cx >= self.cols || cy >= self.rows {
+            return None;
+        }
+        match self.cells.get((cy * self.cols + cx) as usize) {
+            Some(&v) if v > 0 => Some(v as usize - 1),
+            _ => None,
+        }
+    }
+
+    /// The window under a point as the user saw it.
+    pub fn at(&self, x: i32, y: i32) -> Option<&WindowInfo> {
+        if self.step > 0 {
+            let cx = (x - self.x0 + self.step / 2).div_euclid(self.step);
+            let cy = (y - self.y0 + self.step / 2).div_euclid(self.step);
+            // the nearest grid point first, then its neighbours; near an edge the
+            // nearest point may lie on the window below
+            if let Some(i) = self.cell(cx, cy) {
+                if self.windows[i].rect.contains(x, y) {
+                    return Some(&self.windows[i]);
+                }
+            }
+            let mut best: Option<&WindowInfo> = None;
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    if let Some(i) = self.cell(cx + dx, cy + dy) {
+                        let w = &self.windows[i];
+                        let area = |w: &WindowInfo| u64::from(w.rect.w) * u64::from(w.rect.h);
+                        if w.rect.contains(x, y) && best.is_none_or(|b| area(w) < area(b)) {
+                            best = Some(w);
+                        }
+                    }
+                }
+            }
+            if best.is_some() {
+                return best;
+            }
+        }
+        window_at(&self.windows, x, y)
+    }
 }
 
 /// Topmost window at a point; the list is sorted from top to bottom.
@@ -15,7 +86,12 @@ pub fn window_at(windows: &[WindowInfo], x: i32, y: i32) -> Option<&WindowInfo> 
 }
 
 #[cfg(windows)]
-pub use imp::visible_windows;
+pub use imp::{visible_windows, window_map};
+
+#[cfg(not(windows))]
+pub fn window_map(_desk: Rect) -> WindowMap {
+    WindowMap::default()
+}
 
 #[cfg(windows)]
 mod imp {
@@ -79,7 +155,7 @@ mod imp {
             // SAFETY: `data` points to the Ctx from `visible_windows`.
             let ctx = unsafe { &mut *(data.0 as *mut Ctx) };
             // SAFETY: `hwnd` comes from EnumWindows.
-            if let Some(w) = unsafe { inspect(hwnd, ctx.own_pid) } {
+            if let Some(w) = unsafe { inspect(hwnd, ctx.own_pid, false) } {
                 ctx.out.push((band(hwnd), w));
             }
             TRUE
@@ -98,7 +174,9 @@ mod imp {
         ctx.out.into_iter().map(|(_, w)| w).collect()
     }
 
-    unsafe fn inspect(hwnd: HWND, own_pid: u32) -> Option<WindowInfo> {
+    /// `seen`: the window was found under a point, so it is shown to the user
+    /// even if it is a tool window.
+    unsafe fn inspect(hwnd: HWND, own_pid: u32, seen: bool) -> Option<WindowInfo> {
         // SAFETY: all calls only read properties of a valid window.
         unsafe {
             if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
@@ -113,7 +191,8 @@ mod imp {
             let n = GetClassNameW(hwnd, &mut class).max(0) as usize;
             let class = String::from_utf16_lossy(&class[..n]);
             let popup = POPUP_CLASSES.contains(&class.as_str());
-            if !popup && GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 {
+            if !popup && !seen && GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0
+            {
                 return None;
             }
             let mut cloaked = 0u32;
@@ -142,7 +221,73 @@ mod imp {
             Some(WindowInfo {
                 rect: Rect::new(r.left, r.top, w as u32, h as u32),
                 title: String::from_utf16_lossy(&title[..n]),
+                id: hwnd.0 as isize,
             })
+        }
+    }
+
+    /// Grid spacing of the point test in pixels.
+    const STEP: i32 = 16;
+
+    /// Window list plus, for a grid over `desk`, the window on top at each point.
+    pub fn window_map(desk: Rect) -> super::WindowMap {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+        let mut windows = visible_windows();
+        // SAFETY: simple Win32 call.
+        let own_pid = unsafe { GetCurrentProcessId() };
+        let cols = (desk.w as i32 + STEP - 1) / STEP + 1;
+        let rows = (desk.h as i32 + STEP - 1) / STEP + 1;
+        let mut cells = vec![0u16; (cols * rows) as usize];
+        let mut last: (isize, u16) = (0, 0);
+        for cy in 0..rows {
+            for cx in 0..cols {
+                let pt = POINT {
+                    x: (desk.x + cx * STEP).min(desk.right() - 1),
+                    y: (desk.y + cy * STEP).min(desk.bottom() - 1),
+                };
+                // SAFETY: plain window queries.
+                let root = unsafe {
+                    let h = WindowFromPoint(pt);
+                    if h.0.is_null() {
+                        continue;
+                    }
+                    let r = GetAncestor(h, GA_ROOT);
+                    if r.0.is_null() {
+                        h
+                    } else {
+                        r
+                    }
+                };
+                let id = root.0 as isize;
+                let v = if id == last.0 {
+                    last.1
+                } else {
+                    let v = match windows.iter().position(|w| w.id == id) {
+                        Some(i) => i as u16 + 1,
+                        // SAFETY: `root` is a valid window handle.
+                        None => match unsafe { inspect(root, own_pid, true) } {
+                            Some(w) if windows.len() < u16::MAX as usize - 1 => {
+                                windows.push(w);
+                                windows.len() as u16
+                            }
+                            _ => 0,
+                        },
+                    };
+                    last = (id, v);
+                    v
+                };
+                cells[(cy * cols + cx) as usize] = v;
+            }
+        }
+        super::WindowMap {
+            windows,
+            x0: desk.x,
+            y0: desk.y,
+            step: STEP,
+            cols,
+            rows,
+            cells,
         }
     }
 }
@@ -157,15 +302,39 @@ mod tests {
             WindowInfo {
                 rect: Rect::new(100, 100, 50, 50),
                 title: "top".into(),
+                id: 1,
             },
             WindowInfo {
                 rect: Rect::new(0, 0, 500, 500),
                 title: "bottom".into(),
+                id: 2,
             },
         ];
         assert_eq!(window_at(&ws, 120, 120).unwrap().title, "top");
         assert_eq!(window_at(&ws, 10, 10).unwrap().title, "bottom");
         assert!(window_at(&ws, 900, 900).is_none());
+    }
+
+    #[test]
+    fn map_without_grid_uses_the_list() {
+        let m = WindowMap::from_list(vec![WindowInfo {
+            rect: Rect::new(0, 0, 10, 10),
+            title: "a".into(),
+            id: 1,
+        }]);
+        assert_eq!(m.at(5, 5).unwrap().title, "a");
+        assert!(m.at(50, 50).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn window_map_runs() {
+        let desk = Rect::new(0, 0, 400, 300);
+        let t = std::time::Instant::now();
+        let m = window_map(desk);
+        // whatever is on screen: every grid hit must name a listed window
+        assert!(m.cells.iter().all(|&c| (c as usize) <= m.windows.len()));
+        assert!(t.elapsed().as_secs() < 5);
     }
 
     #[cfg(windows)]
