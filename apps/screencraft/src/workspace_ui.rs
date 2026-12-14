@@ -483,6 +483,13 @@ impl WorkspaceUi {
                     )));
                 }
                 ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(p[0], p[1])));
+            } else if moved && !on_dock_monitor(outer.center()) {
+                // dragged onto another monitor: becomes a free window there
+                self.window.docked = false;
+                self.window.pos = Some([outer.min.x.round(), outer.min.y.round()]);
+                self.window.size = Some(size);
+                self.window.maximized = false;
+                self.save_window_state();
             } else if moved {
                 self.last_snap = Some(std::time::Instant::now());
                 ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(Pos2::new(
@@ -2041,6 +2048,19 @@ fn fit_on_screen(pos: [f32; 2], size: [f32; 2]) -> ([f32; 2], [f32; 2], bool) {
     let x = pos[0].clamp(wx, (wx + ww - w).max(wx));
     let y = pos[1].clamp(wy, (wy + wh - h - CHROME).max(wy));
     ([x, y], [w, h], full)
+}
+
+/// True if a point (in egui points) lies on the monitor the docked window
+/// belongs to (the primary one).
+fn on_dock_monitor(p: Pos2) -> bool {
+    let monitors = sc_platform::monitors();
+    let Some(m) = monitors.iter().find(|m| m.primary).or(monitors.first()) else {
+        return true;
+    };
+    let s = m.scale.max(0.5);
+    let (x, y) = (m.rect.x as f32 / s, m.rect.y as f32 / s);
+    let (w, h) = (m.rect.w as f32 / s, m.rect.h as f32 / s);
+    p.x >= x && p.x < x + w && p.y >= y && p.y < y + h
 }
 
 fn popup_place(size: Option<[f32; 2]>) -> ([f32; 2], [f32; 2]) {
