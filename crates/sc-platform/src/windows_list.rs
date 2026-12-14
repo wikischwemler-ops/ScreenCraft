@@ -33,7 +33,44 @@ mod imp {
 
     struct Ctx {
         own_pid: u32,
-        out: Vec<WindowInfo>,
+        /// (window band, window); a higher band lies above band 1 of normal windows
+        out: Vec<(u32, WindowInfo)>,
+    }
+
+    /// Popup windows that are tool windows but show what a user wants to capture:
+    /// menus (classic and Windows 11) and the notification area overflow.
+    const POPUP_CLASSES: &[&str] = &[
+        "#32768",
+        "Xaml_WindowedPopupClass",
+        "Microsoft.UI.Content.PopupWindowSiteBridge",
+        "TopLevelWindowForOverflowXamlIsland",
+        "NotifyIconOverflowWindow",
+    ];
+
+    /// Z band of a window (`GetWindowBand`, not documented). Start menu, search,
+    /// notification centre and similar shell windows lie in bands above 1, above
+    /// every normal window, but `EnumWindows` lists them further down.
+    fn band(hwnd: HWND) -> u32 {
+        use windows::core::s;
+        use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+        type GetWindowBand = unsafe extern "system" fn(HWND, *mut u32) -> BOOL;
+        static FUNC: std::sync::OnceLock<Option<GetWindowBand>> = std::sync::OnceLock::new();
+        let f = FUNC.get_or_init(|| {
+            // SAFETY: user32 is always loaded; the signature matches the export.
+            unsafe {
+                let m = GetModuleHandleW(windows::core::w!("user32.dll")).ok()?;
+                GetProcAddress(m, s!("GetWindowBand"))
+                    .map(|p| std::mem::transmute::<_, GetWindowBand>(p))
+            }
+        });
+        let mut b = 1u32;
+        if let Some(f) = f {
+            // SAFETY: valid window handle and out pointer.
+            if !unsafe { f(hwnd, &mut b) }.as_bool() {
+                b = 1;
+            }
+        }
+        b
     }
 
     /// Visible main windows of other programs in Z order (topmost first).
@@ -43,7 +80,7 @@ mod imp {
             let ctx = unsafe { &mut *(data.0 as *mut Ctx) };
             // SAFETY: `hwnd` comes from EnumWindows.
             if let Some(w) = unsafe { inspect(hwnd, ctx.own_pid) } {
-                ctx.out.push(w);
+                ctx.out.push((band(hwnd), w));
             }
             TRUE
         }
@@ -56,7 +93,9 @@ mod imp {
         unsafe {
             let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut Ctx as isize));
         }
-        ctx.out
+        // higher bands first, the order within a band stays (stable sort)
+        ctx.out.sort_by_key(|e| std::cmp::Reverse(e.0));
+        ctx.out.into_iter().map(|(_, w)| w).collect()
     }
 
     unsafe fn inspect(hwnd: HWND, own_pid: u32) -> Option<WindowInfo> {
@@ -70,7 +109,11 @@ mod imp {
             if pid == own_pid {
                 return None;
             }
-            if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 {
+            let mut class = [0u16; 64];
+            let n = GetClassNameW(hwnd, &mut class).max(0) as usize;
+            let class = String::from_utf16_lossy(&class[..n]);
+            let popup = POPUP_CLASSES.contains(&class.as_str());
+            if !popup && GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 {
                 return None;
             }
             let mut cloaked = 0u32;
@@ -79,9 +122,6 @@ mod imp {
             if cloaked != 0 {
                 return None;
             }
-            let mut class = [0u16; 64];
-            let n = GetClassNameW(hwnd, &mut class).max(0) as usize;
-            let class = String::from_utf16_lossy(&class[..n]);
             if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
                 return None;
             }

@@ -358,7 +358,9 @@ impl Overlay {
                         i.key_pressed(egui::Key::H),
                         i.key_pressed(egui::Key::C),
                         i.pointer.secondary_clicked(),
-                        i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space),
+                        // on release: a key-up arriving after the overlay closed would reach the
+                        // window below (an error box or menu) and press its default button
+                        i.key_released(egui::Key::Enter) || i.key_released(egui::Key::Space),
                     )
                 });
                 // clicks on a window above the overlay (see mouse_guard)
