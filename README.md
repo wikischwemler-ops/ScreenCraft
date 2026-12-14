@@ -23,7 +23,8 @@
 - **Explain anything in seconds.** Arrows, numbered steps, highlights, speech bubbles, blur and crop, with ready-made designs one click away.
 - **Nothing is final.** Every arrow, marker and text stays editable, even after you close and reopen the image.
 - **Fast and light.** Starts in well under half a second; 61 to 77 ms from key press to selection frame. Lives quietly in the tray.
-- **Private by design.** Makes no network connections. Your captures stay in your folder.
+- **Private by design.** Your captures stay in your folder. The only network access is **Check for updates** (in *About* and the tray menu), and only when you click it.
+- **One-click updates.** *Check for updates* asks GitHub for the newest release, downloads its installer, checks it against `SHA256SUMS.txt` and opens the setup wizard; you click through it yourself.
 - **Everything is free.** No trial, no pro tier, no watermark.
 
 ## Annotate like a pro

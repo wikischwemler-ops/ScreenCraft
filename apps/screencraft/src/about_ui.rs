@@ -20,6 +20,7 @@ pub struct AboutUi {
     pub open: bool,
     logo: Option<egui::TextureHandle>,
     copied: bool,
+    pub updater: crate::updater::Updater,
 }
 
 impl AboutUi {
@@ -102,7 +103,7 @@ impl AboutUi {
                     ui.label(
                         RichText::new(
                             "A fast, free screenshot tool for Windows 11, written in Rust. \
-                             No account, no cloud, no network connections.",
+                             No account, no cloud. Network only when you check for updates.",
                         )
                         .font(theme::font(13.0))
                         .color(theme::text()),
@@ -148,6 +149,8 @@ impl AboutUi {
                                 row(ui, "Settings", config_path.display().to_string());
                             });
                     });
+                ui.add_space(14.0);
+                self.update_section(ui);
                 ui.add_space(14.0);
                 ui.horizontal_wrapped(|ui| {
                     let link = |ui: &mut egui::Ui, text: &str, tip: &str, url: &str| {
@@ -197,5 +200,72 @@ impl AboutUi {
         if close {
             self.open = false;
         }
+    }
+
+    /// "Check for updates" with its result (see `updater`).
+    fn update_section(&mut self, ui: &mut egui::Ui) {
+        use crate::updater::State;
+        let ctx = ui.ctx().clone();
+        egui::Frame::NONE
+            .fill(theme::surface())
+            .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+            .corner_radius(10.0)
+            .inner_margin(14)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let state = self.updater.state();
+                let (text, color) = match &state {
+                    State::Idle => (
+                        "Looks on GitHub for a newer version.".to_string(),
+                        theme::muted(),
+                    ),
+                    State::Checking => ("Checking for updates …".to_string(), theme::muted()),
+                    State::UpToDate => (
+                        format!("ScreenCraft is up to date ({APP_VERSION})."),
+                        theme::text(),
+                    ),
+                    State::Available(r) => (
+                        format!(
+                            "Version {} is available (you have {APP_VERSION}). \
+                             The setup wizard opens, ScreenCraft closes.",
+                            r.version
+                        ),
+                        theme::accent(),
+                    ),
+                    State::Downloading(v) => (
+                        format!("Downloading version {v} and checking it …"),
+                        theme::muted(),
+                    ),
+                    State::Failed(e) => (e.clone(), Color32::from_rgb(220, 70, 60)),
+                };
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::Label::new(RichText::new(text).font(theme::font(13.0)).color(color))
+                            .wrap(),
+                    );
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let busy = self.updater.busy();
+                    if busy {
+                        ui.spinner();
+                    }
+                    if let State::Available(r) = &state {
+                        if widgets::button(ui, None, "Download and install", Kind::Primary, !busy)
+                            .on_hover_text(
+                                "Downloads the installer, checks it and starts the setup wizard",
+                            )
+                            .clicked()
+                        {
+                            self.updater.install(&ctx, r.clone());
+                        }
+                    } else if widgets::button(ui, None, "Check for updates", Kind::Secondary, !busy)
+                        .on_hover_text("Asks GitHub for the newest release")
+                        .clicked()
+                    {
+                        self.updater.check(&ctx);
+                    }
+                });
+            });
     }
 }

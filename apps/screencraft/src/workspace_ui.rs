@@ -857,7 +857,7 @@ impl WorkspaceUi {
                     ui,
                     Icon::Spark,
                     "About",
-                    "Version, licence and project page",
+                    "Version, licence, updates and project page",
                 )
                 .clicked()
                 {

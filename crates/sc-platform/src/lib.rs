@@ -9,6 +9,7 @@ pub mod autostart;
 pub mod capture;
 pub mod dragout;
 pub mod hotkeys;
+pub mod http;
 pub mod instance;
 pub mod mouse_guard;
 pub mod print;

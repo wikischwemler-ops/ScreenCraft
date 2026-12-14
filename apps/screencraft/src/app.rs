@@ -36,6 +36,8 @@ pub enum Event {
     OpenFolder,
     Settings,
     About,
+    /// Tray menu: open "About" and check for a newer release.
+    CheckUpdates,
     ToggleAutostart,
     Quit,
     Job(JobResult),
@@ -199,6 +201,11 @@ impl ScreenCraftApp {
                 Event::About => {
                     self.show_main();
                     self.ws.about.open();
+                }
+                Event::CheckUpdates => {
+                    self.show_main();
+                    self.ws.about.open();
+                    self.ws.about.updater.check(ctx);
                 }
                 Event::ToggleAutostart => {
                     let on = !sc_platform::autostart::is_enabled();
@@ -874,6 +881,10 @@ impl eframe::App for ScreenCraftApp {
             });
         }
 
+        if self.ws.about.updater.take_quit() {
+            // the installer runs and replaces the program files
+            self.quit = true;
+        }
         if self.quit {
             ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
         }
