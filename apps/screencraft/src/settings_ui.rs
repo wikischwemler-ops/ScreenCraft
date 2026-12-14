@@ -462,32 +462,35 @@ impl SettingsUi {
             });
         });
         ui.horizontal(|ui| {
-            ui.checkbox(&mut d.video.microphone, "Record the microphone");
+            ui.label("Microphone");
             let devices = &self.microphones;
-            let name = devices
-                .iter()
-                .find(|m| m.id == d.video.microphone_device)
-                .map(|m| m.name.clone())
-                .unwrap_or_else(|| "Default microphone".into());
-            ui.add_enabled_ui(d.video.microphone, |ui| {
-                egui::ComboBox::from_id_salt("video-mic")
-                    .width(240.0)
-                    .selected_text(name)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut d.video.microphone_device,
-                            String::new(),
-                            "Default microphone",
-                        );
-                        for m in devices {
-                            ui.selectable_value(
-                                &mut d.video.microphone_device,
-                                m.id.clone(),
-                                &m.name,
-                            );
-                        }
-                    });
-            });
+            // None = no microphone; Some("") = default; Some(id) = that device
+            let mut pick = d
+                .video
+                .microphone
+                .then(|| d.video.microphone_device.clone());
+            let name = match &pick {
+                None => "None".to_string(),
+                Some(id) => devices
+                    .iter()
+                    .find(|m| &m.id == id)
+                    .map(|m| m.name.clone())
+                    .unwrap_or_else(|| "Default microphone".into()),
+            };
+            egui::ComboBox::from_id_salt("video-mic")
+                .width(240.0)
+                .selected_text(name)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut pick, None, "None");
+                    ui.selectable_value(&mut pick, Some(String::new()), "Default microphone");
+                    for m in devices {
+                        ui.selectable_value(&mut pick, Some(m.id.clone()), &m.name);
+                    }
+                });
+            d.video.microphone = pick.is_some();
+            if let Some(id) = pick {
+                d.video.microphone_device = id;
+            }
         });
         ui.checkbox(&mut d.video.preview, "Play the video after recording");
         hint(

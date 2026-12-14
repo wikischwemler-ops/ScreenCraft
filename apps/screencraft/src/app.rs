@@ -667,14 +667,7 @@ impl ScreenCraftApp {
                 }
             }
             UiAction::ShowInExplorer(path) => {
-                use std::os::windows::process::CommandExt;
-                // Explorer only understands backslashes; "D:/x/y.png" opened the desktop.
-                let full = std::path::absolute(&path).unwrap_or(path);
-                let win = full.to_string_lossy().replace('/', "\\");
-                let r = std::process::Command::new("explorer.exe")
-                    .raw_arg(format!("/select,\"{win}\""))
-                    .spawn();
-                if let Err(e) = r {
+                if let Err(e) = show_in_explorer(path) {
                     self.ws
                         .set_status(format!("Cannot open Explorer: {e}"), true);
                 }
@@ -916,4 +909,16 @@ fn save_dialog(source: &std::path::Path) -> Option<PathBuf> {
         dlg = dlg.add_filter(f.label(), exts);
     }
     dlg.save_file()
+}
+
+/// Opens Explorer at the folder of `path` with the file selected.
+pub fn show_in_explorer(path: std::path::PathBuf) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    // Explorer only understands backslashes; "D:/x/y.png" opened the desktop.
+    let full = std::path::absolute(&path).unwrap_or(path);
+    let win = full.to_string_lossy().replace('/', "\\");
+    std::process::Command::new("explorer.exe")
+        .raw_arg(format!("/select,\"{win}\""))
+        .spawn()
+        .map(|_| ())
 }
