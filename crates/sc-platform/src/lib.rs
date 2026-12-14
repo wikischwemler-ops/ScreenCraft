@@ -8,6 +8,7 @@ use sc_core::geometry::Rect;
 pub mod autostart;
 pub mod capture;
 pub mod dragout;
+pub mod front;
 pub mod hotkeys;
 pub mod http;
 pub mod instance;

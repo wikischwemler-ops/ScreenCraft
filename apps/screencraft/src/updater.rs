@@ -113,9 +113,8 @@ fn download_and_start(r: &Release) -> anyhow::Result<()> {
     std::fs::create_dir_all(&dir)?;
     let path = dir.join(name);
     std::fs::write(&path, &data).context("cannot save the installer")?;
-    // the setup wizard opens normally; the user clicks through it
-    std::process::Command::new(&path)
-        .spawn()
+    // the setup wizard opens on top of all windows; the user clicks through it
+    sc_platform::front::start_in_front(&path, std::time::Duration::from_secs(20))
         .context("cannot start the installer")?;
     Ok(())
 }
