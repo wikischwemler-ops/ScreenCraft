@@ -91,7 +91,7 @@ impl Updater {
 
 /// Own version; `SC_UPDATE_AS_VERSION` pretends an older one (for testing the
 /// update path without a new release).
-fn current_version() -> String {
+pub fn current_version() -> String {
     std::env::var("SC_UPDATE_AS_VERSION").unwrap_or_else(|_| APP_VERSION.to_string())
 }
 

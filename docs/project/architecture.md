@@ -8,7 +8,7 @@ Status: 2026-11-30. Phase 5 (`architecture-mapper`). Based on [specification.md]
 |---|---|
 | Platform | Windows 11 x64, a single EXE without installation, no administrator rights |
 | Performance | Capture mode visible within 0.5 s; the editor stays smooth with images up to 4K |
-| Offline | No network access. No telemetry, no update check |
+| Offline | No telemetry. Network only for "Check for updates", and only when the user clicks it (GitHub releases API, installer verified by SHA-256) |
 | Privacy | Images leave the computer only through user actions (copy, save) |
 | Reliability | No panics in normal flows; errors appear as a message in the main window |
 | Data | Files in the capture folder belong to the user. Deletion only to the Recycle Bin |
@@ -85,7 +85,7 @@ Phase 9 generates the final list including all transitive dependencies from `car
 
 | Risk | Mitigation |
 |---|---|
-| Sensitive screen content in captures | Local only, no network; blur in the editor |
+| Sensitive screen content in captures | Local only, never uploaded; blur in the editor |
 | Accidental deletion | Recycle Bin only, cleanup off by default, only own files matching the naming pattern |
 | Overwriting when renaming | The target file must not exist |
 | Tampered `config.toml` | Values only, no commands; invalid values fall back to the default |

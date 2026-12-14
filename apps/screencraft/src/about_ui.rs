@@ -221,14 +221,18 @@ impl AboutUi {
                     ),
                     State::Checking => ("Checking for updates …".to_string(), theme::muted()),
                     State::UpToDate => (
-                        format!("ScreenCraft is up to date ({APP_VERSION})."),
+                        format!(
+                            "ScreenCraft is up to date ({}).",
+                            crate::updater::current_version()
+                        ),
                         theme::text(),
                     ),
                     State::Available(r) => (
                         format!(
-                            "Version {} is available (you have {APP_VERSION}). \
+                            "Version {} is available (you have {}). \
                              The setup wizard opens, ScreenCraft closes.",
-                            r.version
+                            r.version,
+                            crate::updater::current_version()
                         ),
                         theme::accent(),
                     ),
