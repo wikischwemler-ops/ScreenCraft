@@ -202,19 +202,22 @@ impl Setup {
         ) {
             self.microphone = !self.microphone;
         }
-        let name = self
-            .devices
-            .iter()
-            .find(|d| d.id == self.device)
-            .map(|d| d.name.clone())
-            .unwrap_or_else(|| "Default microphone".into());
+        let name = if self.microphone {
+            self.devices
+                .iter()
+                .find(|d| d.id == self.device)
+                .map(|d| d.name.clone())
+                .unwrap_or_else(|| "Default microphone".into())
+        } else {
+            "None".into()
+        };
         let dev_r = at(122.0, 150.0);
         if chip(
             ui,
             dev_r,
             &short(&name, 20),
-            self.microphone,
-            "Choose the microphone",
+            true,
+            "Choose the microphone, or None for no microphone",
         ) {
             self.menu = if self.menu == Some(0) { None } else { Some(0) };
         }
@@ -254,13 +257,20 @@ impl Setup {
 
         // open list
         let items: Vec<(String, bool)> = match self.menu {
-            Some(0) => std::iter::once(("Default microphone".to_string(), self.device.is_empty()))
-                .chain(
-                    self.devices
-                        .iter()
-                        .map(|d| (d.name.clone(), d.id == self.device)),
-                )
-                .collect(),
+            Some(0) => [
+                ("None".to_string(), !self.microphone),
+                (
+                    "Default microphone".to_string(),
+                    self.microphone && self.device.is_empty(),
+                ),
+            ]
+            .into_iter()
+            .chain(
+                self.devices
+                    .iter()
+                    .map(|d| (d.name.clone(), self.microphone && d.id == self.device)),
+            )
+            .collect(),
             Some(1) => self
                 .presets
                 .iter()
@@ -322,12 +332,13 @@ impl Setup {
             if let Some(i) = picked {
                 match self.menu {
                     Some(0) => {
-                        self.device = if i == 0 {
-                            String::new()
-                        } else {
-                            self.devices[i - 1].id.clone()
-                        };
-                        self.microphone = true;
+                        // 0 = None (no microphone), 1 = default, then the devices
+                        self.microphone = i > 0;
+                        if i == 1 {
+                            self.device = String::new();
+                        } else if i > 1 {
+                            self.device = self.devices[i - 2].id.clone();
+                        }
                     }
                     Some(1) => {
                         let p = self.presets[i].clone();

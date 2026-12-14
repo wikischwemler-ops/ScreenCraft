@@ -52,6 +52,8 @@ pub struct PlayerWindow {
     normalize: bool,
     job: Option<Job>,
     message: Option<(String, bool)>,
+    /// File written by the last save or export, for "Show in folder".
+    last_saved: Option<PathBuf>,
     grab: Option<Grab>,
     focus: bool,
     autoplay: bool,
@@ -77,6 +79,7 @@ impl PlayerWindow {
             normalize: false,
             job: None,
             message: None,
+            last_saved: None,
             grab: None,
             focus: true,
             autoplay,
@@ -552,6 +555,17 @@ impl PlayerWindow {
                 } else {
                     Color32::from_rgb(120, 210, 140)
                 }));
+                if let Some(p) = self.last_saved.clone().filter(|_| !*err) {
+                    if ui
+                        .button("📂  Show in folder")
+                        .on_hover_text("Open Explorer where the file was saved")
+                        .clicked()
+                    {
+                        if let Err(e) = crate::app::show_in_explorer(p) {
+                            self.message = Some((format!("Cannot open Explorer: {e}"), true));
+                        }
+                    }
+                }
             } else {
                 ui.label(
                     egui::RichText::new("Drag the blue markers to keep only a part")
@@ -938,6 +952,7 @@ impl PlayerWindow {
             let _ = tx.send(r);
         });
         self.message = None;
+        self.last_saved = None;
         self.job = Some(Job {
             label: if gif { "Saving GIF" } else { "Saving MP4" },
             progress,
@@ -971,8 +986,10 @@ impl PlayerWindow {
         let Some(job) = &self.job else { return };
         let Ok(r) = job.rx.try_recv() else { return };
         self.job = None;
+        self.last_saved = None;
         self.message = Some(match r {
             Ok(path) => {
+                self.last_saved = Some(path.clone());
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
