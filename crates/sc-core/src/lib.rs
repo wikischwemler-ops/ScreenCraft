@@ -14,6 +14,7 @@ pub mod qr;
 pub mod render;
 pub mod stitch;
 pub mod subtitles;
+pub mod update;
 pub mod video;
 pub mod workspace;
 

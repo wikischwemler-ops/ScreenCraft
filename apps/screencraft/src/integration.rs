@@ -138,6 +138,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
         None,
     );
     let about = MenuItem::new("About ScreenCraft", true, None);
+    let updates = MenuItem::new("Check for updates …", true, None);
     let quit = MenuItem::new("Quit ScreenCraft", true, None);
     menu.append(&show)?;
     menu.append(&video)?;
@@ -147,6 +148,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
     menu.append(&autostart)?;
     menu.append(&PredefinedMenuItem::separator())?;
     menu.append(&about)?;
+    menu.append(&updates)?;
     menu.append(&quit)?;
     let ids = (
         show.id().clone(),
@@ -156,6 +158,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
         quit.id().clone(),
         about.id().clone(),
         video.id().clone(),
+        updates.id().clone(),
     );
 
     let size = 32;
@@ -184,6 +187,8 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
                 Some(Event::Quit)
             } else if e.id == ids.5 {
                 Some(Event::About)
+            } else if e.id == ids.7 {
+                Some(Event::CheckUpdates)
             } else if e.id == ids.6 {
                 Some(Event::Hotkey(Action::VideoRegion, Instant::now()))
             } else {

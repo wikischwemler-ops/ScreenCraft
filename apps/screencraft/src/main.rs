@@ -14,6 +14,7 @@ mod player_ui;
 mod recording;
 mod settings_ui;
 mod theme;
+mod updater;
 mod video_setup;
 mod widgets;
 mod workspace_ui;
