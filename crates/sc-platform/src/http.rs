@@ -6,6 +6,35 @@
 /// Fetches `url` (https only) and returns the body. `accept` sets the Accept header.
 #[cfg(windows)]
 pub fn get(url: &str, accept: &str) -> anyhow::Result<Vec<u8>> {
+    let (status, body, _) = request(url, accept, false)?;
+    if status != 200 {
+        anyhow::bail!("{} answered with status {status}", host_of(url));
+    }
+    Ok(body)
+}
+
+/// Where `url` redirects to (the `Location` header), without following it.
+#[cfg(windows)]
+pub fn redirect_target(url: &str) -> anyhow::Result<String> {
+    let (status, _, location) = request(url, "text/html", true)?;
+    match location {
+        Some(l) if (300..400).contains(&status) => Ok(l),
+        _ => anyhow::bail!("{} answered with status {status}", host_of(url)),
+    }
+}
+
+fn host_of(url: &str) -> &str {
+    let rest = url.strip_prefix("https://").unwrap_or(url);
+    rest.split('/').next().unwrap_or(rest)
+}
+
+/// One GET; returns status, body and `Location` header.
+#[cfg(windows)]
+fn request(
+    url: &str,
+    accept: &str,
+    no_redirect: bool,
+) -> anyhow::Result<(u32, Vec<u8>, Option<String>)> {
     use anyhow::{bail, Context};
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Networking::WinHttp::*;
@@ -70,6 +99,14 @@ pub fn get(url: &str, accept: &str) -> anyhow::Result<Vec<u8>> {
         if request.0.is_null() {
             bail!("request failed: {}", windows::core::Error::from_win32());
         }
+        if no_redirect {
+            let off: u32 = WINHTTP_DISABLE_REDIRECTS;
+            let _ = WinHttpSetOption(
+                Some(request.0),
+                WINHTTP_OPTION_DISABLE_FEATURE,
+                Some(&off.to_ne_bytes()),
+            );
+        }
         let headers: Vec<u16> = format!("Accept: {accept}\r\n").encode_utf16().collect();
         WinHttpSendRequest(request.0, Some(&headers), None, 0, 0, 0)
             .with_context(|| format!("cannot reach {host}"))?;
@@ -87,6 +124,23 @@ pub fn get(url: &str, accept: &str) -> anyhow::Result<Vec<u8>> {
             std::ptr::null_mut(),
         )?;
 
+        let mut location = None;
+        if no_redirect {
+            let mut buf = vec![0u16; 2048];
+            let mut len = (buf.len() * 2) as u32;
+            if WinHttpQueryHeaders(
+                request.0,
+                WINHTTP_QUERY_LOCATION,
+                PCWSTR::null(),
+                Some(buf.as_mut_ptr() as *mut core::ffi::c_void),
+                &mut len,
+                std::ptr::null_mut(),
+            )
+            .is_ok()
+            {
+                location = Some(String::from_utf16_lossy(&buf[..len as usize / 2]));
+            }
+        }
         let mut body = Vec::new();
         let mut buf = vec![0u8; 64 * 1024];
         loop {
@@ -103,14 +157,16 @@ pub fn get(url: &str, accept: &str) -> anyhow::Result<Vec<u8>> {
             }
             body.extend_from_slice(&buf[..read as usize]);
         }
-        if status != 200 {
-            bail!("{host} answered with status {status}");
-        }
-        Ok(body)
+        Ok((status, body, location))
     }
 }
 
 #[cfg(not(windows))]
 pub fn get(_url: &str, _accept: &str) -> anyhow::Result<Vec<u8>> {
+    anyhow::bail!("not available on this system")
+}
+
+#[cfg(not(windows))]
+pub fn redirect_target(_url: &str) -> anyhow::Result<String> {
     anyhow::bail!("not available on this system")
 }

@@ -3,36 +3,28 @@
 //! The network part lives in `sc_platform::http`; this module decides whether a
 //! release is newer, which files to fetch and whether a download is intact.
 
-use serde::Deserialize;
-
-/// GitHub API address of the newest published release.
+/// Release page that GitHub redirects to the newest release
+/// (`…/releases/tag/v1.2.3`). Unlike the GitHub API it has no hourly limit
+/// of 60 requests per internet connection.
 pub const LATEST_RELEASE_URL: &str =
-    "https://api.github.com/repos/wikischwemler-ops/ScreenCraft/releases/latest";
+    "https://github.com/wikischwemler-ops/ScreenCraft/releases/latest";
 
-/// What a newer release offers for download.
+/// Download address of a file of a release.
+pub fn asset_url(tag: &str, file: &str) -> String {
+    format!("https://github.com/wikischwemler-ops/ScreenCraft/releases/download/{tag}/{file}")
+}
+
+/// A newer release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
     pub version: String,
-    pub installer_name: String,
-    pub installer_url: String,
-    pub sums_url: String,
+    pub tag: String,
 }
 
-#[derive(Deserialize)]
-struct ApiRelease {
-    tag_name: String,
-    #[serde(default)]
-    draft: bool,
-    #[serde(default)]
-    prerelease: bool,
-    #[serde(default)]
-    assets: Vec<ApiAsset>,
-}
-
-#[derive(Deserialize)]
-struct ApiAsset {
-    name: String,
-    browser_download_url: String,
+impl Release {
+    pub fn sums_url(&self) -> String {
+        asset_url(&self.tag, "SHA256SUMS.txt")
+    }
 }
 
 /// `v1.2.3` or `1.2.3` → `[1, 2, 3]`; missing parts count as 0, text after a
@@ -60,31 +52,39 @@ pub fn is_newer(tag: &str, current: &str) -> bool {
     }
 }
 
-/// Reads the API answer for the latest release. `Ok(None)`: nothing newer.
-pub fn newer_release(json: &str, current: &str) -> anyhow::Result<Option<Release>> {
-    let r: ApiRelease = serde_json::from_str(json)?;
-    if r.draft || r.prerelease || !is_newer(&r.tag_name, current) {
+/// Tag from the redirect target of [`LATEST_RELEASE_URL`].
+pub fn tag_from_location(location: &str) -> Option<String> {
+    let tag = location.split("/releases/tag/").nth(1)?;
+    let tag = tag.split(['?', '#', '/']).next()?.trim();
+    (!tag.is_empty() && parse_version(tag).is_some()).then(|| tag.to_string())
+}
+
+/// The release behind `location` if it is newer than `current`. Pre-releases
+/// (`-beta` etc.) are never offered.
+pub fn newer_release(location: &str, current: &str) -> anyhow::Result<Option<Release>> {
+    let tag =
+        tag_from_location(location).ok_or_else(|| anyhow::anyhow!("no release found on GitHub"))?;
+    if tag.contains('-') || !is_newer(&tag, current) {
         return Ok(None);
     }
-    let installer = r
-        .assets
-        .iter()
-        .find(|a| {
-            let n = a.name.to_ascii_lowercase();
-            n.contains("setup") && n.ends_with(".exe")
-        })
-        .ok_or_else(|| anyhow::anyhow!("the release has no installer"))?;
-    let sums = r
-        .assets
-        .iter()
-        .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
-        .ok_or_else(|| anyhow::anyhow!("the release has no SHA256SUMS.txt"))?;
     Ok(Some(Release {
-        version: r.tag_name.trim_start_matches(['v', 'V']).to_string(),
-        installer_name: installer.name.clone(),
-        installer_url: installer.browser_download_url.clone(),
-        sums_url: sums.browser_download_url.clone(),
+        version: tag.trim_start_matches(['v', 'V']).to_string(),
+        tag,
     }))
+}
+
+/// Installer file and its hash from a `SHA256SUMS.txt`.
+pub fn installer_in_sums(sums: &str) -> Option<(String, String)> {
+    sums.lines().find_map(|line| {
+        let mut it = line.split_whitespace();
+        let hash = it.next()?;
+        let name = it.next()?.trim_start_matches('*');
+        let lower = name.to_ascii_lowercase();
+        // a plain file name, never a path
+        let plain = !name.contains(['/', '\\']) && !name.contains("..");
+        (plain && lower.contains("setup") && lower.ends_with(".exe") && hash.len() == 64)
+            .then(|| (name.to_string(), hash.to_ascii_lowercase()))
+    })
 }
 
 /// Expected hash of `file` from a `sha256sum` list (`<hex> *name` or `<hex>  name`).
@@ -178,24 +178,35 @@ mod tests {
         assert_eq!(parse_version("1.2.3-beta"), Some([1, 2, 3]));
     }
 
-    const JSON: &str = r#"{"tag_name":"v0.7.0","draft":false,"prerelease":false,
-        "assets":[{"name":"ScreenCraft-Setup-0.7.0.exe","browser_download_url":"https://x/a.exe"},
-                  {"name":"SHA256SUMS.txt","browser_download_url":"https://x/s.txt"}]}"#;
-
     #[test]
-    fn newer_release_found() {
-        let r = newer_release(JSON, "0.6.5").unwrap().unwrap();
+    fn tag_from_redirect() {
+        let loc = "https://github.com/wikischwemler-ops/ScreenCraft/releases/tag/v0.7.0";
+        assert_eq!(tag_from_location(loc).as_deref(), Some("v0.7.0"));
+        assert_eq!(tag_from_location("https://github.com/x/y/releases"), None);
+        let r = newer_release(loc, "0.6.5").unwrap().unwrap();
         assert_eq!(r.version, "0.7.0");
-        assert_eq!(r.installer_name, "ScreenCraft-Setup-0.7.0.exe");
-        assert_eq!(r.installer_url, "https://x/a.exe");
-        assert_eq!(r.sums_url, "https://x/s.txt");
-        assert!(newer_release(JSON, "0.7.0").unwrap().is_none());
+        assert_eq!(
+            r.sums_url(),
+            "https://github.com/wikischwemler-ops/ScreenCraft/releases/download/v0.7.0/SHA256SUMS.txt"
+        );
+        // same version, older version and pre-release are never offered
+        assert!(newer_release(loc, "0.7.0").unwrap().is_none());
+        assert!(newer_release(loc, "0.8.0").unwrap().is_none());
+        let beta = "https://github.com/a/b/releases/tag/v9.0.0-beta";
+        assert!(newer_release(beta, "0.6.5").unwrap().is_none());
     }
 
     #[test]
-    fn release_without_installer_is_an_error() {
-        let json = r#"{"tag_name":"v9.0.0","assets":[]}"#;
-        assert!(newer_release(json, "0.6.5").is_err());
+    fn installer_found_in_sums() {
+        let h = "5b88b21b685d96483724e102a62ea195ce06732590b680dab7755ada0e2309d0";
+        let sums = format!("{h} *ScreenCraft-Setup-0.6.5.exe\n");
+        assert_eq!(
+            installer_in_sums(&sums),
+            Some(("ScreenCraft-Setup-0.6.5.exe".into(), h.into()))
+        );
+        let evil = format!("{h} *../ScreenCraft-Setup.exe\n");
+        assert_eq!(installer_in_sums(&evil), None);
+        assert_eq!(installer_in_sums("nothing"), None);
     }
 
     #[test]

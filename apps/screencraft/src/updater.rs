@@ -57,11 +57,8 @@ impl Updater {
         let ctx = ctx.clone();
         Self::set(&state, State::Checking, &ctx);
         std::thread::spawn(move || {
-            let result =
-                sc_platform::http::get(update::LATEST_RELEASE_URL, "application/vnd.github+json")
-                    .and_then(|body| {
-                        update::newer_release(&String::from_utf8_lossy(&body), &current_version())
-                    });
+            let result = sc_platform::http::redirect_target(update::LATEST_RELEASE_URL)
+                .and_then(|location| update::newer_release(&location, &current_version()));
             let s = match result {
                 Ok(Some(r)) => State::Available(r),
                 Ok(None) => State::UpToDate,
@@ -97,16 +94,19 @@ pub fn current_version() -> String {
 
 fn download_and_start(r: &Release) -> anyhow::Result<()> {
     use anyhow::Context;
-    let sums = sc_platform::http::get(&r.sums_url, "application/octet-stream")?;
-    let expected = update::expected_hash(&String::from_utf8_lossy(&sums), &r.installer_name)
-        .context("SHA256SUMS.txt does not list the installer")?;
-    let data = sc_platform::http::get(&r.installer_url, "application/octet-stream")?;
+    let sums = sc_platform::http::get(&r.sums_url(), "application/octet-stream")?;
+    let (installer, expected) = update::installer_in_sums(&String::from_utf8_lossy(&sums))
+        .context("SHA256SUMS.txt does not list an installer")?;
+    let data = sc_platform::http::get(
+        &update::asset_url(&r.tag, &installer),
+        "application/octet-stream",
+    )?;
     let actual = update::sha256_hex(&data);
     if actual != expected {
         anyhow::bail!("the download is damaged (checksum does not match), nothing was installed");
     }
     // only a plain file name from the release, never a path
-    let name = std::path::Path::new(&r.installer_name)
+    let name = std::path::Path::new(&installer)
         .file_name()
         .context("bad installer name")?;
     let dir = std::env::temp_dir().join("ScreenCraft-update");

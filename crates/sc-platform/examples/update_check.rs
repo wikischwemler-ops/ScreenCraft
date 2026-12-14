@@ -8,20 +8,20 @@ fn main() -> anyhow::Result<()> {
         .nth(1)
         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
     let t = std::time::Instant::now();
-    let body = sc_platform::http::get(update::LATEST_RELEASE_URL, "application/vnd.github+json")?;
-    println!("api: {} bytes in {:?}", body.len(), t.elapsed());
-    match update::newer_release(&String::from_utf8_lossy(&body), &current)? {
+    let location = sc_platform::http::redirect_target(update::LATEST_RELEASE_URL)?;
+    println!("latest: {location} in {:?}", t.elapsed());
+    match update::newer_release(&location, &current)? {
         None => println!("{current}: up to date"),
         Some(r) => {
-            println!("{current}: newer {} -> {}", r.version, r.installer_name);
-            let sums = sc_platform::http::get(&r.sums_url, "application/octet-stream")?;
-            let want = update::expected_hash(&String::from_utf8_lossy(&sums), &r.installer_name)
-                .ok_or_else(|| anyhow::anyhow!("not in sums"))?;
+            println!("{current}: newer {}", r.version);
+            let sums = sc_platform::http::get(&r.sums_url(), "application/octet-stream")?;
+            let (name, want) = update::installer_in_sums(&String::from_utf8_lossy(&sums))
+                .ok_or_else(|| anyhow::anyhow!("no installer in sums"))?;
             let t = std::time::Instant::now();
-            let data = sc_platform::http::get(&r.installer_url, "application/octet-stream")?;
-            let got = update::sha256_hex(&data);
-            println!("installer: {} bytes in {:?}", data.len(), t.elapsed());
-            println!("sha256 match: {}", got == want);
+            let url = update::asset_url(&r.tag, &name);
+            let data = sc_platform::http::get(&url, "application/octet-stream")?;
+            println!("{name}: {} bytes in {:?}", data.len(), t.elapsed());
+            println!("sha256 match: {}", update::sha256_hex(&data) == want);
         }
     }
     Ok(())
