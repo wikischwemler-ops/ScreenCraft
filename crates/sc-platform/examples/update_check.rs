@@ -4,7 +4,9 @@
 
 fn main() -> anyhow::Result<()> {
     use sc_core::update;
-    let current = std::env::args().nth(1).unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
+    let current = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
     let t = std::time::Instant::now();
     let body = sc_platform::http::get(update::LATEST_RELEASE_URL, "application/vnd.github+json")?;
     println!("api: {} bytes in {:?}", body.len(), t.elapsed());
