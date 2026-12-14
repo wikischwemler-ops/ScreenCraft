@@ -84,10 +84,25 @@ pub fn setup(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> Integra
     let bindings = bindings(keys);
     let tx2 = tx.clone();
     let ctx2 = ctx.clone();
+    // The keyboard hook must answer at once, or Windows passes the key on (and
+    // may drop the hook): the work runs on a worker thread.
+    let (wtx, wrx) = std::sync::mpsc::channel::<(Action, Instant)>();
+    std::thread::Builder::new()
+        .name("screencraft-shortcut".into())
+        .spawn(move || {
+            for (a, t0) in wrx {
+                if a == Action::Region {
+                    // freeze the screen as it is now, even if the app is busy
+                    crate::overlay::store_early();
+                }
+                let _ = tx2.send(Event::Hotkey(a, t0));
+                ctx2.request_repaint();
+            }
+        })
+        .ok();
     if let Err(e) = hotkeys::install(bindings, move |id| {
         if let Some(a) = ACTIONS.get(id as usize) {
-            let _ = tx2.send(Event::Hotkey(*a, Instant::now()));
-            ctx2.request_repaint();
+            let _ = wtx.send((*a, Instant::now()));
         }
     }) {
         problems.push(format!("Keyboard shortcuts not available: {e}"));

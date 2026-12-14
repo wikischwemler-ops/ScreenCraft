@@ -89,7 +89,7 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 2. **Press PrintScreen.** A red frame shows what will be captured: the window or screen under the mouse, or the region you drag, even across monitors. Esc or right-click cancels.
 3. The capture is saved as `SC_YYYY-MM-DD_hh-mm-ss.png` and copied to the clipboard. Click the tray icon to open the library and the editor.
 
-In capture mode a full-screen crosshair and a round magnifier with a pixel ruler, the coordinates, the colour and the selection size help you hit the exact pixel. **M** toggles the mouse pointer, **C** copies the colour under it and **H** shows a short key overview.
+In capture mode a full-screen crosshair and a round magnifier with a pixel ruler, the coordinates, the colour and the selection size help you hit the exact pixel. **M** toggles the mouse pointer, **C** copies the colour under it and **H** shows a short key overview. **Enter** captures the marked window. Windows error boxes ("System error") always stay on top, but they can be captured too: the frame follows the mouse over them and a click on one captures it instead of pressing its buttons. The screen is frozen the moment you press the key, even when the PC is busy.
 
 If another capture tool is running, it may grab the PrintScreen key first. Close it or turn off its PrintScreen handling.
 
