@@ -128,7 +128,7 @@ cargo test --workspace
 
 - [docs/project/scope.md](docs/project/scope.md), [feature-inventory.md](docs/project/feature-inventory.md), [open-questions.md](docs/project/open-questions.md): scope and decisions
 - [specification.md](docs/project/specification.md), [architecture.md](docs/project/architecture.md), [implementation-plan.md](docs/project/implementation-plan.md): specification, architecture, plan
-- [docs/release/](docs/release/): release notes and third-party licenses
+- [docs/release/](docs/release/): release notes
 - `.claude/skills/`: skills for the individual phases
 
 ## Setup for contributors
@@ -143,4 +143,4 @@ New branches then use two-level names, e.g. `feat/editor-tools`. Details: [docs/
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Third-party components: [docs/release/third-party.md](docs/release/third-party.md).
+MIT, see [LICENSE](LICENSE). Third-party components and their licence texts: [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt), installed next to the program. After a change of `Cargo.lock`, run `python tools/make_third_party_licenses.py`.

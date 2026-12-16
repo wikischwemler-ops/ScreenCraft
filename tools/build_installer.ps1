@@ -16,6 +16,10 @@ if (-not (Test-Path target\installer\screencraft.ico)) { throw 'Icon was not cre
 & target\release\exe-stamp.exe target\release\ScreenCraft.exe target\installer\screencraft.ico $version
 if ($LASTEXITCODE -ne 0) { throw 'exe-stamp failed' }
 
+# The installer ships the licence texts of all linked components
+python tools\make_third_party_licenses.py --check
+if ($LASTEXITCODE -ne 0) { throw 'THIRD-PARTY-LICENSES.txt is out of date' }
+
 # Animation frames for the "How ScreenCraft works" page (needs Python 3 with Pillow)
 python tools\make_howto_frames.py
 if ($LASTEXITCODE -ne 0) { throw 'make_howto_frames.py failed (Python 3 with Pillow required)' }
