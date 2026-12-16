@@ -13,7 +13,7 @@ use crate::widgets::{self, Kind};
 const PROJECT_URL: &str = "https://github.com/wikischwemler-ops/ScreenCraft";
 const RELEASES_URL: &str = "https://github.com/wikischwemler-ops/ScreenCraft/releases/latest";
 const LICENCES_URL: &str =
-    "https://github.com/wikischwemler-ops/ScreenCraft/blob/main/docs/release/third-party.md";
+    "https://github.com/wikischwemler-ops/ScreenCraft/blob/main/THIRD-PARTY-LICENSES.txt";
 
 #[derive(Default)]
 pub struct AboutUi {
