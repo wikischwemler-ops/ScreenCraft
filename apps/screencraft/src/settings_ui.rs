@@ -395,22 +395,26 @@ impl SettingsUi {
         ui.checkbox(
             &mut d.include_cursor,
             "Include the mouse pointer (toggle with M while capturing)",
-        );
+        )
+        .on_hover_text("The pointer is part of the screenshot");
         ui.checkbox(
             &mut d.show_main_window_after_capture,
             "Show the main window after every capture",
-        );
+        )
+        .on_hover_text("Off: ScreenCraft stays in the background");
         ui.horizontal(|ui| {
             ui.label("Delay for \"Delayed capture\"");
             ui.add(
                 egui::DragValue::new(&mut d.delay_seconds)
                     .range(1..=60)
                     .suffix(" s"),
-            );
+            )
+            .on_hover_text("Time to open a menu before the capture starts");
         });
         ui.horizontal(|ui| {
             ui.label("Keep only the newest");
-            ui.add(egui::DragValue::new(&mut d.keep_last).range(0..=100_000));
+            ui.add(egui::DragValue::new(&mut d.keep_last).range(0..=100_000))
+                .on_hover_text("Type a number or drag sideways");
             ui.label(
                 RichText::new("captures (0 = keep all; older ones go to the Recycle Bin)")
                     .color(theme::faint()),
@@ -418,7 +422,8 @@ impl SettingsUi {
         });
         ui.horizontal(|ui| {
             ui.label("JPEG quality for \"Save as\"");
-            ui.add(egui::Slider::new(&mut d.jpeg_quality, 1..=100));
+            ui.add(egui::Slider::new(&mut d.jpeg_quality, 1..=100))
+                .on_hover_text("Higher looks better and makes larger files; PNG is always exact");
         });
 
         ui.add_space(14.0);
@@ -431,7 +436,9 @@ impl SettingsUi {
                     for q in sc_core::video::Quality::ALL {
                         ui.selectable_value(&mut d.video.quality, q, q.label());
                     }
-                });
+                })
+                .response
+                .on_hover_text("Higher quality makes larger files");
             ui.label(
                 RichText::new(format!(
                     "{} frames per second, about {:.1} Mbit/s at Full HD",
@@ -444,21 +451,25 @@ impl SettingsUi {
         ui.checkbox(
             &mut d.video.countdown,
             "Count down 3 seconds before recording",
-        );
+        )
+        .on_hover_text("Time to get ready; off starts at once");
         ui.horizontal(|ui| {
             ui.label("Stop automatically after");
             ui.add(
                 egui::DragValue::new(&mut d.video.stop_after_minutes)
                     .range(0..=600)
                     .suffix(" min"),
-            );
+            )
+            .on_hover_text("Ends a forgotten recording");
             ui.label(RichText::new("(0 = never)").color(theme::faint()));
         });
-        ui.checkbox(&mut d.video.system_sound, "Record the system sound");
+        ui.checkbox(&mut d.video.system_sound, "Record the system sound")
+            .on_hover_text("What you hear from the speakers");
         ui.add_enabled_ui(d.video.system_sound, |ui| {
             ui.horizontal(|ui| {
                 ui.label("System sound volume");
-                ui.add(egui::Slider::new(&mut d.video.system_volume, 0..=100).suffix(" %"));
+                ui.add(egui::Slider::new(&mut d.video.system_volume, 0..=100).suffix(" %"))
+                    .on_hover_text("Only in the video; the speakers stay as they are");
             });
         });
         ui.horizontal(|ui| {
@@ -486,13 +497,16 @@ impl SettingsUi {
                     for m in devices {
                         ui.selectable_value(&mut pick, Some(m.id.clone()), &m.name);
                     }
-                });
+                })
+                .response
+                .on_hover_text("Records your voice together with the video");
             d.video.microphone = pick.is_some();
             if let Some(id) = pick {
                 d.video.microphone_device = id;
             }
         });
-        ui.checkbox(&mut d.video.preview, "Play the video after recording");
+        ui.checkbox(&mut d.video.preview, "Play the video after recording")
+            .on_hover_text("Opens it in the built-in player");
         hint(
             ui,
             "Videos are saved as MP4 (H.264 and AAC) in the capture folder. Stop a recording with Stop, a click on the tray icon or the video shortcut.",
@@ -503,13 +517,18 @@ impl SettingsUi {
         ui.checkbox(
             &mut self.autostart,
             "Start ScreenCraft with Windows (runs in the background)",
-        );
+        )
+        .on_hover_text("The shortcuts work as soon as you are signed in");
         ui.horizontal(|ui| {
             hint(
                 ui,
                 &format!("Configuration file: {}", config_path.display()),
             );
-            if ui.small_button("Open").clicked() {
+            if ui
+                .small_button("Open")
+                .on_hover_text("Opens the configuration file in the default editor")
+                .clicked()
+            {
                 let _ = open::that_detached(config_path);
             }
         });

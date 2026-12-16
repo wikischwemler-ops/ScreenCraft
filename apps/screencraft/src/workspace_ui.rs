@@ -1416,7 +1416,10 @@ impl WorkspaceUi {
             ui.label(egui::RichText::new(text).font(theme::font(14.0)).color(theme::muted()));
             ui.add_space(20.0);
             if !searching {
-                if widgets::button(ui, Some(Icon::Region), "Capture region", Kind::Primary, true).clicked() {
+                if widgets::button(ui, Some(Icon::Region), "Capture region", Kind::Primary, true)
+                    .on_hover_text("Choose a part of the screen with the mouse")
+                    .clicked()
+                {
                     actions.push(UiAction::Capture(Action::Region));
                 }
                 ui.add_space(10.0);
@@ -1470,6 +1473,7 @@ impl WorkspaceUi {
                             );
                             ui.add_space(6.0);
                             if widgets::button(ui, Some(Icon::Edit), "Edit", Kind::Primary, true)
+                                .on_hover_text("Opens the selection in the editor (double click)")
                                 .clicked()
                             {
                                 actions.push(UiAction::Edit(sel.clone()));

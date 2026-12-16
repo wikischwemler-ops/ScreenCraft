@@ -1018,7 +1018,9 @@ impl Editor {
                     };
                     ui.label(RichText::new(label).color(theme::muted()));
                     ui.spacing_mut().slider_width = 90.0;
-                    let r = ui.add(egui::Slider::new(&mut self.width, 1.0..=16.0).step_by(1.0));
+                    let r = ui
+                        .add(egui::Slider::new(&mut self.width, 1.0..=16.0).step_by(1.0))
+                        .on_hover_text("Thickness of the line in pixels");
                     if r.drag_stopped() || (r.changed() && !r.dragged()) {
                         self.apply_style_to_selected(ctx);
                     }
@@ -1274,7 +1276,9 @@ impl Editor {
             });
         }
         ui.label(RichText::new("Opacity").color(theme::text()));
-        let r = ui.add(egui::Slider::new(&mut self.style.opacity, 10..=100).suffix(" %"));
+        let r = ui
+            .add(egui::Slider::new(&mut self.style.opacity, 10..=100).suffix(" %"))
+            .on_hover_text("100 % covers the image completely");
         apply |= fin(&r);
         ui.horizontal(|ui| {
             for (d, label) in [
@@ -1284,10 +1288,14 @@ impl Editor {
             ] {
                 apply |= ui
                     .selectable_value(&mut self.style.dash, d, label)
+                    .on_hover_text("How the line is drawn")
                     .changed();
             }
         });
-        apply |= ui.checkbox(&mut self.style.shadow, "Drop shadow").changed();
+        apply |= ui
+            .checkbox(&mut self.style.shadow, "Drop shadow")
+            .on_hover_text("Lifts the object off a busy image")
+            .changed();
         if self.style.shadow {
             let r = ui.add(
                 egui::Slider::new(&mut self.style.shadow_strength, 10..=100)
@@ -1299,7 +1307,11 @@ impl Editor {
         if fillable {
             ui.horizontal(|ui| {
                 let mut on = self.style.fill.is_some();
-                if ui.checkbox(&mut on, "Fill").changed() {
+                if ui
+                    .checkbox(&mut on, "Fill")
+                    .on_hover_text("Fills the shape with a colour")
+                    .changed()
+                {
                     self.style.fill = on.then_some(self.style.fill.unwrap_or(Color::WHITE));
                     apply = true;
                 }
@@ -1354,6 +1366,7 @@ impl Editor {
                         &mut self.style.fill_fade,
                         "Fill fades towards the open side",
                     )
+                    .on_hover_text("The colour gets weaker away from the line")
                     .changed();
             }
         }
@@ -1361,21 +1374,26 @@ impl Editor {
             ui.label(
                 RichText::new(if bracing { "Curvature" } else { "Corners" }).color(theme::text()),
             );
-            let r = ui.add(egui::Slider::new(&mut self.radius, 0.0..=60.0).step_by(1.0));
+            let r = ui
+                .add(egui::Slider::new(&mut self.radius, 0.0..=60.0).step_by(1.0))
+                .on_hover_text("0 is square, higher is rounder");
             apply |= fin(&r);
         }
         if lens {
             ui.label(RichText::new("Zoom").color(theme::text()));
-            let r = ui.add(
-                egui::Slider::new(&mut self.lens_zoom, 1.5..=5.0)
-                    .step_by(0.5)
-                    .suffix(" ×"),
-            );
+            let r = ui
+                .add(
+                    egui::Slider::new(&mut self.lens_zoom, 1.5..=5.0)
+                        .step_by(0.5)
+                        .suffix(" ×"),
+                )
+                .on_hover_text("How much the magnifier enlarges");
             apply |= fin(&r);
         }
         if spot {
             apply |= ui
                 .checkbox(&mut self.spot_round, "Round spotlight")
+                .on_hover_text("Off: a rectangle")
                 .changed();
         }
         // rotation of the selected box or text
@@ -1387,11 +1405,13 @@ impl Editor {
         if let Some((id, current)) = rot_item {
             let mut rot = self.rot_draft.unwrap_or(current);
             ui.label(RichText::new("Rotation").color(theme::text()));
-            let r = ui.add(
-                egui::Slider::new(&mut rot, -180.0..=180.0)
-                    .step_by(1.0)
-                    .suffix("°"),
-            );
+            let r = ui
+                .add(
+                    egui::Slider::new(&mut rot, -180.0..=180.0)
+                        .step_by(1.0)
+                        .suffix("°"),
+                )
+                .on_hover_text("Turns the selected object");
             if r.dragged() {
                 self.rot_draft = Some(rot);
             } else if fin(&r) || self.rot_draft.is_some() {
@@ -1408,11 +1428,13 @@ impl Editor {
 
         if texty {
             heading(ui, "TEXT");
-            let r = ui.add(
-                egui::Slider::new(&mut self.text_size, 10.0..=96.0)
-                    .step_by(1.0)
-                    .suffix(" px"),
-            );
+            let r = ui
+                .add(
+                    egui::Slider::new(&mut self.text_size, 10.0..=96.0)
+                        .step_by(1.0)
+                        .suffix(" px"),
+                )
+                .on_hover_text("Text size");
             apply |= fin(&r);
             ui.horizontal(|ui| {
                 egui::ComboBox::from_id_salt("editor-font")
@@ -1462,18 +1484,28 @@ impl Editor {
         if let Some(id) = self.selected {
             heading(ui, "SELECTION");
             ui.horizontal(|ui| {
-                if ui.button("Bring forward").clicked() {
+                if ui
+                    .button("Bring forward")
+                    .on_hover_text("Puts the object above the others")
+                    .clicked()
+                {
                     self.change(ctx, |p| {
                         p.annotations.bring_forward(id);
                     });
                 }
-                if ui.button("Send backward").clicked() {
+                if ui
+                    .button("Send backward")
+                    .on_hover_text("Puts the object below the others")
+                    .clicked()
+                {
                     self.change(ctx, |p| {
                         p.annotations.send_backward(id);
                     });
                 }
             });
-            if widgets::button(ui, Some(Icon::Trash), "Delete object", Kind::Danger, true).clicked()
+            if widgets::button(ui, Some(Icon::Trash), "Delete object", Kind::Danger, true)
+                .on_hover_text("Removes the selected object (Del)")
+                .clicked()
             {
                 self.delete_selected(ctx);
             }
@@ -1499,7 +1531,9 @@ impl Editor {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Border").color(theme::text()));
-                let r = ui.add(egui::Slider::new(&mut fx.border, 0.0..=40.0).step_by(1.0));
+                let r = ui
+                    .add(egui::Slider::new(&mut fx.border, 0.0..=40.0).step_by(1.0))
+                    .on_hover_text("Frame around the whole image, 0 is none");
                 busy |= r.dragged();
                 let c = fx.border_color;
                 let mut rgb = [c.r, c.g, c.b];
@@ -1508,7 +1542,9 @@ impl Editor {
                 }
             });
             ui.label(RichText::new("Round corners").color(theme::text()));
-            let r = ui.add(egui::Slider::new(&mut fx.corners, 0.0..=60.0).step_by(1.0));
+            let r = ui
+                .add(egui::Slider::new(&mut fx.corners, 0.0..=60.0).step_by(1.0))
+                .on_hover_text("Rounds the corners of the whole image");
             busy |= r.dragged();
             ui.label(RichText::new("Torn edge").color(theme::text()));
             egui::ComboBox::from_id_salt("fx-torn")
@@ -1523,15 +1559,20 @@ impl Editor {
                     ] {
                         ui.selectable_value(&mut fx.torn, t, torn_name(t));
                     }
-                });
-            ui.checkbox(&mut fx.shadow, "Shadow around the image");
+                })
+                .response
+                .on_hover_text("Shows that the image is a part of something longer");
+            ui.checkbox(&mut fx.shadow, "Shadow around the image")
+                .on_hover_text("Sets the image off from a white page");
             ui.add_space(4.0);
             ui.label(RichText::new("Watermark").color(theme::text()));
-            let r = ui.add(
-                egui::TextEdit::singleline(&mut fx.watermark)
-                    .hint_text("e.g. © Your name")
-                    .desired_width(f32::INFINITY),
-            );
+            let r = ui
+                .add(
+                    egui::TextEdit::singleline(&mut fx.watermark)
+                        .hint_text("e.g. © Your name")
+                        .desired_width(f32::INFINITY),
+                )
+                .on_hover_text("Text over the whole image, empty is none");
             busy |= r.has_focus();
             if !fx.watermark.trim().is_empty() {
                 ui.label(RichText::new("Position").color(theme::text()));
@@ -1547,12 +1588,21 @@ impl Editor {
                         ] {
                             ui.selectable_value(&mut fx.watermark_corner, c, corner_name(c));
                         }
-                    });
+                    })
+                    .response
+                    .on_hover_text("Where the watermark stands");
                 ui.label(RichText::new("Opacity").color(theme::text()));
-                let r = ui.add(egui::Slider::new(&mut fx.watermark_opacity, 5..=100).suffix(" %"));
+                let r = ui
+                    .add(egui::Slider::new(&mut fx.watermark_opacity, 5..=100).suffix(" %"))
+                    .on_hover_text("How strong the watermark is");
                 busy |= r.dragged();
             }
-            if !fx.is_off() && ui.button("Remove all effects").clicked() {
+            if !fx.is_off()
+                && ui
+                    .button("Remove all effects")
+                    .on_hover_text("Back to the plain image; your objects stay")
+                    .clicked()
+            {
                 fx = Effects::default();
             }
         });
