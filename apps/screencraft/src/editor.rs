@@ -1047,7 +1047,7 @@ impl Editor {
                                 .selected
                                 .is_some_and(|id| self.options_closed_for != Some(id));
                         let label = if shown {
-                            "✕  Close options"
+                            "Close options"
                         } else {
                             "All options"
                         };
@@ -1157,13 +1157,10 @@ impl Editor {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if ui
-                                        .small_button("✕")
-                                        .on_hover_text(
-                                            "Close (double-click or right-click the object to open it again)",
-                                        )
-                                        .clicked()
-                                    {
+                                    if close_x(
+                                        ui,
+                                        "Close (double-click the object to open it again)",
+                                    ) {
                                         close = true;
                                     }
                                 },
@@ -2037,10 +2034,6 @@ impl Editor {
         if resp.secondary_clicked() {
             if let Some(p) = pos {
                 let hit = self.project.annotations.hit_test(p);
-                if hit.is_some() {
-                    // a closed options window opens again
-                    self.options_closed_for = None;
-                }
                 self.select(hit);
             }
         }
@@ -3939,4 +3932,24 @@ fn dashed_segment(painter: &egui::Painter, a: Pos2, b: Pos2, stroke: Stroke, das
             ));
         }
     }
+}
+
+/// A small close button with a drawn X (no font glyph needed).
+fn close_x(ui: &mut egui::Ui, tip: &str) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+    let resp = resp
+        .on_hover_text(tip)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, 6.0, theme::border().gamma_multiply(0.6));
+    }
+    let c = rect.center();
+    let d = 4.5;
+    let stroke = Stroke::new(1.6_f32, theme::text());
+    ui.painter()
+        .line_segment([c + Vec2::new(-d, -d), c + Vec2::new(d, d)], stroke);
+    ui.painter()
+        .line_segment([c + Vec2::new(-d, d), c + Vec2::new(d, -d)], stroke);
+    resp.clicked()
 }
