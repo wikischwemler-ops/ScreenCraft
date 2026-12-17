@@ -355,6 +355,9 @@ pub struct Editor {
     options_open: bool,
     /// The options window was closed for this selected object.
     options_closed_for: Option<u64>,
+    /// Place of the options window after the user dragged it by its title;
+    /// it then stays there (double-click on the title puts it back).
+    options_pos: Option<Pos2>,
     /// Designs flyout: tool and its icon rectangle.
     flyout: Option<(Tool, ERect)>,
     /// Double-click on a step circle: put the cursor into its number field.
@@ -459,6 +462,7 @@ impl Editor {
             other_opacity: 40,
             options_open: false,
             options_closed_for: None,
+            options_pos: None,
             flyout: None,
             focus_number: false,
             selected: None,
@@ -1092,8 +1096,17 @@ impl Editor {
         };
         let screen = ctx.screen_rect();
         let pos = Pos2::new(pos.x, pos.y.min(screen.bottom() - 320.0));
+        // dragged by the user: keep that place, but always on screen
+        let pos = self.options_pos.map_or(pos, |p| {
+            Pos2::new(
+                p.x.clamp(screen.left(), (screen.right() - w).max(screen.left())),
+                p.y.clamp(screen.top(), (screen.bottom() - 60.0).max(screen.top())),
+            )
+        });
         let max_h = (screen.bottom() - pos.y - 16.0).max(260.0);
         let mut close = false;
+        let mut drag = Vec2::ZERO;
+        let mut reset = false;
         egui::Area::new(self.id.0.with("drawing-options"))
             .order(egui::Order::Foreground)
             .fixed_pos(pos)
@@ -1112,11 +1125,26 @@ impl Editor {
                     .show(ui, |ui| {
                         ui.set_width(w - 28.0);
                         ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new("Drawing options")
-                                    .font(theme::strong(13.0))
-                                    .color(theme::text()),
-                            );
+                            let title = ui
+                                .add(
+                                    egui::Label::new(
+                                        RichText::new("⠿  Drawing options")
+                                            .font(theme::strong(13.0))
+                                            .color(theme::text()),
+                                    )
+                                    .selectable(false)
+                                    .sense(Sense::click_and_drag()),
+                                )
+                                .on_hover_text(
+                                    "Drag to move this window; double-click puts it back next to the object",
+                                )
+                                .on_hover_cursor(egui::CursorIcon::Grab);
+                            if title.dragged() {
+                                drag += title.drag_delta();
+                            }
+                            if title.double_clicked() {
+                                reset = true;
+                            }
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
@@ -1137,6 +1165,12 @@ impl Editor {
                             .show(ui, |ui| self.style_panel_inner(ctx, ui));
                     });
             });
+        if drag != Vec2::ZERO {
+            self.options_pos = Some(pos + drag);
+        }
+        if reset {
+            self.options_pos = None;
+        }
         if close {
             if self.selected.is_some() {
                 self.options_closed_for = self.selected;
