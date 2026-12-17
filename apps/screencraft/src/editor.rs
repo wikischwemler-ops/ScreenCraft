@@ -1042,8 +1042,12 @@ impl Editor {
                             });
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = if self.options_open {
-                            "Hide options"
+                        let shown = self.options_open
+                            || self
+                                .selected
+                                .is_some_and(|id| self.options_closed_for != Some(id));
+                        let label = if shown {
+                            "✕  Close options"
                         } else {
                             "All options"
                         };
@@ -1052,8 +1056,13 @@ impl Editor {
                             .on_hover_text("Opacity, dash, shadow, text and image effects")
                             .clicked()
                         {
-                            self.options_open = !self.options_open;
-                            self.options_closed_for = None;
+                            if shown {
+                                self.options_open = false;
+                                self.options_closed_for = self.selected;
+                            } else {
+                                self.options_open = true;
+                                self.options_closed_for = None;
+                            }
                         }
                     });
                 });
@@ -1150,7 +1159,9 @@ impl Editor {
                                 |ui| {
                                     if ui
                                         .small_button("✕")
-                                        .on_hover_text("Hide (the object stays selected)")
+                                        .on_hover_text(
+                                            "Close (double-click or right-click the object to open it again)",
+                                        )
                                         .clicked()
                                     {
                                         close = true;
@@ -2002,6 +2013,8 @@ impl Editor {
         if resp.double_clicked() {
             if let Some(p) = pos {
                 if let Some(id) = self.project.annotations.hit_test(p) {
+                    // a closed options window opens again
+                    self.options_closed_for = None;
                     if self.selected_is_text_id(id) {
                         self.edit_text(ctx, id);
                         return;
@@ -2016,12 +2029,18 @@ impl Editor {
                         self.focus_number = true;
                         return;
                     }
+                    self.select(Some(id));
+                    return;
                 }
             }
         }
         if resp.secondary_clicked() {
             if let Some(p) = pos {
                 let hit = self.project.annotations.hit_test(p);
+                if hit.is_some() {
+                    // a closed options window opens again
+                    self.options_closed_for = None;
+                }
                 self.select(hit);
             }
         }
