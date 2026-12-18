@@ -1022,8 +1022,15 @@ impl Editor {
                     };
                     ui.label(RichText::new(label).color(theme::muted()));
                     ui.spacing_mut().slider_width = 90.0;
+                    // the rail in the border colour: in the light look the normal
+                    // widget fill is nearly the colour of the bar
+                    ui.visuals_mut().widgets.inactive.bg_fill = theme::border();
                     let r = ui
-                        .add(egui::Slider::new(&mut self.width, 1.0..=16.0).step_by(1.0))
+                        .add(
+                            egui::Slider::new(&mut self.width, 1.0..=16.0)
+                                .step_by(1.0)
+                                .trailing_fill(true),
+                        )
                         .on_hover_text("Thickness of the line in pixels");
                     if r.drag_stopped() || (r.changed() && !r.dragged()) {
                         self.apply_style_to_selected(ctx);
@@ -1137,10 +1144,29 @@ impl Editor {
                     .show(ui, |ui| {
                         ui.set_width(w - 28.0);
                         ui.horizontal(|ui| {
+                            // grip: six drawn dots (the font has no grip glyph)
+                            let (gr, grip) =
+                                ui.allocate_exact_size(Vec2::new(10.0, 16.0), Sense::click_and_drag());
+                            for dx in [-2.5_f32, 2.5] {
+                                for dy in [-5.0_f32, 0.0, 5.0] {
+                                    ui.painter().circle_filled(
+                                        gr.center() + Vec2::new(dx, dy),
+                                        1.3,
+                                        theme::muted(),
+                                    );
+                                }
+                            }
+                            let grip = grip.on_hover_cursor(egui::CursorIcon::Grab);
+                            if grip.dragged() {
+                                drag += grip.drag_delta();
+                            }
+                            if grip.double_clicked() {
+                                reset = true;
+                            }
                             let title = ui
                                 .add(
                                     egui::Label::new(
-                                        RichText::new("⠿  Drawing options")
+                                        RichText::new("Drawing options")
                                             .font(theme::strong(13.0))
                                             .color(theme::text()),
                                     )
@@ -1262,7 +1288,13 @@ impl Editor {
 
         // the most used first: designs and the marker number
         let mut apply = false;
-        if let Some(g) = self.design_group() {
+        // the window belongs to the selected object, even when another tool is chosen
+        let g = self
+            .selected
+            .and_then(|id| self.project.annotations.get(id))
+            .and_then(|i| group_of_shape(&i.shape))
+            .or_else(|| self.design_group());
+        if let Some(g) = g {
             heading(ui, "DESIGN");
             self.design_gallery(ctx, ui, g);
         }
