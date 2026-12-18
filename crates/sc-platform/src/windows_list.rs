@@ -230,6 +230,46 @@ mod imp {
         }
     }
 
+    /// Smallest part of a window that counts as a target of its own.
+    const MIN_PART: u32 = 48;
+
+    /// The innermost child window at `hit` (or one of its parents below `root`)
+    /// that is big enough to be worth capturing, clipped to the outer window.
+    unsafe fn child_part(hit: HWND, root: HWND, outer: Rect) -> Option<WindowInfo> {
+        use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetWindowRect, GA_PARENT};
+        // SAFETY: plain window queries on valid handles.
+        unsafe {
+            let mut h = hit;
+            while !h.0.is_null() && h != root {
+                let mut r = RECT::default();
+                if IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut r).is_ok() {
+                    let rect = Rect::new(
+                        r.left,
+                        r.top,
+                        (r.right - r.left).max(0) as u32,
+                        (r.bottom - r.top).max(0) as u32,
+                    );
+                    if let Some(rect) = rect.intersect(&outer) {
+                        let whole = u64::from(outer.w) * u64::from(outer.h);
+                        let part = u64::from(rect.w) * u64::from(rect.h);
+                        // nearly the whole window: that is the window itself
+                        if rect.w >= MIN_PART && rect.h >= MIN_PART && part * 100 < whole * 95 {
+                            let mut title = [0u16; 256];
+                            let n = GetWindowTextW(h, &mut title).max(0) as usize;
+                            return Some(WindowInfo {
+                                rect,
+                                title: String::from_utf16_lossy(&title[..n]),
+                                id: h.0 as isize,
+                            });
+                        }
+                    }
+                }
+                h = GetAncestor(h, GA_PARENT);
+            }
+            None
+        }
+    }
+
     /// Grid spacing of the point test in pixels.
     const STEP: i32 = 16;
 
@@ -244,6 +284,8 @@ mod imp {
         let rows = (desk.h as i32 + STEP - 1) / STEP + 1;
         let mut cells = vec![0u16; (cols * rows) as usize];
         let mut last: (isize, u16) = (0, 0);
+        // value per window under a point, so each is inspected once
+        let mut known: std::collections::HashMap<isize, u16> = std::collections::HashMap::new();
         for cy in 0..rows {
             for cx in 0..cols {
                 let pt = POINT {
@@ -251,23 +293,23 @@ mod imp {
                     y: (desk.y + cy * STEP).min(desk.bottom() - 1),
                 };
                 // SAFETY: plain window queries.
-                let root = unsafe {
+                let (hit, root) = unsafe {
                     let h = WindowFromPoint(pt);
                     if h.0.is_null() {
                         continue;
                     }
                     let r = GetAncestor(h, GA_ROOT);
-                    if r.0.is_null() {
-                        h
-                    } else {
-                        r
-                    }
+                    (h, if r.0.is_null() { h } else { r })
                 };
-                let id = root.0 as isize;
-                let v = if id == last.0 {
+                let hid = hit.0 as isize;
+                let v = if hid == last.0 {
                     last.1
+                } else if let Some(&v) = known.get(&hid) {
+                    last = (hid, v);
+                    v
                 } else {
-                    let v = match windows.iter().position(|w| w.id == id) {
+                    let id = root.0 as isize;
+                    let mut v = match windows.iter().position(|w| w.id == id) {
                         Some(i) => i as u16 + 1,
                         // SAFETY: `root` is a valid window handle.
                         None => match unsafe { inspect(root, own_pid, true) } {
@@ -278,7 +320,24 @@ mod imp {
                             _ => 0,
                         },
                     };
-                    last = (id, v);
+                    // a part of the window of its own (browser page, side pane,
+                    // list): that part is the target, the title bar keeps the whole
+                    if v > 0 && hit != root {
+                        let outer = windows[v as usize - 1].rect;
+                        // SAFETY: both are valid window handles.
+                        if let Some(w) = unsafe { child_part(hit, root, outer) } {
+                            match windows.iter().position(|x| x.id == w.id) {
+                                Some(i) => v = i as u16 + 1,
+                                None if windows.len() < u16::MAX as usize - 1 => {
+                                    windows.push(w);
+                                    v = windows.len() as u16;
+                                }
+                                None => {}
+                            }
+                        }
+                    }
+                    known.insert(hid, v);
+                    last = (hid, v);
                     v
                 };
                 cells[(cy * cols + cx) as usize] = v;
