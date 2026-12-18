@@ -482,7 +482,7 @@ impl Overlay {
                         clip.rect_stroke(
                             full_r,
                             0.0,
-                            Stroke::new(3.0_f32, FRAME),
+                            Stroke::new(2.0_f32, FRAME),
                             StrokeKind::Inside,
                         );
                         if self.drag.is_some() {
@@ -496,7 +496,7 @@ impl Overlay {
                                     ERect::from_center_size(c, Vec2::splat(10.0)),
                                     2.0,
                                     Color32::WHITE,
-                                    Stroke::new(2.0_f32, FRAME),
+                                    Stroke::new(1.35_f32, FRAME),
                                     StrokeKind::Inside,
                                 );
                             }
@@ -526,9 +526,9 @@ impl Overlay {
                         let p = to_pt(cx, cy) + Vec2::splat(0.5 / k);
                         // full-width crosshair: dark halo plus light line, visible on any background
                         let halo =
-                            Stroke::new(3.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 110));
+                            Stroke::new(2.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 110));
                         let line = Stroke::new(
-                            1.0_f32,
+                            0.7_f32,
                             Color32::from_rgba_unmultiplied(255, 255, 255, 220),
                         );
                         for s in [halo, line] {
@@ -758,7 +758,7 @@ impl Overlay {
         }
 
         // ruler crosshair: lines up to the centre pixel, a tick per pixel, long every 5
-        let cross = Stroke::new(1.5_f32, FRAME);
+        let cross = Stroke::new(1.0_f32, FRAME);
         let hc = cell / 2.0;
         for (a, b) in [
             (Vec2::new(-radius, 0.0), Vec2::new(-hc, 0.0)),
@@ -784,7 +784,7 @@ impl Overlay {
             Stroke::new(1.5_f32, Color32::WHITE),
             StrokeKind::Outside,
         );
-        painter.circle_stroke(c, radius, Stroke::new(2.0_f32, FRAME));
+        painter.circle_stroke(c, radius, Stroke::new(1.35_f32, FRAME));
 
         // info line: colour, coordinates, size of what would be captured
         let [cr, cg, cb, _] = self
