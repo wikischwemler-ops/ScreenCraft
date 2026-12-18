@@ -17,9 +17,15 @@ const CTRL_H: f32 = 46.0;
 const BAR: Color32 = Color32::from_rgb(30, 33, 41);
 const EDGE: Color32 = Color32::from_rgb(244, 120, 40);
 
+/// Wait before the first frame when there is no countdown: the capture
+/// overlay needs a moment to disappear from the screen.
+const QUIET_START: Duration = Duration::from_millis(400);
+
 pub enum State {
-    /// Counting down; the recorder starts at the given time.
-    Countdown(Instant, RecordOptions),
+    /// Counting down; the recorder starts at the given time. `false`: a short
+    /// quiet wait without the number, so the closing capture overlay (bar,
+    /// frame, size label) is gone before the first frame is taken.
+    Countdown(Instant, RecordOptions, bool),
     Running(Recorder),
 }
 
@@ -42,9 +48,9 @@ impl Recording {
         let auto_stop =
             (stop_after_minutes > 0).then(|| Duration::from_secs(stop_after_minutes as u64 * 60));
         let state = if countdown {
-            State::Countdown(Instant::now() + Duration::from_secs(3), opts)
+            State::Countdown(Instant::now() + Duration::from_secs(3), opts, true)
         } else {
-            State::Running(Recorder::start(opts)?)
+            State::Countdown(Instant::now() + QUIET_START, opts, false)
         };
         Ok(Recording {
             rect,
@@ -65,9 +71,9 @@ impl Recording {
     pub fn show(&mut self, ctx: &egui::Context) -> Request {
         let mut req = Request::None;
         // countdown over: start recording
-        if let Some(State::Countdown(at, _)) = &self.state {
+        if let Some(State::Countdown(at, _, _)) = &self.state {
             if Instant::now() >= *at {
-                if let Some(State::Countdown(_, opts)) = self.state.take() {
+                if let Some(State::Countdown(_, opts, _)) = self.state.take() {
                     match Recorder::start(opts) {
                         Ok(r) => self.state = Some(State::Running(r)),
                         Err(e) => return Request::Failed(format!("{e:#}")),
@@ -80,7 +86,11 @@ impl Recording {
         let pt = |x: i32, y: i32| [x as f32 / s, y as f32 / s];
 
         match &self.state {
-            Some(State::Countdown(at, _)) => {
+            Some(State::Countdown(at, _, false)) => {
+                self.frame(ctx, s);
+                ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
+            }
+            Some(State::Countdown(at, _, true)) => {
                 self.frame(ctx, s);
                 let left = at.saturating_duration_since(Instant::now()).as_secs_f32();
                 let n = left.ceil().max(1.0) as u32;

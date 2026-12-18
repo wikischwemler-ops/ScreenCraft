@@ -426,6 +426,9 @@ impl ScreenCraftApp {
     fn open_player(&mut self, path: PathBuf, autoplay: bool) {
         if let Some(p) = self.players.iter_mut().find(|p| p.path == path) {
             p.focus();
+            if autoplay {
+                p.play();
+            }
             return;
         }
         match crate::player_ui::PlayerWindow::open(path, autoplay) {
@@ -556,6 +559,7 @@ impl ScreenCraftApp {
                     Err(e) => JobResult::err(e),
                 }
             }),
+            UiAction::Play(path) => self.open_player(path, true),
             UiAction::Edit(paths) => {
                 // videos open in the built-in player, images in the editor
                 let (videos, paths): (Vec<PathBuf>, Vec<PathBuf>) = paths
