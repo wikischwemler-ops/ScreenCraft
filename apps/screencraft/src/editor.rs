@@ -1037,6 +1037,8 @@ impl Editor {
                                 egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
                             )
                             .max_width((ui.available_width() - 150.0).max(60.0))
+                            // never taller than the bar
+                            .max_height(36.0)
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| self.design_row(ctx, ui, g));
                             });
@@ -1071,7 +1073,8 @@ impl Editor {
 
     /// Designs of a group in one row (for the tool bar).
     fn design_row(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, g: Group) {
-        self.design_gallery(ctx, ui, g);
+        // one row only: wrapping would make the 48 px bar taller (black strip)
+        self.design_gallery_in(ctx, ui, g, false);
     }
 
     /// Options of the selected object next to it, or of the tool when opened.
@@ -2646,8 +2649,9 @@ impl Editor {
                     })
                     .collect(),
             },
+            // drawn at (0, 0) and scaled down below, so a pin fits the tile
             Group::Number => Shape::Step {
-                center: pt(r.center().x - 4.0, cy),
+                center: pt(0.0, 0.0),
                 number: 1,
             },
             Group::Text => {
@@ -2700,19 +2704,27 @@ impl Editor {
                 ..d.style.clone()
             },
         };
-        paint_item(
-            p,
+        let view = if d.group == Group::Number {
+            View {
+                origin: Pos2::new(r.center().x - 4.0, cy - 3.0),
+                scale: 0.5,
+            }
+        } else {
             View {
                 origin: Pos2::ZERO,
                 scale: 1.0,
-            },
-            &item,
-            Vec2::ZERO,
-        );
+            }
+        };
+        paint_item(&p.with_clip_rect(r), view, &item, Vec2::ZERO);
     }
 
     /// Numbered design tiles of a group: click applies, x removes, + saves the current style.
     fn design_gallery(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, g: Group) {
+        self.design_gallery_in(ctx, ui, g, true);
+    }
+
+    /// Design gallery, wrapped onto more rows or kept in one row.
+    fn design_gallery_in(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, g: Group, wrap: bool) {
         let list = designs();
         let idx = Self::group_designs(&list, g);
         let now = self.design_now(g);
@@ -2720,7 +2732,7 @@ impl Editor {
         let mut picked = None;
         let mut removed = None;
         let mut add = false;
-        ui.horizontal_wrapped(|ui| {
+        let body = |ui: &mut egui::Ui| {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
             for (n, &i) in idx.iter().enumerate() {
                 let d = &list[i];
@@ -2821,7 +2833,12 @@ impl Editor {
                     add = true;
                 }
             }
-        });
+        };
+        if wrap {
+            ui.horizontal_wrapped(body);
+        } else {
+            ui.horizontal(body);
+        }
         if let Some(i) = removed {
             let mut l = list.clone();
             l.remove(i);

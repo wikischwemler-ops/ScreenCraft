@@ -201,7 +201,11 @@ mod imp {
             if cloaked != 0 {
                 return None;
             }
-            if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
+            if matches!(class.as_str(), "Progman" | "WorkerW") {
+                return None;
+            }
+            // the taskbar only where it is seen under the pointer, as a strip of its own
+            if !seen && matches!(class.as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
                 return None;
             }
             let mut r = RECT::default();
