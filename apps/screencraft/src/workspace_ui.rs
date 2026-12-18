@@ -860,14 +860,35 @@ impl WorkspaceUi {
                 {
                     actions.push(UiAction::OpenSettings);
                 }
-                if row(
+                let update = self.about.updater.has_update();
+                let about = row(
                     ui,
                     Icon::Spark,
                     "About",
-                    "Version, licence, updates and project page",
-                )
-                .clicked()
-                {
+                    if update {
+                        "A new version is available: open About to install it"
+                    } else {
+                        "Version, licence, updates and project page"
+                    },
+                );
+                if update {
+                    // red badge with "1", like an app icon with news
+                    let r = about.rect;
+                    let c = if compact {
+                        Pos2::new(r.right() - 6.0, r.top() + 6.0)
+                    } else {
+                        Pos2::new(r.right() - 14.0, r.center().y)
+                    };
+                    ui.painter().circle_filled(c, 8.0, Color32::from_rgb(232, 44, 48));
+                    ui.painter().text(
+                        c,
+                        Align2::CENTER_CENTER,
+                        "1",
+                        theme::strong(11.0),
+                        Color32::WHITE,
+                    );
+                }
+                if about.clicked() {
                     actions.push(UiAction::OpenAbout);
                 }
 

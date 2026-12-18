@@ -8,7 +8,7 @@ Status: 2026-11-30. Phase 5 (`architecture-mapper`). Based on [specification.md]
 |---|---|
 | Platform | Windows 11 x64, a single EXE without installation, no administrator rights |
 | Performance | Capture mode visible within 0.5 s; the editor stays smooth with images up to 4K |
-| Offline | No telemetry. Network only for "Check for updates", and only when the user clicks it (GitHub releases API, installer verified by SHA-256) |
+| Offline | No telemetry. Network only for updates: a quiet look at most once a day whether a newer release exists (red badge on About, no download), and "Check for updates" when the user clicks it (latest-release redirect on GitHub, installer verified by SHA-256) |
 | Privacy | Images leave the computer only through user actions (copy, save) |
 | Reliability | No panics in normal flows; errors appear as a message in the main window |
 | Data | Files in the capture folder belong to the user. Deletion only to the Recycle Bin |

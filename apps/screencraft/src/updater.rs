@@ -1,6 +1,7 @@
 //! "Check for updates": asks GitHub for the newest release, downloads its
 //! installer, checks it against SHA256SUMS.txt and starts the setup wizard.
-//! Network is used only when the user clicks; nothing runs in the background.
+//! Besides the button, at most one quiet check a day only looks whether a newer
+//! release exists (a red badge on About); it never downloads or installs.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -26,11 +27,72 @@ pub struct Updater {
     state: Arc<Mutex<State>>,
     /// Set once the installer has started: the app must end so it can be replaced.
     quit: Arc<AtomicBool>,
+    /// When the daily check last looked at the clock (not more than hourly).
+    looked: Mutex<Option<std::time::Instant>>,
+}
+
+/// Time between two quiet checks.
+const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// File with the time of the last quiet check (seconds since 1970).
+fn stamp_path() -> std::path::PathBuf {
+    sc_core::config::default_config_path().with_file_name("last-update-check.txt")
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 impl Updater {
     pub fn state(&self) -> State {
         self.state.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    /// A newer release is known: About shows a red badge.
+    pub fn has_update(&self) -> bool {
+        matches!(self.state(), State::Available(_))
+    }
+
+    /// Quiet check at most once a day: only finds out whether a newer release
+    /// exists; failures are not shown. Call it often, it looks at the clock
+    /// at most once an hour.
+    pub fn daily_check(&self, ctx: &egui::Context) {
+        let now = std::time::Instant::now();
+        if let Ok(mut l) = self.looked.lock() {
+            if l.is_some_and(|t| now.duration_since(t) < std::time::Duration::from_secs(3600)) {
+                return;
+            }
+            *l = Some(now);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs(3600));
+        if !matches!(self.state(), State::Idle | State::UpToDate) {
+            return;
+        }
+        let last = std::fs::read_to_string(stamp_path())
+            .ok()
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        if now_secs().saturating_sub(last) < DAY.as_secs() {
+            return;
+        }
+        let _ = std::fs::write(stamp_path(), now_secs().to_string());
+        let state = self.state.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = sc_platform::http::redirect_target(update::LATEST_RELEASE_URL)
+                .and_then(|location| update::newer_release(&location, &current_version()));
+            if let Ok(Some(r)) = result {
+                // only if the user has not started something meanwhile
+                if let Ok(mut g) = state.lock() {
+                    if matches!(*g, State::Idle | State::UpToDate) {
+                        *g = State::Available(r);
+                    }
+                }
+                ctx.request_repaint();
+            }
+        });
     }
 
     pub fn busy(&self) -> bool {
