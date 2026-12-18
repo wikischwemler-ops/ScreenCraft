@@ -1332,7 +1332,7 @@ impl WorkspaceUi {
                 let text = format!("{label}  {n}");
                 let galley =
                     ui.painter()
-                        .layout_no_wrap(text.clone(), theme::font(12.5), theme::text());
+                        .layout_no_wrap(text, theme::font(13.0), Color32::PLACEHOLDER);
                 let icon_w = icons.len() as f32 * 18.0;
                 let size = Vec2::new(galley.size().x + 22.0 + icon_w, 26.0);
                 let (r, resp) = ui.allocate_exact_size(size, Sense::click());
@@ -1359,13 +1359,16 @@ impl WorkspaceUi {
                     let c = Pos2::new(r.left() + 18.0 + i as f32 * 18.0, r.center().y).round();
                     icons::paint_at(ui.painter(), c, 16.0, *icon, fg);
                 }
-                ui.painter().text(
-                    Pos2::new(r.center().x + icon_w / 2.0, r.center().y),
-                    Align2::CENTER_CENTER,
-                    text,
-                    theme::font(12.5),
-                    fg,
+                // start on a whole pixel: a centred galley lands between pixels
+                // and the text looks slightly blurred
+                let at = egui::emath::GuiRounding::round_to_pixels(
+                    Pos2::new(
+                        r.center().x + icon_w / 2.0 - galley.size().x / 2.0,
+                        r.center().y - galley.size().y / 2.0,
+                    ),
+                    ui.pixels_per_point(),
                 );
+                ui.painter().galley(at, galley, fg);
                 if resp.clicked() && !on {
                     if let Some(k) = kind {
                         self.window.kind = k;
