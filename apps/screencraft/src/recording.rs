@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 const RED: Color32 = Color32::from_rgb(239, 48, 56);
 const CTRL_W: f32 = 300.0;
 const CTRL_H: f32 = 46.0;
-/// Control bar: the orange of the app, so it stands out on any screen.
-const BAR: Color32 = Color32::from_rgb(244, 120, 40);
+/// Control bar: dark, framed in the orange of the app so it stands out.
+const BAR: Color32 = Color32::from_rgb(30, 33, 41);
+const EDGE: Color32 = Color32::from_rgb(244, 120, 40);
 
 pub enum State {
     /// Counting down; the recorder starts at the given time.
@@ -263,6 +264,12 @@ impl Recording {
                     .frame(egui::Frame::NONE.fill(BAR))
                     .show(ctx, |ui| {
                         let full = ui.max_rect();
+                        ui.painter().rect_stroke(
+                            full,
+                            0.0,
+                            Stroke::new(2.0_f32, EDGE),
+                            egui::StrokeKind::Inside,
+                        );
                         let cy = full.center().y;
                         // blinking dot while recording, steady while paused
                         let on = paused || ((elapsed * 2.0) as u64).is_multiple_of(2);
@@ -271,21 +278,17 @@ impl Recording {
                             ui.painter().circle_filled(
                                 dot,
                                 6.0,
-                                if paused {
-                                    Color32::from_rgb(255, 214, 180)
-                                } else {
-                                    Color32::WHITE
-                                },
+                                if paused { Color32::from_gray(150) } else { RED },
                             );
                         }
                         ui.painter().text(
                             Pos2::new(full.left() + 32.0, cy),
                             Align2::LEFT_CENTER,
                             sc_core::video::clock(elapsed),
-                            FontId::monospace(17.0),
+                            FontId::new(18.0, egui::FontFamily::Monospace),
                             Color32::WHITE,
                         );
-                        // pause / resume: light glass button with a drawn icon
+                        // pause / resume: grey button with a drawn icon
                         let pr = ERect::from_min_size(
                             Pos2::new(full.right() - 186.0, cy - 16.0),
                             Vec2::new(92.0, 32.0),
@@ -294,11 +297,14 @@ impl Recording {
                             .interact(pr, ui.id().with("pause"), egui::Sense::click())
                             .on_hover_text("Pause or resume the recording")
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        let a = if resp.hovered() { 90 } else { 56 };
                         ui.painter().rect_filled(
                             pr,
                             7.0,
-                            Color32::from_rgba_unmultiplied(255, 255, 255, a),
+                            if resp.hovered() {
+                                Color32::from_rgb(82, 85, 94)
+                            } else {
+                                Color32::from_rgb(65, 68, 76)
+                            },
                         );
                         let ic = Pos2::new(pr.left() + 18.0, cy);
                         if paused {
@@ -327,13 +333,13 @@ impl Recording {
                             Pos2::new(pr.left() + 32.0, cy),
                             Align2::LEFT_CENTER,
                             if paused { "Resume" } else { "Pause" },
-                            FontId::proportional(14.0),
+                            crate::theme::strong(15.0),
                             Color32::WHITE,
                         );
                         if resp.clicked() {
                             toggle_pause = true;
                         }
-                        // stop: white button, red square and text
+                        // stop: red button, white square and text
                         let sr = ERect::from_min_size(
                             Pos2::new(full.right() - 86.0, cy - 16.0),
                             Vec2::new(78.0, 32.0),
@@ -346,9 +352,9 @@ impl Recording {
                             sr,
                             7.0,
                             if resp.hovered() {
-                                Color32::from_rgb(255, 236, 230)
+                                Color32::from_rgb(255, 80, 86)
                             } else {
-                                Color32::WHITE
+                                RED
                             },
                         );
                         ui.painter().rect_filled(
@@ -357,14 +363,14 @@ impl Recording {
                                 Vec2::splat(11.0),
                             ),
                             2.0,
-                            RED,
+                            Color32::WHITE,
                         );
                         ui.painter().text(
                             Pos2::new(sr.left() + 30.0, cy),
                             Align2::LEFT_CENTER,
                             "Stop",
-                            FontId::proportional(14.0),
-                            Color32::from_rgb(192, 40, 44),
+                            crate::theme::strong(15.0),
+                            Color32::WHITE,
                         );
                         if resp.clicked() {
                             req = Request::Stop;
