@@ -8,6 +8,8 @@ use sc_core::video::{apply_preset, even_size, size_presets, SizePreset};
 use sc_platform::video::audio::Device;
 
 const RED: Color32 = Color32::from_rgb(239, 48, 56);
+/// Region frame: the orange of the app, like the capture frame.
+const FRAME: Color32 = Color32::from_rgb(244, 120, 40);
 const BAR: Color32 = Color32::from_rgb(30, 33, 41);
 pub const BAR_W: f32 = 640.0;
 pub const BAR_H: f32 = 64.0;
@@ -125,7 +127,7 @@ impl Setup {
 
     /// Paints frame, handles and the width label of the region.
     pub fn paint_frame(&self, painter: &egui::Painter, r: ERect) {
-        painter.rect_stroke(r, 0.0, Stroke::new(2.0_f32, RED), StrokeKind::Outside);
+        painter.rect_stroke(r, 0.0, Stroke::new(2.0_f32, FRAME), StrokeKind::Outside);
         let c = r.center();
         for p in [
             r.left_top(),
@@ -138,13 +140,13 @@ impl Setup {
             Pos2::new(r.left(), c.y),
         ] {
             painter.circle_filled(p, 5.0, Color32::WHITE);
-            painter.circle_stroke(p, 5.0, Stroke::new(1.5_f32, RED));
+            painter.circle_stroke(p, 5.0, Stroke::new(1.35_f32, FRAME));
         }
         let label = format!("{} × {}", self.region.w, self.region.h);
         let g = painter.layout_no_wrap(label, FontId::proportional(13.0), Color32::WHITE);
         let at = Pos2::new(c.x - g.size().x / 2.0 - 8.0, (r.top() - 28.0).max(2.0));
         let bg = ERect::from_min_size(at, g.size() + Vec2::new(16.0, 8.0));
-        painter.rect_filled(bg, 5.0, RED);
+        painter.rect_filled(bg, 5.0, FRAME);
         painter.galley(at + Vec2::new(8.0, 4.0), g, Color32::WHITE);
     }
 
