@@ -11,8 +11,10 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const RED: Color32 = Color32::from_rgb(239, 48, 56);
-const CTRL_W: f32 = 250.0;
-const CTRL_H: f32 = 44.0;
+const CTRL_W: f32 = 300.0;
+const CTRL_H: f32 = 46.0;
+/// Control bar: the orange of the app, so it stands out on any screen.
+const BAR: Color32 = Color32::from_rgb(244, 120, 40);
 
 pub enum State {
     /// Counting down; the recorder starts at the given time.
@@ -258,59 +260,113 @@ impl Recording {
             b,
             |ctx, _| {
                 egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE.fill(Color32::from_rgb(30, 33, 41)))
+                    .frame(egui::Frame::NONE.fill(BAR))
                     .show(ctx, |ui| {
                         let full = ui.max_rect();
-                        // blinking dot while recording
+                        let cy = full.center().y;
+                        // blinking dot while recording, steady while paused
                         let on = paused || ((elapsed * 2.0) as u64).is_multiple_of(2);
-                        let dot = Pos2::new(full.left() + 18.0, full.center().y);
+                        let dot = Pos2::new(full.left() + 18.0, cy);
                         if on {
                             ui.painter().circle_filled(
                                 dot,
                                 6.0,
-                                if paused { Color32::from_gray(150) } else { RED },
+                                if paused {
+                                    Color32::from_rgb(255, 214, 180)
+                                } else {
+                                    Color32::WHITE
+                                },
                             );
                         }
                         ui.painter().text(
-                            Pos2::new(full.left() + 32.0, full.center().y),
+                            Pos2::new(full.left() + 32.0, cy),
                             Align2::LEFT_CENTER,
                             sc_core::video::clock(elapsed),
-                            FontId::monospace(16.0),
+                            FontId::monospace(17.0),
                             Color32::WHITE,
                         );
-                        let btn = |ui: &mut egui::Ui, at: f32, text: &str, tip: &str| {
-                            let r = ERect::from_center_size(
-                                Pos2::new(at, full.center().y),
-                                Vec2::new(64.0, 30.0),
-                            );
-                            let resp = ui
-                                .interact(r, ui.id().with(text), egui::Sense::click())
-                                .on_hover_text(tip);
-                            let fill = if resp.hovered() {
-                                Color32::from_gray(70)
-                            } else {
-                                Color32::from_gray(52)
-                            };
-                            ui.painter().rect_filled(r, 6.0, fill);
-                            ui.painter().text(
-                                r.center(),
-                                Align2::CENTER_CENTER,
-                                text,
-                                FontId::proportional(13.0),
+                        // pause / resume: light glass button with a drawn icon
+                        let pr = ERect::from_min_size(
+                            Pos2::new(full.right() - 186.0, cy - 16.0),
+                            Vec2::new(92.0, 32.0),
+                        );
+                        let resp = ui
+                            .interact(pr, ui.id().with("pause"), egui::Sense::click())
+                            .on_hover_text("Pause or resume the recording")
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        let a = if resp.hovered() { 90 } else { 56 };
+                        ui.painter().rect_filled(
+                            pr,
+                            7.0,
+                            Color32::from_rgba_unmultiplied(255, 255, 255, a),
+                        );
+                        let ic = Pos2::new(pr.left() + 18.0, cy);
+                        if paused {
+                            ui.painter().add(egui::Shape::convex_polygon(
+                                vec![
+                                    ic + Vec2::new(-4.0, -6.0),
+                                    ic + Vec2::new(6.0, 0.0),
+                                    ic + Vec2::new(-4.0, 6.0),
+                                ],
                                 Color32::WHITE,
-                            );
-                            resp.clicked()
-                        };
-                        let label = if paused { "Resume" } else { "Pause" };
-                        if btn(
-                            ui,
-                            full.right() - 112.0,
-                            label,
-                            "Pause or resume the recording",
-                        ) {
+                                Stroke::NONE,
+                            ));
+                        } else {
+                            for dx in [-3.5, 3.5] {
+                                ui.painter().rect_filled(
+                                    ERect::from_center_size(
+                                        ic + Vec2::new(dx, 0.0),
+                                        Vec2::new(3.5, 12.0),
+                                    ),
+                                    1.0,
+                                    Color32::WHITE,
+                                );
+                            }
+                        }
+                        ui.painter().text(
+                            Pos2::new(pr.left() + 32.0, cy),
+                            Align2::LEFT_CENTER,
+                            if paused { "Resume" } else { "Pause" },
+                            FontId::proportional(14.0),
+                            Color32::WHITE,
+                        );
+                        if resp.clicked() {
                             toggle_pause = true;
                         }
-                        if btn(ui, full.right() - 40.0, "Stop", "Stop and save the video") {
+                        // stop: white button, red square and text
+                        let sr = ERect::from_min_size(
+                            Pos2::new(full.right() - 86.0, cy - 16.0),
+                            Vec2::new(78.0, 32.0),
+                        );
+                        let resp = ui
+                            .interact(sr, ui.id().with("stop"), egui::Sense::click())
+                            .on_hover_text("Stop and save the video")
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        ui.painter().rect_filled(
+                            sr,
+                            7.0,
+                            if resp.hovered() {
+                                Color32::from_rgb(255, 236, 230)
+                            } else {
+                                Color32::WHITE
+                            },
+                        );
+                        ui.painter().rect_filled(
+                            ERect::from_center_size(
+                                Pos2::new(sr.left() + 18.0, cy),
+                                Vec2::splat(11.0),
+                            ),
+                            2.0,
+                            RED,
+                        );
+                        ui.painter().text(
+                            Pos2::new(sr.left() + 30.0, cy),
+                            Align2::LEFT_CENTER,
+                            "Stop",
+                            FontId::proportional(14.0),
+                            Color32::from_rgb(192, 40, 44),
+                        );
+                        if resp.clicked() {
                             req = Request::Stop;
                         }
                     });
