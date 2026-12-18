@@ -93,6 +93,16 @@ impl PlayerWindow {
         self.focus = true;
     }
 
+    /// Starts playing (from the start when at the end); before the video is
+    /// loaded it plays as soon as it is ready.
+    pub fn play(&mut self) {
+        match &self.player {
+            Some(p) if !p.is_playing() => self.toggle(),
+            Some(_) => {}
+            None => self.autoplay = true,
+        }
+    }
+
     pub fn show(&mut self, ctx: &egui::Context) -> PlayerResult {
         let name = self
             .path

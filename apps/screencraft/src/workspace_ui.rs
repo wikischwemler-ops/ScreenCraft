@@ -34,6 +34,8 @@ pub enum UiAction {
     Hide,
     Paste,
     Edit(Vec<PathBuf>),
+    /// Open a video in the player and start playing.
+    Play(PathBuf),
     Copy(PathBuf),
     SaveAs(PathBuf),
     Rename(PathBuf, String),
@@ -1140,11 +1142,24 @@ impl WorkspaceUi {
             theme::text(),
         );
         let mut meta = relative_time(e.taken);
+        let mut on_play = false;
         if e.is_video() {
             meta = format!("Video   ·   {meta}");
-            // play symbol over the frame
+            // play button over the frame: a click plays the video
             let c = img_area.center();
-            painter.circle_filled(c, 22.0, Color32::from_black_alpha(150));
+            on_play = resp.hover_pos().is_some_and(|p| p.distance(c) <= 24.0);
+            if on_play {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            painter.circle_filled(
+                c,
+                if on_play { 24.0 } else { 22.0 },
+                if on_play {
+                    theme::accent()
+                } else {
+                    Color32::from_black_alpha(150)
+                },
+            );
             painter.add(egui::Shape::convex_polygon(
                 vec![
                     c + Vec2::new(-7.0, -11.0),
@@ -1234,6 +1249,11 @@ impl WorkspaceUi {
             }
         }
 
+        if on_play && resp.clicked() && !quick_hit {
+            quick_hit = true;
+            self.selected = vec![e.path.clone()];
+            actions.push(UiAction::Play(e.path.clone()));
+        }
         if resp.clicked() && !quick_hit {
             let (ctrl, shift) = ui.input(|i| (i.modifiers.command, i.modifiers.shift));
             if ctrl {
@@ -1259,7 +1279,12 @@ impl WorkspaceUi {
             }
         }
         if resp.double_clicked() && !quick_hit {
-            actions.push(UiAction::Edit(vec![e.path.clone()]));
+            // a video plays, an image opens in the editor
+            actions.push(if e.is_video() {
+                UiAction::Play(e.path.clone())
+            } else {
+                UiAction::Edit(vec![e.path.clone()])
+            });
         }
         resp.context_menu(|ui| {
             if !self.selected.contains(&e.path) {
