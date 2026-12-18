@@ -874,6 +874,7 @@ impl eframe::App for ScreenCraftApp {
             });
         }
 
+        self.ws.about.updater.daily_check(ctx);
         if self.ws.about.updater.take_quit() {
             // the installer runs and replaces the program files
             self.quit = true;

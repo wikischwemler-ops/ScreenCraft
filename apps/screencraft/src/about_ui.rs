@@ -103,7 +103,7 @@ impl AboutUi {
                     ui.label(
                         RichText::new(
                             "A fast, free screenshot tool for Windows 11, written in Rust. \
-                             No account, no cloud. Network only when you check for updates.",
+                             No account, no cloud. Network only to look for updates (once a day) and when you check yourself.",
                         )
                         .font(theme::font(13.0))
                         .color(theme::text()),
