@@ -94,8 +94,8 @@ struct VideoMode {
     setup: Option<crate::video_setup::Setup>,
 }
 
-/// Red like the documented highlight of the reference product (user request).
-const FRAME: Color32 = Color32::from_rgb(239, 48, 56);
+/// Orange of the app (accent colour of the dark theme).
+const FRAME: Color32 = Color32::from_rgb(244, 120, 40);
 
 pub struct Overlay {
     monitors: Vec<Monitor>,
@@ -524,17 +524,13 @@ impl Overlay {
                 if let Some((cx, cy)) = self.cursor {
                     if mon.rect.contains(cx, cy) {
                         let p = to_pt(cx, cy) + Vec2::splat(0.5 / k);
-                        // full-width crosshair: dark halo plus light line, visible on any background
-                        let halo =
-                            Stroke::new(2.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 110));
+                        // full-width crosshair: one thin grey line, visible on light and dark
                         let line = Stroke::new(
-                            0.7_f32,
-                            Color32::from_rgba_unmultiplied(255, 255, 255, 220),
+                            1.0_f32,
+                            Color32::from_rgba_unmultiplied(150, 150, 150, 200),
                         );
-                        for s in [halo, line] {
-                            painter.hline(full.x_range(), p.y, s);
-                            painter.vline(p.x, full.y_range(), s);
-                        }
+                        painter.hline(full.x_range(), p.y, line);
+                        painter.vline(p.x, full.y_range(), line);
                         let size_of = selection.map(|r| (r.w, r.h));
                         self.magnifier(painter, full, p, (cx, cy), &tex, size_of);
                         if self.show_help {
@@ -703,8 +699,8 @@ impl Overlay {
         tex: &egui::TextureHandle,
         size_of: Option<(u32, u32)>,
     ) {
-        let cells = 9.0_f32;
-        let size = 90.0_f32;
+        let cells = 15.0_f32;
+        let size = 150.0_f32;
         let gap = 22.0;
         let mut origin = p + Vec2::new(gap, gap);
         if origin.x + size > full.right() {
@@ -724,8 +720,7 @@ impl Overlay {
         );
         let uv = |dx: f32, dy: f32| Pos2::new((cx + dx * half) / dw, (cy + dy * half) / dh);
 
-        // dark ring, then the magnified pixels as a round textured fan
-        painter.circle_filled(c, radius + 5.0, Color32::from_rgb(19, 22, 29));
+        // the magnified pixels as a round textured fan
         let mut mesh = egui::Mesh::with_texture(tex.id());
         mesh.vertices.push(egui::epaint::Vertex {
             pos: c,
@@ -749,7 +744,7 @@ impl Overlay {
 
         // faint pixel grid inside the circle
         let cell = size / cells;
-        let grid = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(0, 0, 0, 70));
+        let grid = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(225, 225, 225, 110));
         for i in 1..cells as i32 {
             let o = -radius + i as f32 * cell;
             let w = (radius * radius - o * o).max(0.0).sqrt();
@@ -757,8 +752,8 @@ impl Overlay {
             painter.line_segment([c + Vec2::new(-w, o), c + Vec2::new(w, o)], grid);
         }
 
-        // ruler crosshair: lines up to the centre pixel, a tick per pixel, long every 5
-        let cross = Stroke::new(1.0_f32, FRAME);
+        // thin crosshair with a gap around the centre pixel
+        let cross = Stroke::new(1.0_f32, FRAME.gamma_multiply(0.85));
         let hc = cell / 2.0;
         for (a, b) in [
             (Vec2::new(-radius, 0.0), Vec2::new(-hc, 0.0)),
@@ -768,23 +763,14 @@ impl Overlay {
         ] {
             painter.line_segment([c + a, c + b], cross);
         }
-        for k in 1..=(half as i32) {
-            let d = k as f32 * cell;
-            let len = if k % 5 == 0 { 7.0 } else { 3.5 };
-            for s in [-1.0_f32, 1.0] {
-                let x = c.x + s * d;
-                painter.line_segment([Pos2::new(x, c.y - len), Pos2::new(x, c.y + len)], cross);
-                let y = c.y + s * d;
-                painter.line_segment([Pos2::new(c.x - len, y), Pos2::new(c.x + len, y)], cross);
-            }
-        }
         painter.rect_stroke(
             ERect::from_center_size(c, Vec2::splat(cell)),
             0.0,
-            Stroke::new(1.5_f32, Color32::WHITE),
+            Stroke::new(1.0_f32, Color32::WHITE),
             StrokeKind::Outside,
         );
-        painter.circle_stroke(c, radius, Stroke::new(1.35_f32, FRAME));
+        // thin light border
+        painter.circle_stroke(c, radius, Stroke::new(1.0_f32, Color32::from_gray(160)));
 
         // info line: colour, coordinates, size of what would be captured
         let [cr, cg, cb, _] = self
