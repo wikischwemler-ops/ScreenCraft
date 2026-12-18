@@ -877,7 +877,8 @@ impl WorkspaceUi {
                     let c = if compact {
                         Pos2::new(r.right() - 6.0, r.top() + 6.0)
                     } else {
-                        Pos2::new(r.right() - 14.0, r.center().y)
+                        // the ghost button is only as wide as its text: just after it
+                        Pos2::new(r.right() + 4.0, r.center().y)
                     };
                     ui.painter().circle_filled(c, 8.0, Color32::from_rgb(232, 44, 48));
                     ui.painter().text(
