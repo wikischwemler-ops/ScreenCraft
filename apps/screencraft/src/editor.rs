@@ -360,6 +360,8 @@ pub struct Editor {
     options_pos: Option<Pos2>,
     /// Designs flyout: tool and its icon rectangle.
     flyout: Option<(Tool, ERect)>,
+    /// Tool icon under the pointer and since when (opens its flyout after a moment).
+    hover_tool: Option<(Tool, f64)>,
     /// Double-click on a step circle: put the cursor into its number field.
     focus_number: bool,
     selected: Option<u64>,
@@ -464,6 +466,7 @@ impl Editor {
             options_closed_for: None,
             options_pos: None,
             flyout: None,
+            hover_tool: None,
             focus_number: false,
             selected: None,
             drag_from: None,
@@ -955,7 +958,7 @@ impl Editor {
                             let has_designs = group_of_tool(*tool).is_some();
                             let tip = if has_designs {
                                 format!(
-                                    "{label}   ({})\nClick again or right-click for designs",
+                                    "{label}   ({})\nRest the pointer here, double-click or right-click for designs",
                                     key.name()
                                 )
                             } else {
@@ -973,9 +976,38 @@ impl Editor {
                                 let c = r.rect.right_bottom() - Vec2::new(4.0, 4.0);
                                 ui.painter().add(egui::Shape::convex_polygon(
                                     vec![c, c - Vec2::new(5.0, 0.0), c - Vec2::new(0.0, 5.0)],
-                                    theme::faint(),
+                                    theme::accent(),
                                     Stroke::NONE,
                                 ));
+                            }
+                            // resting on the icon opens its designs after a moment
+                            let mut rested = false;
+                            if has_designs && r.hovered() {
+                                let now = ui.input(|i| i.time);
+                                match self.hover_tool {
+                                    Some((t, since)) if t == *tool => {
+                                        if now - since >= HOVER_OPEN {
+                                            rested = self.flyout.is_none_or(|(f, _)| f != *tool);
+                                            self.hover_tool = Some((*tool, f64::INFINITY));
+                                        } else {
+                                            ui.ctx().request_repaint_after(
+                                                std::time::Duration::from_secs_f64(
+                                                    (HOVER_OPEN - (now - since)).max(0.01),
+                                                ),
+                                            );
+                                        }
+                                    }
+                                    _ => self.hover_tool = Some((*tool, now)),
+                                }
+                            } else if self.hover_tool.is_some_and(|(t, _)| t == *tool) {
+                                self.hover_tool = None;
+                            }
+                            if rested {
+                                self.flyout = Some((*tool, r.rect));
+                            }
+                            if has_designs && r.double_clicked() {
+                                self.set_tool(*tool);
+                                self.flyout = Some((*tool, r.rect));
                             }
                             let again = r.clicked() && self.tool == *tool;
                             if r.clicked() {
@@ -1027,7 +1059,7 @@ impl Editor {
                     ui.visuals_mut().widgets.inactive.bg_fill = theme::border();
                     let r = ui
                         .add(
-                            egui::Slider::new(&mut self.width, 1.0..=16.0)
+                            widgets::NumSlider::new(&mut self.width, 1.0..=16.0)
                                 .step_by(1.0)
                                 .trailing_fill(true),
                         )
@@ -1237,6 +1269,10 @@ impl Editor {
                     .inner_margin(10)
                     .show(ui, |ui| {
                         ui.set_max_width(250.0);
+                        if g == Group::Number {
+                            self.next_number_row(ui);
+                            ui.add_space(6.0);
+                        }
                         self.design_gallery(ctx, ui, g);
                     });
             });
@@ -1294,11 +1330,12 @@ impl Editor {
             .and_then(|id| self.project.annotations.get(id))
             .and_then(|i| group_of_shape(&i.shape))
             .or_else(|| self.design_group());
+        // markers: the number first, it is what changes most often
+        apply |= self.number_section(ctx, ui);
         if let Some(g) = g {
             heading(ui, "DESIGN");
             self.design_gallery(ctx, ui, g);
         }
-        apply |= self.number_section(ctx, ui);
 
         heading(ui, "COLOUR");
         ui.horizontal_wrapped(|ui| self.colour_swatches(ctx, ui, 30.0));
@@ -1313,11 +1350,11 @@ impl Editor {
             },
         );
         let r = if blurring {
-            ui.add(egui::Slider::new(&mut self.width, 1.0..=16.0).step_by(1.0))
+            ui.add(widgets::NumSlider::new(&mut self.width, 1.0..=16.0).step_by(1.0))
                 .on_hover_text("How strongly the area is pixelated or blurred")
         } else {
             ui.add(
-                egui::Slider::new(&mut self.width, 1.0..=16.0)
+                widgets::NumSlider::new(&mut self.width, 1.0..=16.0)
                     .step_by(1.0)
                     .suffix(" px"),
             )
@@ -1354,7 +1391,7 @@ impl Editor {
         }
         ui.label(RichText::new("Opacity").color(theme::text()));
         let r = ui
-            .add(egui::Slider::new(&mut self.style.opacity, 10..=100).suffix(" %"))
+            .add(widgets::NumSlider::new(&mut self.style.opacity, 10..=100).suffix(" %"))
             .on_hover_text("100 % covers the image completely");
         apply |= fin(&r);
         ui.horizontal(|ui| {
@@ -1375,7 +1412,7 @@ impl Editor {
             .changed();
         if self.style.shadow {
             let r = ui.add(
-                egui::Slider::new(&mut self.style.shadow_strength, 10..=100)
+                widgets::NumSlider::new(&mut self.style.shadow_strength, 10..=100)
                     .suffix(" %")
                     .text("Shadow"),
             );
@@ -1425,7 +1462,7 @@ impl Editor {
             if let Some(f) = self.style.fill {
                 let mut pct = (u32::from(f.a) * 100 / 255) as u8;
                 let r = ui.add(
-                    egui::Slider::new(&mut pct, 5..=100)
+                    widgets::NumSlider::new(&mut pct, 5..=100)
                         .suffix(" %")
                         .text("Filling"),
                 );
@@ -1452,7 +1489,7 @@ impl Editor {
                 RichText::new(if bracing { "Curvature" } else { "Corners" }).color(theme::text()),
             );
             let r = ui
-                .add(egui::Slider::new(&mut self.radius, 0.0..=60.0).step_by(1.0))
+                .add(widgets::NumSlider::new(&mut self.radius, 0.0..=60.0).step_by(1.0))
                 .on_hover_text("0 is square, higher is rounder");
             apply |= fin(&r);
         }
@@ -1460,7 +1497,7 @@ impl Editor {
             ui.label(RichText::new("Zoom").color(theme::text()));
             let r = ui
                 .add(
-                    egui::Slider::new(&mut self.lens_zoom, 1.5..=5.0)
+                    widgets::NumSlider::new(&mut self.lens_zoom, 1.5..=5.0)
                         .step_by(0.5)
                         .suffix(" ×"),
                 )
@@ -1484,7 +1521,7 @@ impl Editor {
             ui.label(RichText::new("Rotation").color(theme::text()));
             let r = ui
                 .add(
-                    egui::Slider::new(&mut rot, -180.0..=180.0)
+                    widgets::NumSlider::new(&mut rot, -180.0..=180.0)
                         .step_by(1.0)
                         .suffix("°"),
                 )
@@ -1507,7 +1544,7 @@ impl Editor {
             heading(ui, "TEXT");
             let r = ui
                 .add(
-                    egui::Slider::new(&mut self.text_size, 10.0..=96.0)
+                    widgets::NumSlider::new(&mut self.text_size, 10.0..=96.0)
                         .step_by(1.0)
                         .suffix(" px"),
                 )
@@ -1609,7 +1646,7 @@ impl Editor {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Border").color(theme::text()));
                 let r = ui
-                    .add(egui::Slider::new(&mut fx.border, 0.0..=40.0).step_by(1.0))
+                    .add(widgets::NumSlider::new(&mut fx.border, 0.0..=40.0).step_by(1.0))
                     .on_hover_text("Frame around the whole image, 0 is none");
                 busy |= r.dragged();
                 let c = fx.border_color;
@@ -1620,7 +1657,7 @@ impl Editor {
             });
             ui.label(RichText::new("Round corners").color(theme::text()));
             let r = ui
-                .add(egui::Slider::new(&mut fx.corners, 0.0..=60.0).step_by(1.0))
+                .add(widgets::NumSlider::new(&mut fx.corners, 0.0..=60.0).step_by(1.0))
                 .on_hover_text("Rounds the corners of the whole image");
             busy |= r.dragged();
             ui.label(RichText::new("Torn edge").color(theme::text()));
@@ -1670,7 +1707,7 @@ impl Editor {
                     .on_hover_text("Where the watermark stands");
                 ui.label(RichText::new("Opacity").color(theme::text()));
                 let r = ui
-                    .add(egui::Slider::new(&mut fx.watermark_opacity, 5..=100).suffix(" %"))
+                    .add(widgets::NumSlider::new(&mut fx.watermark_opacity, 5..=100).suffix(" %"))
                     .on_hover_text("How strong the watermark is");
                 busy |= r.dragged();
             }
@@ -2374,6 +2411,56 @@ impl Editor {
             return false;
         }
         let mut apply = false;
+        ui.label(
+            RichText::new("NUMBER")
+                .font(theme::strong(11.0))
+                .color(theme::muted())
+                .extra_letter_spacing(1.2),
+        );
+        ui.horizontal(|ui| {
+            if let Some((id, number)) = sel {
+                let mut n = number;
+                let focus = std::mem::take(&mut self.focus_number);
+                let changed = number_spin(
+                    ui,
+                    &mut n,
+                    self.style.numbering,
+                    focus,
+                    "Number of this marker: type, use the arrows or the mouse wheel",
+                );
+                if changed && n != number {
+                    if let Some(mut item) = self.project.annotations.get(id).cloned() {
+                        if let Shape::Step { number, .. } = &mut item.shape {
+                            *number = n;
+                        }
+                        self.change(ctx, |p| p.annotations.replace(item));
+                    }
+                }
+                ui.label(RichText::new("this marker").color(theme::muted()));
+            } else {
+                let auto = self.project.annotations.next_step_number();
+                let mut n = self.step_next.unwrap_or(auto);
+                if number_spin(
+                    ui,
+                    &mut n,
+                    self.style.numbering,
+                    false,
+                    "Numbering continues from this value with the next marker you place",
+                ) {
+                    self.step_next = Some(n);
+                }
+                ui.label(RichText::new("next marker").color(theme::muted()));
+                if self.step_next.is_some()
+                    && ui
+                        .small_button("Auto")
+                        .on_hover_text("Continue after the highest number")
+                        .clicked()
+                {
+                    self.step_next = None;
+                }
+            }
+        });
+        ui.add_space(4.0);
         ui.label(RichText::new("Counting").color(theme::text()));
         ui.horizontal(|ui| {
             for (n, label) in [
@@ -2423,44 +2510,6 @@ impl Editor {
                 }
             }
         });
-        ui.label(RichText::new("Number").color(theme::text()));
-        ui.horizontal(|ui| {
-            if let Some((id, number)) = sel {
-                let mut n = number;
-                let r = ui.add(egui::DragValue::new(&mut n).range(0..=999).speed(0.1));
-                if std::mem::take(&mut self.focus_number) {
-                    r.request_focus();
-                }
-                let r = r.on_hover_text("Number of this circle (type or drag)");
-                if r.changed() && n != number {
-                    if let Some(mut item) = self.project.annotations.get(id).cloned() {
-                        if let Shape::Step { number, .. } = &mut item.shape {
-                            *number = n;
-                        }
-                        self.change(ctx, |p| p.annotations.replace(item));
-                    }
-                }
-                ui.label(RichText::new("this circle").color(theme::muted()));
-            } else {
-                let auto = self.project.annotations.next_step_number();
-                let mut n = self.step_next.unwrap_or(auto);
-                let r = ui
-                    .add(egui::DragValue::new(&mut n).range(0..=999).speed(0.1))
-                    .on_hover_text("Number of the next circle you place");
-                if r.changed() {
-                    self.step_next = Some(n);
-                }
-                ui.label(RichText::new("next").color(theme::muted()));
-                if self.step_next.is_some()
-                    && ui
-                        .small_button("Auto")
-                        .on_hover_text("Continue after the highest number")
-                        .clicked()
-                {
-                    self.step_next = None;
-                }
-            }
-        });
         let count = self
             .project
             .annotations
@@ -2493,6 +2542,32 @@ impl Editor {
             self.step_next = None;
         }
         apply
+    }
+
+    /// Number of the next marker with arrows (tool flyout).
+    fn next_number_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Next number").color(theme::text()));
+            let auto = self.project.annotations.next_step_number();
+            let mut n = self.step_next.unwrap_or(auto);
+            if number_spin(
+                ui,
+                &mut n,
+                self.style.numbering,
+                false,
+                "Numbering continues from this value with the next marker you place",
+            ) {
+                self.step_next = Some(n);
+            }
+            if self.step_next.is_some()
+                && ui
+                    .small_button("Auto")
+                    .on_hover_text("Continue after the highest number")
+                    .clicked()
+            {
+                self.step_next = None;
+            }
+        });
     }
 
     /// Design group of the selection, or else of the current tool.
@@ -3984,6 +4059,129 @@ fn dashed_segment(painter: &egui::Painter, a: Pos2, b: Pos2, stroke: Stroke, das
 }
 
 /// A small close button with a drawn X (no font glyph needed).
+/// Reads "12", "C" / "AB" or "iii" back into a number; letters are read the
+/// way the current counting shows them.
+fn parse_step_label(s: &str, numbering: Numbering) -> Option<f64> {
+    let t = s.trim();
+    if let Ok(v) = t.parse::<u32>() {
+        return Some(v.min(999) as f64);
+    }
+    if t.is_empty() || !t.chars().all(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let roman = t.to_ascii_lowercase();
+    if numbering == Numbering::Roman && roman.chars().all(|c| "ivxlcdm".contains(c)) {
+        let val = |c| match c {
+            'i' => 1,
+            'v' => 5,
+            'x' => 10,
+            'l' => 50,
+            'c' => 100,
+            'd' => 500,
+            _ => 1000,
+        };
+        let d: Vec<i64> = roman.chars().map(val).collect();
+        let mut sum = 0;
+        for (k, v) in d.iter().enumerate() {
+            if d.get(k + 1).is_some_and(|nx| nx > v) {
+                sum -= v;
+            } else {
+                sum += v;
+            }
+        }
+        return (sum > 0).then_some(sum.min(999) as f64);
+    }
+    // A = 1 … Z = 26, AA = 27
+    let mut v: u64 = 0;
+    for c in t.to_ascii_uppercase().bytes() {
+        v = (v * 26 + (c - b'A' + 1) as u64).min(999);
+    }
+    Some(v as f64)
+}
+
+/// How long the pointer rests on a tool icon before its designs open (seconds).
+const HOVER_OPEN: f64 = 0.6;
+
+/// Number field with up and down arrows; the mouse wheel over it counts too.
+/// Returns true when the value changed.
+fn number_spin(
+    ui: &mut egui::Ui,
+    n: &mut u32,
+    numbering: Numbering,
+    focus: bool,
+    tip: &str,
+) -> bool {
+    let before = *n;
+    // fixed size: the field does not grow or shrink when clicked into
+    let mut v = *n as f64;
+    let r = widgets::value_field(
+        ui,
+        &mut v,
+        0.0..=999.0,
+        1.0,
+        52.0,
+        &|v| sc_core::document::step_label(v as u32, numbering),
+        &|t| parse_step_label(t, numbering),
+    );
+    *n = v as u32;
+    if focus {
+        r.request_focus();
+    }
+    let r = r.on_hover_text(tip);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(18.0, 28.0), Sense::hover());
+    let halves = [
+        (
+            ERect::from_min_max(rect.min, Pos2::new(rect.max.x, rect.center().y - 0.5)),
+            true,
+        ),
+        (
+            ERect::from_min_max(Pos2::new(rect.min.x, rect.center().y + 0.5), rect.max),
+            false,
+        ),
+    ];
+    for (k, (h, up)) in halves.into_iter().enumerate() {
+        let b = ui
+            .interact(h, ui.id().with(("num-spin", k)), Sense::click())
+            .on_hover_text(if up { "One up" } else { "One down" });
+        let fill = if b.is_pointer_button_down_on() {
+            theme::accent().gamma_multiply(0.5)
+        } else if b.hovered() {
+            theme::faint()
+        } else {
+            theme::surface_hi()
+        };
+        ui.painter().rect_filled(h, 4.0, fill);
+        let c = h.center();
+        let (a, d) = (4.0, if up { -2.5 } else { 2.5 });
+        ui.painter().add(egui::Shape::convex_polygon(
+            vec![
+                c + Vec2::new(-a, -d),
+                c + Vec2::new(a, -d),
+                c + Vec2::new(0.0, d),
+            ],
+            theme::text(),
+            Stroke::NONE,
+        ));
+        if b.clicked() {
+            *n = if up {
+                (*n + 1).min(999)
+            } else {
+                n.saturating_sub(1)
+            };
+        }
+    }
+    // mouse wheel over the field or the arrows
+    if r.hovered() || ui.rect_contains_pointer(rect) {
+        let wheel = ui.input(|i| i.raw_scroll_delta.y);
+        if wheel > 0.0 {
+            *n = (*n + 1).min(999);
+        } else if wheel < 0.0 {
+            *n = n.saturating_sub(1);
+        }
+    }
+    *n != before
+}
+
 fn close_x(ui: &mut egui::Ui, tip: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
     let resp = resp
@@ -4001,4 +4199,20 @@ fn close_x(ui: &mut egui::Ui, tip: &str) -> bool {
     ui.painter()
         .line_segment([c + Vec2::new(-d, d), c + Vec2::new(d, -d)], stroke);
     resp.clicked()
+}
+
+#[cfg(test)]
+mod number_tests {
+    use super::*;
+
+    #[test]
+    fn step_labels_read_back() {
+        assert_eq!(parse_step_label("12", Numbering::Arabic), Some(12.0));
+        assert_eq!(parse_step_label("C", Numbering::Letters), Some(3.0));
+        assert_eq!(parse_step_label("ab", Numbering::Letters), Some(28.0));
+        assert_eq!(parse_step_label("iv", Numbering::Roman), Some(4.0));
+        assert_eq!(parse_step_label("xii", Numbering::Roman), Some(12.0));
+        assert_eq!(parse_step_label("", Numbering::Arabic), None);
+        assert_eq!(parse_step_label("1a", Numbering::Letters), None);
+    }
 }

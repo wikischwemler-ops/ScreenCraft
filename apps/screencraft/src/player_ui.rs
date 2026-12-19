@@ -4,6 +4,7 @@
 
 use crate::egui::{self, Color32, FontId, Pos2, Rect as ERect, Sense, Stroke, Vec2};
 use crate::theme;
+use crate::widgets;
 use sc_core::subtitles::{self, Cue};
 use sc_platform::video::player::{self, Info, Player, Progress};
 use std::path::PathBuf;
@@ -821,27 +822,29 @@ impl PlayerWindow {
                                     p.seek(c.start);
                                 }
                             }
-                            changed |= ui
-                                .add(
-                                    egui::DragValue::new(&mut c.start)
-                                        .range(0.0..=dur)
-                                        .speed(0.02)
-                                        .custom_formatter(fmt)
-                                        .custom_parser(parse),
-                                )
-                                .on_hover_text("Start")
-                                .changed();
+                            changed |= widgets::value_field(
+                                ui,
+                                &mut c.start,
+                                0.0..=dur,
+                                0.1,
+                                96.0,
+                                &|v| fmt(v, 0..=0),
+                                &parse,
+                            )
+                            .on_hover_text("Start")
+                            .changed();
                             ui.label("–");
-                            changed |= ui
-                                .add(
-                                    egui::DragValue::new(&mut c.end)
-                                        .range(0.0..=dur)
-                                        .speed(0.02)
-                                        .custom_formatter(fmt)
-                                        .custom_parser(parse),
-                                )
-                                .on_hover_text("End")
-                                .changed();
+                            changed |= widgets::value_field(
+                                ui,
+                                &mut c.end,
+                                0.0..=dur,
+                                0.1,
+                                96.0,
+                                &|v| fmt(v, 0..=0),
+                                &parse,
+                            )
+                            .on_hover_text("End")
+                            .changed();
                         });
                         // sliders for start and end; dragging shows that picture
                         let w = ui.available_width();
