@@ -117,6 +117,7 @@ impl ScreenCraftApp {
         }
 
         let mut ws = WorkspaceUi::new(config.capture_dir(), tx.clone(), ctx.clone());
+        sort_into_folders(&tx, &ctx, config.capture_dir());
         ws.notices.extend(loaded.warnings);
         ws.notices.extend(integration.problems.iter().cloned());
         ws.shortcuts = [
@@ -256,7 +257,7 @@ impl ScreenCraftApp {
     }
 
     /// Settings window closed with Save: write the file and apply everything at once.
-    fn apply_settings(&mut self, saved: crate::settings_ui::Saved) {
+    fn apply_settings(&mut self, ctx: &egui::Context, saved: crate::settings_ui::Saved) {
         let cfg = saved.config;
         if let Err(e) = config::save(&self.config_path, &cfg) {
             self.ws.set_status(format!("Settings not saved: {e}"), true);
@@ -272,6 +273,7 @@ impl ScreenCraftApp {
         let new_dir = cfg.capture_dir();
         if new_dir != self.ws.dir {
             let _ = std::fs::create_dir_all(&new_dir);
+            sort_into_folders(&self.tx, ctx, new_dir.clone());
             self.ws.dir = new_dir;
         }
         self.ws.shortcuts = [
@@ -396,9 +398,9 @@ impl ScreenCraftApp {
         system_sound: bool,
     ) {
         let v = self.config.video.clone();
-        let dir = self.ws.dir.clone();
-        let _ = std::fs::create_dir_all(&dir);
         let base = sc_core::naming::base_name(chrono::Local::now().naive_local());
+        let dir = workspace::videos_dir(&self.ws.dir);
+        let _ = std::fs::create_dir_all(&dir);
         let path = sc_core::naming::unique_path(&dir, &base, "mp4");
         let rect = sc_core::video::even_size(rect);
         let opts = sc_platform::video::RecordOptions {
@@ -657,7 +659,7 @@ impl ScreenCraftApp {
                 Ok(false) => {}
                 Err(e) => self.ws.set_status(format!("Drag failed: {e:#}"), true),
             },
-            UiAction::SaveSettings(saved) => self.apply_settings(saved),
+            UiAction::SaveSettings(saved) => self.apply_settings(ctx, saved),
             UiAction::OpenFolder => {
                 let _ = std::fs::create_dir_all(&dir);
                 if let Err(e) = open::that_detached(&dir) {
@@ -926,4 +928,19 @@ pub fn show_in_explorer(path: std::path::PathBuf) -> std::io::Result<()> {
         .raw_arg(format!("/select,\"{win}\""))
         .spawn()
         .map(|_| ())
+}
+
+/// Moves loose images and videos of the storage folder into its image and video
+/// subfolders in the background, so the folder does not look mixed up.
+fn sort_into_folders(tx: &Sender<Event>, ctx: &egui::Context, root: PathBuf) {
+    jobs::spawn(tx, ctx, move || match workspace::sort_into_folders(&root) {
+        Ok(0) => JobResult::default(),
+        Ok(n) => JobResult::ok(format!(
+            "{n} file(s) moved into the {} and {} folders",
+            workspace::IMAGES_DIR,
+            workspace::VIDEOS_DIR
+        ))
+        .refreshed(),
+        Err(e) => JobResult::err(e),
+    });
 }

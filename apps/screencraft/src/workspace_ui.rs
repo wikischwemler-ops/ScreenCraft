@@ -141,7 +141,7 @@ pub struct WorkspaceUi {
     /// When the docked window was last put back into its corner.
     last_snap: Option<std::time::Instant>,
     /// Folder check: files added or removed outside ScreenCraft show up by themselves.
-    dir_seen: Option<(std::time::Instant, Option<SystemTime>)>,
+    dir_seen: Option<(std::time::Instant, [Option<SystemTime>; 3])>,
     was_typing: bool,
     /// Position and size the window was opened with.
     open_place: Option<([f32; 2], [f32; 2], bool)>,
@@ -528,7 +528,9 @@ impl WorkspaceUi {
             .dir_seen
             .is_none_or(|(t, _)| t.elapsed() > std::time::Duration::from_millis(1500));
         if due {
-            let stamp = std::fs::metadata(&self.dir).and_then(|m| m.modified()).ok();
+            // the storage folder and its image and video subfolders
+            let stamp = workspace::library_dirs(&self.dir)
+                .map(|d| std::fs::metadata(d).and_then(|m| m.modified()).ok());
             let changed = self.dir_seen.is_some_and(|(_, old)| old != stamp);
             self.dir_seen = Some((std::time::Instant::now(), stamp));
             if changed {
@@ -561,7 +563,11 @@ impl WorkspaceUi {
         // files dragged out of the library and dropped back on it are not imported again
         let dropped: Vec<PathBuf> = dropped
             .into_iter()
-            .filter(|p| p.parent() != Some(self.dir.as_path()))
+            .filter(|p| {
+                !workspace::library_dirs(&self.dir)
+                    .iter()
+                    .any(|d| p.parent() == Some(d.as_path()))
+            })
             .collect();
         if !dropped.is_empty() {
             actions.push(UiAction::Import(dropped));

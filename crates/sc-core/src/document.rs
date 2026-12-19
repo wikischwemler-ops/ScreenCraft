@@ -1088,9 +1088,17 @@ pub fn remove_project_files(image_path: &Path) {
     }
 }
 
-/// Renames the edit state along with the image.
+/// Renames the edit state along with the image, also into another folder.
 pub fn rename_project_files(old: &Path, new: &Path) {
     if let (Some((o1, j1)), Some((o2, j2))) = (Project::paths_for(old), Project::paths_for(new)) {
+        if !o1.exists() && !j1.exists() {
+            return;
+        }
+        if let Some(dir) = o2.parent().filter(|d| !d.exists()) {
+            if std::fs::create_dir_all(dir).is_ok() {
+                hide_dir(dir);
+            }
+        }
         let _ = std::fs::rename(o1, o2);
         let _ = std::fs::rename(j1, j2);
     }
