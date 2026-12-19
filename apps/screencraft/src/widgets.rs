@@ -387,3 +387,180 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
+
+/// Number field that keeps its size: the frame is drawn here and the text is
+/// edited in place, so clicking into it does not make it grow or jump.
+/// Typing changes the value at once; the mouse wheel over it steps by `step`.
+/// The response is marked changed when the value changed.
+#[allow(clippy::too_many_arguments)]
+pub fn value_field(
+    ui: &mut Ui,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    step: f64,
+    width: f32,
+    fmt: &dyn Fn(f64) -> String,
+    parse: &dyn Fn(&str) -> Option<f64>,
+) -> Response {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::hover());
+    let id = ui
+        .id()
+        .with(("value-field", rect.min.x as i32, rect.min.y as i32));
+    let id = ui.make_persistent_id(id);
+    let focused = ui.memory(|m| m.has_focus(id));
+    let mut text = if focused {
+        ui.data(|d| d.get_temp::<String>(id))
+            .unwrap_or_else(|| fmt(*value))
+    } else {
+        fmt(*value)
+    };
+    let p = ui.painter().clone();
+    p.rect(
+        rect,
+        theme::R_SM + 2,
+        theme::bg(),
+        Stroke::new(
+            1.0_f32,
+            if focused {
+                theme::accent()
+            } else {
+                theme::border()
+            },
+        ),
+        StrokeKind::Inside,
+    );
+    let mut resp = ui.put(
+        rect.shrink2(Vec2::new(6.0, 3.0)),
+        egui::TextEdit::singleline(&mut text)
+            .id(id)
+            .frame(false)
+            .horizontal_align(egui::Align::Center)
+            .vertical_align(egui::Align::Center)
+            .desired_width(width - 12.0),
+    );
+    let before = *value;
+    if resp.changed() {
+        if let Some(v) = parse(&text) {
+            *value = v.clamp(*range.start(), *range.end());
+        }
+    }
+    if resp.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, text));
+    } else {
+        ui.data_mut(|d| d.remove::<String>(id));
+    }
+    if resp.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) && focused {
+        ui.data_mut(|d| d.remove::<String>(id));
+    }
+    if ui.rect_contains_pointer(rect) {
+        let wheel = ui.input(|i| i.raw_scroll_delta.y);
+        if wheel != 0.0 {
+            let v = *value + if wheel > 0.0 { step } else { -step };
+            *value = v.clamp(*range.start(), *range.end());
+            ui.data_mut(|d| d.remove::<String>(id));
+            if focused {
+                ui.data_mut(|d| d.insert_temp(id, fmt(*value)));
+            }
+        }
+    }
+    if *value != before {
+        resp.mark_changed();
+    }
+    resp
+}
+
+/// Slider with a fixed-size value field next to it (in place of egui's own
+/// value box, which grows when clicked into).
+pub struct NumSlider<'a, N: egui::emath::Numeric> {
+    value: &'a mut N,
+    range: std::ops::RangeInclusive<N>,
+    step: f64,
+    suffix: String,
+    text: String,
+    trailing: bool,
+}
+
+impl<'a, N: egui::emath::Numeric> NumSlider<'a, N> {
+    pub fn new(value: &'a mut N, range: std::ops::RangeInclusive<N>) -> Self {
+        NumSlider {
+            value,
+            range,
+            step: if N::INTEGRAL { 1.0 } else { 0.0 },
+            suffix: String::new(),
+            text: String::new(),
+            trailing: false,
+        }
+    }
+    pub fn step_by(mut self, step: f64) -> Self {
+        self.step = step;
+        self
+    }
+    pub fn suffix(mut self, s: impl ToString) -> Self {
+        self.suffix = s.to_string();
+        self
+    }
+    pub fn text(mut self, s: impl ToString) -> Self {
+        self.text = s.to_string();
+        self
+    }
+    pub fn trailing_fill(mut self, on: bool) -> Self {
+        self.trailing = on;
+        self
+    }
+}
+
+impl<N: egui::emath::Numeric> egui::Widget for NumSlider<'_, N> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let NumSlider {
+            value,
+            range,
+            step,
+            suffix,
+            text,
+            trailing,
+        } = self;
+        let (lo, hi) = (range.start().to_f64(), range.end().to_f64());
+        let decimals = if N::INTEGRAL || step >= 1.0 { 0 } else { 1 };
+        ui.horizontal(|ui| {
+            let mut slider = egui::Slider::new(&mut *value, range.clone())
+                .show_value(false)
+                .trailing_fill(trailing);
+            if step > 0.0 {
+                slider = slider.step_by(step);
+            }
+            let mut r = ui.add(slider);
+            let fmt = |v: f64| format!("{v:.decimals$}{suffix}");
+            let parse = |t: &str| {
+                let t: String = t
+                    .chars()
+                    .filter(|c| c.is_ascii_digit() || *c == '.' || *c == ',' || *c == '-')
+                    .collect();
+                t.replace(',', ".").parse::<f64>().ok()
+            };
+            // wide enough for the longest value, so it never changes size
+            let longest = fmt(lo).chars().count().max(fmt(hi).chars().count());
+            let width = 18.0 + 8.0 * longest as f32;
+            let mut v = value.to_f64();
+            let wheel_step = if step > 0.0 { step } else { (hi - lo) / 100.0 };
+            let f = value_field(ui, &mut v, lo..=hi, wheel_step, width, &fmt, &parse);
+            if f.changed() {
+                let v = if step > 0.0 {
+                    lo + ((v - lo) / step).round() * step
+                } else {
+                    v
+                };
+                *value = N::from_f64(v.clamp(lo, hi));
+            }
+            if !text.is_empty() {
+                ui.label(text);
+            }
+            let changed = f.changed();
+            r = r.union(f);
+            if changed {
+                r.mark_changed();
+            }
+            r
+        })
+        .inner
+    }
+}

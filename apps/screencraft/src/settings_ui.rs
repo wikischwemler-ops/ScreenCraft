@@ -404,16 +404,12 @@ impl SettingsUi {
         .on_hover_text("Off: ScreenCraft stays in the background");
         ui.horizontal(|ui| {
             ui.label("Delay for \"Delayed capture\"");
-            ui.add(
-                egui::DragValue::new(&mut d.delay_seconds)
-                    .range(1..=60)
-                    .suffix(" s"),
-            )
-            .on_hover_text("Time to open a menu before the capture starts");
+            int_field(ui, &mut d.delay_seconds, 1, 60, " s")
+                .on_hover_text("Time to open a menu before the capture starts");
         });
         ui.horizontal(|ui| {
             ui.label("Keep only the newest");
-            ui.add(egui::DragValue::new(&mut d.keep_last).range(0..=100_000))
+            int_field(ui, &mut d.keep_last, 0, 100_000, "")
                 .on_hover_text("Type a number or drag sideways");
             ui.label(
                 RichText::new("captures (0 = keep all; older ones go to the Recycle Bin)")
@@ -422,7 +418,7 @@ impl SettingsUi {
         });
         ui.horizontal(|ui| {
             ui.label("JPEG quality for \"Save as\"");
-            ui.add(egui::Slider::new(&mut d.jpeg_quality, 1..=100))
+            ui.add(widgets::NumSlider::new(&mut d.jpeg_quality, 1..=100))
                 .on_hover_text("Higher looks better and makes larger files; PNG is always exact");
         });
 
@@ -455,12 +451,8 @@ impl SettingsUi {
         .on_hover_text("Time to get ready; off starts at once");
         ui.horizontal(|ui| {
             ui.label("Stop automatically after");
-            ui.add(
-                egui::DragValue::new(&mut d.video.stop_after_minutes)
-                    .range(0..=600)
-                    .suffix(" min"),
-            )
-            .on_hover_text("Ends a forgotten recording");
+            int_field(ui, &mut d.video.stop_after_minutes, 0, 600, " min")
+                .on_hover_text("Ends a forgotten recording");
             ui.label(RichText::new("(0 = never)").color(theme::faint()));
         });
         ui.checkbox(&mut d.video.system_sound, "Record the system sound")
@@ -468,7 +460,7 @@ impl SettingsUi {
         ui.add_enabled_ui(d.video.system_sound, |ui| {
             ui.horizontal(|ui| {
                 ui.label("System sound volume");
-                ui.add(egui::Slider::new(&mut d.video.system_volume, 0..=100).suffix(" %"))
+                ui.add(widgets::NumSlider::new(&mut d.video.system_volume, 0..=100).suffix(" %"))
                     .on_hover_text("Only in the video; the speakers stay as they are");
             });
         });
@@ -656,4 +648,37 @@ fn folder_row(ui: &mut egui::Ui, label: &str, value: &mut Option<PathBuf>, defau
         }
     });
     ui.add_space(6.0);
+}
+
+/// Whole-number field of fixed size (does not grow when clicked into).
+fn int_field<N: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    value: &mut N,
+    lo: i64,
+    hi: i64,
+    suffix: &str,
+) -> egui::Response {
+    let fmt = |v: f64| format!("{}{suffix}", v.round() as i64);
+    let parse = |t: &str| {
+        let t: String = t.chars().filter(|c| c.is_ascii_digit()).collect();
+        t.parse::<f64>().ok()
+    };
+    let longest = fmt(lo as f64)
+        .chars()
+        .count()
+        .max(fmt(hi as f64).chars().count());
+    let mut v = value.to_f64();
+    let r = widgets::value_field(
+        ui,
+        &mut v,
+        lo as f64..=hi as f64,
+        1.0,
+        18.0 + 8.0 * longest as f32,
+        &fmt,
+        &parse,
+    );
+    if r.changed() {
+        *value = N::from_f64(v.round());
+    }
+    r
 }
