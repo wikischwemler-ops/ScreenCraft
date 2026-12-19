@@ -56,8 +56,8 @@ Dependencies only point downwards: `apps/screencraft` → `sc-platform`, `sc-cor
 ## Data storage
 
 - Configuration: `%APPDATA%\ScreenCraft\config.toml`.
-- Captures: capture folder, ordinary image files.
-- Edit state: `<capture folder>\.screencraft\<name>.orig.png` and `<name>.json` (version, image size, object list). Own open format, not compatible with the reference product.
+- Captures: capture folder, ordinary image files. New images go into its `Images` subfolder, new videos into `Videos`; loose files in the capture folder itself are moved there at start and when the folder changes. The library reads all three folders.
+- Edit state: `<image folder>\.screencraft\<name>.orig.png` and `<name>.json` (version, image size, object list). Own open format, not compatible with the reference product.
 - No database. For 0.1.0 the file system is enough; SQLite would only be needed for searching across metadata.
 
 ## Dependencies

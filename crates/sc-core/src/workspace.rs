@@ -72,12 +72,52 @@ pub fn is_image(path: &Path) -> bool {
         .is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-/// All images and videos in the folder, newest first (REQ-12).
-pub fn list(dir: &Path) -> Result<Vec<Entry>> {
+/// Subfolder of the storage folder that holds the images.
+pub const IMAGES_DIR: &str = "Images";
+/// Subfolder of the storage folder that holds the videos.
+pub const VIDEOS_DIR: &str = "Videos";
+
+/// Folder for new images inside the storage folder `root`.
+pub fn images_dir(root: &Path) -> PathBuf {
+    root.join(IMAGES_DIR)
+}
+
+/// Folder for new videos inside the storage folder `root`.
+pub fn videos_dir(root: &Path) -> PathBuf {
+    root.join(VIDEOS_DIR)
+}
+
+/// Folder inside `root` where a file of this kind belongs.
+pub fn kind_dir(root: &Path, file: &Path) -> PathBuf {
+    if is_video(file) {
+        videos_dir(root)
+    } else {
+        images_dir(root)
+    }
+}
+
+/// The folders the library reads: the storage folder itself (older captures and
+/// foreign files) and its image and video subfolders.
+pub fn library_dirs(root: &Path) -> [PathBuf; 3] {
+    [root.to_path_buf(), images_dir(root), videos_dir(root)]
+}
+
+/// All images and videos in the storage folder and its image and video
+/// subfolders, newest first (REQ-12).
+pub fn list(root: &Path) -> Result<Vec<Entry>> {
     let mut out = Vec::new();
+    for dir in library_dirs(root) {
+        list_into(&dir, &mut out)?;
+    }
+    // always newest on top
+    out.sort_by(|a, b| b.taken.cmp(&a.taken).then_with(|| b.name.cmp(&a.name)));
+    Ok(out)
+}
+
+fn list_into(dir: &Path, out: &mut Vec<Entry>) -> Result<()> {
     let rd = match std::fs::read_dir(dir) {
         Ok(rd) => rd,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e).with_context(|| format!("{} not readable", dir.display())),
     };
     for entry in rd.flatten() {
@@ -101,9 +141,47 @@ pub fn list(dir: &Path) -> Result<Vec<Entry>> {
             path,
         });
     }
-    // always newest on top
-    out.sort_by(|a, b| b.taken.cmp(&a.taken).then_with(|| b.name.cmp(&a.name)));
-    Ok(out)
+    Ok(())
+}
+
+/// Moves images and videos lying directly in the storage folder into the image
+/// and video subfolders, together with their edit state and subtitles. A file
+/// whose name is already taken there stays where it is. Returns the number moved.
+pub fn sort_into_folders(root: &Path) -> Result<usize> {
+    let rd = match std::fs::read_dir(root) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e).with_context(|| format!("{} not readable", root.display())),
+    };
+    let mut moved = 0;
+    for entry in rd.flatten() {
+        let path = entry.path();
+        if !entry.metadata().is_ok_and(|m| m.is_file()) || !(is_image(&path) || is_video(&path)) {
+            continue;
+        }
+        let dir = kind_dir(root, &path);
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        let target = dir.join(name);
+        if target.exists() || std::fs::create_dir_all(&dir).is_err() {
+            continue;
+        }
+        if std::fs::rename(&path, &target).is_err() {
+            // still open in a viewer or the recorder: try again next time
+            continue;
+        }
+        moved += 1;
+        rename_project_files(&path, &target);
+        if is_video(&path) {
+            let srt = crate::subtitles::sidecar(&path);
+            let srt_target = crate::subtitles::sidecar(&target);
+            if srt.exists() && !srt_target.exists() {
+                let _ = std::fs::rename(srt, srt_target);
+            }
+        }
+    }
+    Ok(moved)
 }
 
 /// Time span of the library filter, by capture time.
@@ -242,7 +320,9 @@ impl Matcher {
 }
 
 /// Saves a new capture as PNG with the naming pattern (REQ-10).
-pub fn save_new(dir: &Path, img: &RgbaImage, now: chrono::NaiveDateTime) -> Result<PathBuf> {
+/// `root` is the storage folder; the image goes into its image subfolder.
+pub fn save_new(root: &Path, img: &RgbaImage, now: chrono::NaiveDateTime) -> Result<PathBuf> {
+    let dir = &images_dir(root);
     std::fs::create_dir_all(dir).with_context(|| format!("{} cannot be created", dir.display()))?;
     let path = naming::unique_path(dir, &naming::base_name(now), "png");
     img.save_with_format(&path, image::ImageFormat::Png)
@@ -322,10 +402,9 @@ pub fn cleanup_candidates(entries: &[Entry], keep_last: u32) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Copies image and video files into the storage folder without overwriting existing
-/// ones (REQ-13).
-pub fn import_files(dir: &Path, files: &[PathBuf]) -> Result<Vec<PathBuf>> {
-    std::fs::create_dir_all(dir)?;
+/// Copies image and video files into the image or video subfolder of the storage
+/// folder `root` without overwriting existing ones (REQ-13).
+pub fn import_files(root: &Path, files: &[PathBuf]) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     for f in files.iter().filter(|f| is_image(f) || is_video(f)) {
         let stem = f
@@ -336,7 +415,9 @@ pub fn import_files(dir: &Path, files: &[PathBuf]) -> Result<Vec<PathBuf>> {
             .extension()
             .map(|s| s.to_string_lossy().to_ascii_lowercase())
             .unwrap_or_else(|| "png".into());
-        let target = naming::unique_path(dir, &stem, &ext);
+        let dir = kind_dir(root, f);
+        std::fs::create_dir_all(&dir)?;
+        let target = naming::unique_path(&dir, &stem, &ext);
         std::fs::copy(f, &target).with_context(|| format!("{} cannot be copied", f.display()))?;
         out.push(target);
     }
@@ -522,5 +603,49 @@ mod tests {
         let imported = import_files(&t.0, &[f.clone(), f.clone(), src.0.join("x.txt")]).unwrap();
         assert_eq!(imported.len(), 2);
         assert!(imported[1].ends_with("Photo_2.png"));
+        assert_eq!(p1.parent().unwrap(), images_dir(&t.0));
+        assert_eq!(imported[0].parent().unwrap(), images_dir(&t.0));
+
+        let clip = src.0.join("Clip.mp4");
+        std::fs::write(&clip, "v").unwrap();
+        let imported = import_files(&t.0, &[clip]).unwrap();
+        assert_eq!(imported[0].parent().unwrap(), videos_dir(&t.0));
+        // the library reads the subfolders
+        assert_eq!(list(&t.0).unwrap().len(), 5);
+    }
+
+    #[test]
+    fn loose_files_are_sorted_into_subfolders() {
+        let t = Tmp::new("sort");
+        let img = t.0.join("SC_2026-12-01_08-00-00.png");
+        let vid = t.0.join("SC_2026-12-01_09-00-00.mp4");
+        let taken = t.0.join("SC_2026-12-01_10-00-00.png");
+        for p in [&img, &vid, &taken] {
+            std::fs::write(p, "x").unwrap();
+        }
+        std::fs::write(subtitles_sidecar(&vid), "1").unwrap();
+        std::fs::write(t.0.join("notes.txt"), "x").unwrap();
+        let (_, json) = crate::document::Project::paths_for(&img).unwrap();
+        std::fs::create_dir_all(json.parent().unwrap()).unwrap();
+        std::fs::write(&json, "{}").unwrap();
+        // a file with the same name already in the subfolder stays where it is
+        std::fs::create_dir_all(images_dir(&t.0)).unwrap();
+        std::fs::write(images_dir(&t.0).join("SC_2026-12-01_10-00-00.png"), "y").unwrap();
+
+        assert_eq!(sort_into_folders(&t.0).unwrap(), 2);
+        let new_img = images_dir(&t.0).join("SC_2026-12-01_08-00-00.png");
+        let new_vid = videos_dir(&t.0).join("SC_2026-12-01_09-00-00.mp4");
+        assert!(new_img.exists() && new_vid.exists() && taken.exists());
+        assert!(subtitles_sidecar(&new_vid).exists());
+        assert!(crate::document::Project::paths_for(&new_img)
+            .unwrap()
+            .1
+            .exists());
+        assert!(t.0.join("notes.txt").exists());
+        assert_eq!(sort_into_folders(&t.0).unwrap(), 0);
+    }
+
+    fn subtitles_sidecar(p: &Path) -> PathBuf {
+        crate::subtitles::sidecar(p)
     }
 }
