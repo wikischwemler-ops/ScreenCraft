@@ -54,16 +54,36 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, enabled: bool, active: bo
 
 /// Button with icon and text.
 pub fn button(ui: &mut Ui, icon: Option<Icon>, text: &str, kind: Kind, enabled: bool) -> Response {
-    let font = if kind == Kind::Primary {
-        theme::strong(14.0)
+    button_sized(ui, icon, text, kind, enabled, false, 0.0)
+}
+
+/// Button with icon and text; `small` makes it flat for tool bars, `min_width`
+/// stretches it (the content stays centred).
+pub fn button_sized(
+    ui: &mut Ui,
+    icon: Option<Icon>,
+    text: &str,
+    kind: Kind,
+    enabled: bool,
+    small: bool,
+    min_width: f32,
+) -> Response {
+    let (font_size, height, pad, icon_size) = if small {
+        (12.5, 28.0, 10.0, 16.0)
     } else {
-        theme::font(14.0)
+        (14.0, 36.0, 14.0, 18.0)
+    };
+    let font = if kind == Kind::Primary {
+        theme::strong(font_size)
+    } else {
+        theme::font(font_size)
     };
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), font, theme::text());
-    let icon_w = if icon.is_some() { 24.0 } else { 0.0 };
-    let size = Vec2::new(galley.size().x + icon_w + 28.0, 36.0);
+    let icon_w = if icon.is_some() { icon_size + 6.0 } else { 0.0 };
+    let natural = galley.size().x + icon_w + 2.0 * pad;
+    let size = Vec2::new(natural.max(min_width), height);
     let (rect, resp) = ui.allocate_exact_size(
         size,
         if enabled {
@@ -86,7 +106,7 @@ pub fn button(ui: &mut Ui, icon: Option<Icon>, text: &str, kind: Kind, enabled: 
     };
     match kind {
         Kind::Primary => {
-            if enabled {
+            if enabled && !small {
                 theme::shadow(p, r, theme::R_MD, 0.2 + hover * 0.5);
             }
             // one calm accent colour, a little lighter on hover
@@ -130,9 +150,15 @@ pub fn button(ui: &mut Ui, icon: Option<Icon>, text: &str, kind: Kind, enabled: 
         _ if enabled => theme::lerp_color(theme::text().gamma_multiply(0.9), theme::text(), hover),
         _ => theme::faint(),
     };
-    let mut x = r.left() + 14.0;
+    let mut x = r.left() + pad + (r.width() - natural).max(0.0) / 2.0;
     if let Some(i) = icon {
-        icons::paint_at(p, Pos2::new(x + 9.0, r.center().y), 18.0, i, text_color);
+        icons::paint_at(
+            p,
+            Pos2::new(x + icon_size / 2.0, r.center().y),
+            icon_size,
+            i,
+            text_color,
+        );
         x += icon_w;
     }
     p.galley(

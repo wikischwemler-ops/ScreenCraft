@@ -783,7 +783,7 @@ impl Editor {
                     {
                         self.navigate(ctx, 1, result);
                     }
-                    ui.add_space(10.0);
+                    group_line(ui);
                     if widgets::icon_button(
                         ui,
                         Icon::Undo,
@@ -806,7 +806,7 @@ impl Editor {
                     {
                         self.redo(ctx);
                     }
-                    ui.add_space(6.0);
+                    group_line(ui);
                     let zoom_now = self.last_scale;
                     if widgets::icon_button(
                         ui,
@@ -847,82 +847,67 @@ impl Editor {
                     {
                         self.zoom = None;
                     }
+                    // saving and copying follow the zoom buttons, close stays on the right
+                    let busy = self.save_rx.is_some();
+                    group_line(ui);
+                    let save_tip = if compact {
+                        "Save"
+                    } else {
+                        "Save without closing"
+                    };
+                    if widgets::icon_button(ui, Icon::Save, save_tip, !busy, false).clicked() {
+                        self.save(ctx, false);
+                    }
+                    if widgets::icon_button(ui, Icon::Print, "Print … (Ctrl+P)", true, false)
+                        .clicked()
+                    {
+                        self.print();
+                    }
+                    if widgets::icon_button(ui, Icon::SaveAs, "Save as …", true, false).clicked()
+                    {
+                        self.save_as();
+                    }
+                    if compact {
+                        if widgets::icon_button(ui, Icon::Copy, "Copy (Ctrl+C)", true, false)
+                            .clicked()
+                        {
+                            self.copy();
+                        }
+                    } else if widgets::button_sized(
+                        ui,
+                        Some(Icon::Copy),
+                        "Copy",
+                        Kind::Secondary,
+                        true,
+                        true,
+                        0.0,
+                    )
+                    .on_hover_text("Ctrl+C")
+                    .clicked()
+                    {
+                        self.copy();
+                    }
+                    let label = if busy { "Saving …" } else { "Save & copy" };
+                    if widgets::button_sized(
+                        ui,
+                        Some(Icon::Check),
+                        label,
+                        Kind::Primary,
+                        !busy,
+                        true,
+                        160.0,
+                    )
+                    .on_hover_text("Save, copy to the clipboard and close (Ctrl+S)")
+                    .clicked()
+                    {
+                        self.save(ctx, true);
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let busy = self.save_rx.is_some();
                         if widgets::icon_button(ui, Icon::Close, "Close", true, false).clicked() {
                             if self.dirty {
                                 self.confirm_close = true;
                             } else {
                                 result.keep = false;
-                            }
-                        }
-                        ui.add_space(4.0);
-                        let label = if busy { "Saving …" } else { "Save & copy" };
-                        if widgets::button(ui, Some(Icon::Check), label, Kind::Primary, !busy)
-                            .on_hover_text("Save, copy to the clipboard and close (Ctrl+S)")
-                            .clicked()
-                        {
-                            self.save(ctx, true);
-                        }
-                        if compact {
-                            if widgets::icon_button(ui, Icon::Copy, "Copy (Ctrl+C)", true, false)
-                                .clicked()
-                            {
-                                self.copy();
-                            }
-                            if widgets::icon_button(ui, Icon::SaveAs, "Save as …", true, false)
-                                .clicked()
-                            {
-                                self.save_as();
-                            }
-                            if widgets::icon_button(
-                                ui,
-                                Icon::Print,
-                                "Print … (Ctrl+P)",
-                                true,
-                                false,
-                            )
-                            .clicked()
-                            {
-                                self.print();
-                            }
-                            if widgets::icon_button(ui, Icon::Save, "Save", !busy, false).clicked()
-                            {
-                                self.save(ctx, false);
-                            }
-                        } else {
-                            if widgets::button(ui, Some(Icon::Copy), "Copy", Kind::Secondary, true)
-                                .on_hover_text("Ctrl+C")
-                                .clicked()
-                            {
-                                self.copy();
-                            }
-                            if widgets::icon_button(ui, Icon::SaveAs, "Save as …", true, false)
-                                .clicked()
-                            {
-                                self.save_as();
-                            }
-                            if widgets::icon_button(
-                                ui,
-                                Icon::Print,
-                                "Print … (Ctrl+P)",
-                                true,
-                                false,
-                            )
-                            .clicked()
-                            {
-                                self.print();
-                            }
-                            if widgets::icon_button(
-                                ui,
-                                Icon::Save,
-                                "Save without closing",
-                                !busy,
-                                false,
-                            )
-                            .clicked()
-                            {
-                                self.save(ctx, false);
                             }
                         }
                     });
@@ -4199,6 +4184,18 @@ fn close_x(ui: &mut egui::Ui, tip: &str) -> bool {
     ui.painter()
         .line_segment([c + Vec2::new(-d, d), c + Vec2::new(d, -d)], stroke);
     resp.clicked()
+}
+
+/// Thin vertical line between groups of buttons in the editor header.
+fn group_line(ui: &mut egui::Ui) {
+    ui.add_space(8.0);
+    let (r, _) = ui.allocate_exact_size(Vec2::new(1.0, 22.0), Sense::hover());
+    ui.painter().vline(
+        r.center().x,
+        r.y_range(),
+        Stroke::new(1.0_f32, theme::border()),
+    );
+    ui.add_space(8.0);
 }
 
 #[cfg(test)]
