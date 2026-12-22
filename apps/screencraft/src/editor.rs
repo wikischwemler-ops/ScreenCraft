@@ -720,7 +720,22 @@ impl Editor {
     }
 
     fn toolbar(&mut self, ctx: &egui::Context, result: &mut ShowResult) {
-        let compact = ctx.screen_rect().width() < 980.0;
+        // the header drops parts step by step so that nothing overlaps: first the
+        // name (its width counts), then the wide save button, then the zoom value
+        let width = ctx.screen_rect().width();
+        let name = self
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let title_width = ctx.fonts(|f| {
+            f.layout_no_wrap(format!("{name}  ●"), theme::strong(14.0), Color32::WHITE)
+                .size()
+                .x
+        });
+        let compact = width < title_width.max(80.0) + 920.0;
+        let narrow = width < 885.0;
+        let tiny = width < 765.0;
         egui::TopBottomPanel::top("editor-header")
             .exact_height(58.0)
             .frame(
@@ -731,11 +746,6 @@ impl Editor {
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    let name = self
-                        .path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
                     theme::gradient_rect(ui.painter(), r, 8.0, theme::accent(), theme::accent_2());
                     icons::paint_at(ui.painter(), r.center(), 18.0, Icon::Edit, Color32::WHITE);
@@ -819,17 +829,20 @@ impl Editor {
                     {
                         self.zoom = Some((zoom_now / 1.25).max(0.05));
                     }
-                    let (zr, zresp) = ui.allocate_exact_size(Vec2::new(54.0, 30.0), Sense::click());
-                    ui.painter().rect_filled(zr, theme::R_SM, theme::bg());
-                    ui.painter().text(
-                        zr.center(),
-                        egui::Align2::CENTER_CENTER,
-                        format!("{:.0} %", zoom_now * 100.0),
-                        theme::font(12.5),
-                        theme::text(),
-                    );
-                    if zresp.on_hover_text("Actual size").clicked() {
-                        self.zoom = Some(1.0);
+                    if !tiny {
+                        let (zr, zresp) =
+                            ui.allocate_exact_size(Vec2::new(54.0, 30.0), Sense::click());
+                        ui.painter().rect_filled(zr, theme::R_SM, theme::bg());
+                        ui.painter().text(
+                            zr.center(),
+                            egui::Align2::CENTER_CENTER,
+                            format!("{:.0} %", zoom_now * 100.0),
+                            theme::font(12.5),
+                            theme::text(),
+                        );
+                        if zresp.on_hover_text("Actual size").clicked() {
+                            self.zoom = Some(1.0);
+                        }
                     }
                     if widgets::icon_button(ui, Icon::ZoomIn, "Zoom in (Ctrl+scroll)", true, false)
                         .clicked()
@@ -888,18 +901,22 @@ impl Editor {
                         self.copy();
                     }
                     let label = if busy { "Saving …" } else { "Save & copy" };
-                    if widgets::button_sized(
-                        ui,
-                        Some(Icon::Check),
-                        label,
-                        Kind::Primary,
-                        !busy,
-                        true,
-                        160.0,
-                    )
-                    .on_hover_text("Save, copy to the clipboard and close (Ctrl+S)")
-                    .clicked()
-                    {
+                    let tip = "Save, copy to the clipboard and close (Ctrl+S)";
+                    let save = if narrow {
+                        widgets::icon_button(ui, Icon::Check, tip, !busy, !busy)
+                    } else {
+                        widgets::button_sized(
+                            ui,
+                            Some(Icon::Check),
+                            label,
+                            Kind::Primary,
+                            !busy,
+                            true,
+                            160.0,
+                        )
+                        .on_hover_text(tip)
+                    };
+                    if save.clicked() {
                         self.save(ctx, true);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
