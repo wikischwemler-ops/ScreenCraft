@@ -360,7 +360,8 @@ pub struct Editor {
     options_pos: Option<Pos2>,
     /// Designs flyout: tool and its icon rectangle.
     flyout: Option<(Tool, ERect)>,
-    /// Tool icon under the pointer and since when (opens its flyout after a moment).
+    /// Tool icon under the pointer and since when (opens its flyout after a moment);
+    /// infinite once the flyout has opened, so that it opens only once.
     hover_tool: Option<(Tool, f64)>,
     /// Double-click on a step circle: put the cursor into its number field.
     focus_number: bool,
@@ -991,7 +992,9 @@ impl Editor {
                                         if now - since >= HOVER_OPEN {
                                             rested = self.flyout.is_none_or(|(f, _)| f != *tool);
                                             self.hover_tool = Some((*tool, f64::INFINITY));
-                                        } else {
+                                        } else if since.is_finite() {
+                                            // not after it has opened: an endless wait
+                                            // is no valid duration and would panic
                                             ui.ctx().request_repaint_after(
                                                 std::time::Duration::from_secs_f64(
                                                     (HOVER_OPEN - (now - since)).max(0.01),
@@ -1141,7 +1144,7 @@ impl Editor {
                 };
                 Pos2::new(
                     x,
-                    r.top().clamp(canvas.top() + 8.0, canvas.bottom() - 200.0),
+                    within(r.top(), canvas.top() + 8.0, canvas.bottom() - 200.0),
                 )
             }
             None if self.options_open => Pos2::new(canvas.right() - w - 12.0, canvas.top() + 10.0),
@@ -1834,6 +1837,12 @@ impl Editor {
     }
 }
 
+/// Keeps `v` between the limits. Unlike `f32::clamp` it does not panic when the
+/// window is too small for them (`hi < lo`); the lower limit wins then.
+fn within(v: f32, lo: f32, hi: f32) -> f32 {
+    v.min(hi).max(lo)
+}
+
 /// Mapping between image pixels and screen points.
 #[derive(Clone, Copy)]
 struct View {
@@ -2039,7 +2048,11 @@ impl Editor {
         } else {
             r.max.y + 8.0
         };
-        let x = (r.center().x - 80.0).clamp(screen.min.x + 4.0, screen.max.x - 170.0);
+        let x = within(
+            r.center().x - 80.0,
+            screen.min.x + 4.0,
+            screen.max.x - 170.0,
+        );
         egui::Area::new(self.id.0.with("crop-buttons"))
             .order(egui::Order::Foreground)
             .fixed_pos(Pos2::new(x, y))
@@ -4230,3 +4243,7 @@ mod number_tests {
         assert_eq!(parse_step_label("1a", Numbering::Letters), None);
     }
 }
+
+#[cfg(test)]
+#[path = "editor_stress.rs"]
+mod stress;
