@@ -34,6 +34,15 @@ fn main() -> eframe::Result<()> {
         }
         return Ok(());
     }
+    // The program has no console: note the place of a crash in the local log.
+    std::panic::set_hook(Box::new(|info| {
+        sc_platform::hotkeys::diag(format_args!(
+            "crash in {}: {info}",
+            env!("CARGO_PKG_VERSION")
+        ));
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "{info}");
+    }));
     measure::init();
     sc_platform::enable_dpi_awareness();
 
