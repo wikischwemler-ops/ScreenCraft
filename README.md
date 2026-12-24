@@ -43,6 +43,7 @@ Select any object and its options open right next to it:
 - **Blur, pixelate, spotlight and magnifier** to hide details or draw attention.
 - **Design presets** for every tool: click a tool twice (or right-click it) and pick a look.
 - **Crop, undo and redo, zoom.** Ctrl+S saves and copies, Ctrl+P prints.
+- **Editor fits your screen:** it opens completely visible on displays from 13 to 27 inch and comes back into view after a display change.
 - **Browse your captures** without leaving the editor: the arrows next to the file name (or Alt+Left / Alt+Right) open the previous or next image.
 
 <p align="center">
