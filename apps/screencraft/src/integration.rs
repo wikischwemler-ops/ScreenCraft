@@ -90,10 +90,20 @@ pub fn setup(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> Integra
     std::thread::Builder::new()
         .name("screencraft-shortcut".into())
         .spawn(move || {
+            sc_platform::priority::set_current(sc_platform::priority::Priority::High);
+            let mut done = Instant::now();
             for (a, t0) in wrx {
                 if a == Action::Region {
-                    // freeze the screen as it is now, even if the app is busy
-                    crate::overlay::store_early();
+                    if t0 < done {
+                        // pressed again while the screen was being frozen: one is enough
+                        hotkeys::diag(format_args!("press while freezing, already on it"));
+                        continue;
+                    }
+                    if !crate::overlay::is_open() {
+                        // freeze the screen as it is now, even if the app is busy
+                        crate::overlay::store_early();
+                    }
+                    done = Instant::now();
                 }
                 let _ = tx2.send(Event::Hotkey(a, t0));
                 ctx2.request_repaint();

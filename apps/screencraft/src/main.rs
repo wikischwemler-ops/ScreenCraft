@@ -45,6 +45,7 @@ fn main() -> eframe::Result<()> {
     }));
     measure::init();
     sc_platform::enable_dpi_awareness();
+    sc_platform::priority::set_current(sc_platform::priority::Priority::Raised);
 
     // SCREENCRAFT_INSTANCE lets a test build run next to the installed app.
     let instance = std::env::var("SCREENCRAFT_INSTANCE").unwrap_or_else(|_| "ScreenCraft".into());
