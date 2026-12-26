@@ -80,6 +80,16 @@ impl AboutUi {
                     .inner_margin(26),
             )
             .show(ctx, |ui| {
+                // frame margins, the row with Copy info and Close, and some air
+                let max_h = (screen.height() - 140.0).max(120.0);
+                widgets::always_show_scroll_bar(ui);
+                egui::ScrollArea::vertical()
+                    .max_height(max_h)
+                    .min_scrolled_height(max_h)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                // room for the scroll bar beside the boxes
+                ui.set_max_width(ui.available_width() - 12.0);
                 ui.vertical_centered(|ui| {
                     ui.add(egui::Image::new(&logo).fit_to_exact_size(Vec2::splat(72.0)));
                     ui.add_space(10.0);
@@ -180,6 +190,7 @@ impl AboutUi {
                         LICENCES_URL,
                     );
                 });
+                    });
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
                     let label = if self.copied { "Copied" } else { "Copy info" };

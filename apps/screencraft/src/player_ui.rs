@@ -16,7 +16,7 @@ const ACCENT: Color32 = Color32::from_rgb(56, 152, 236);
 const BG: Color32 = Color32::from_rgb(38, 40, 46);
 const PANEL: Color32 = Color32::from_rgb(52, 55, 62);
 /// Controls below the picture.
-const CONTROLS_H: f32 = 178.0;
+const CONTROLS_H: f32 = 210.0;
 
 /// What the app has to do after a frame of the player.
 #[derive(Default)]
@@ -174,6 +174,19 @@ impl PlayerWindow {
         self.keys(ctx, pos);
         self.finish_job(&mut res);
 
+        self.layout(ctx, &mut res);
+
+        let busy = self.job.is_some();
+        let playing = self.player.as_ref().is_some_and(|p| p.is_playing());
+        if playing || busy || self.tex.is_none() {
+            ctx.request_repaint_after(Duration::from_millis(10));
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        }
+        res
+    }
+
+    fn layout(&mut self, ctx: &egui::Context, res: &mut PlayerResult) {
         egui::TopBottomPanel::bottom("player-controls")
             .exact_height(CONTROLS_H)
             .frame(
@@ -181,7 +194,7 @@ impl PlayerWindow {
                     .fill(BG)
                     .inner_margin(egui::Margin::symmetric(14, 8)),
             )
-            .show(ctx, |ui| self.controls(ui, &mut res));
+            .show(ctx, |ui| self.controls(ui, res));
         if self.subs_open {
             egui::SidePanel::right("player-subs")
                 .exact_width(400.0)
@@ -196,15 +209,6 @@ impl PlayerWindow {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(Color32::BLACK))
             .show(ctx, |ui| self.picture(ui));
-
-        let busy = self.job.is_some();
-        let playing = self.player.as_ref().is_some_and(|p| p.is_playing());
-        if playing || busy || self.tex.is_none() {
-            ctx.request_repaint_after(Duration::from_millis(10));
-        } else {
-            ctx.request_repaint_after(Duration::from_millis(200));
-        }
-        res
     }
 
     fn picture(&mut self, ui: &mut egui::Ui) {
@@ -396,10 +400,10 @@ impl PlayerWindow {
         let Some(p) = &self.player else { return };
         if step != 0.0 {
             if ctrl {
-                self.start = (self.start + step * 0.1).clamp(0.0, self.end - 0.1);
+                self.start = (self.start + step * 0.1).clamp(0.0, (self.end - 0.1).max(0.0));
                 p.seek(self.start);
             } else if shift {
-                self.end = (self.end + step * 0.1).clamp(self.start + 0.1, dur);
+                self.end = (self.end + step * 0.1).clamp((self.start + 0.1).min(dur), dur);
                 p.seek(self.end);
             } else {
                 p.seek((pos + step).clamp(0.0, dur));
@@ -421,11 +425,13 @@ impl PlayerWindow {
         ui.visuals_mut().widgets.inactive.bg_fill = PANEL;
         let pos = self.player.as_ref().map_or(0.0, |p| p.position());
         let playing = self.player.as_ref().is_some_and(|p| p.is_playing());
+        let narrow = ui.available_width() < 700.0;
+        let gap = if narrow { 2.0 } else { 12.0 };
         // first row: options
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.original, "Original size")
                 .on_hover_text("Show the video pixel for pixel instead of fitted to the window");
-            ui.add_space(12.0);
+            ui.add_space(gap);
             if ui
                 .add_enabled(self.job.is_none(), egui::Button::new("📷  Export picture"))
                 .on_hover_text("Save the picture shown now as PNG in the library")
@@ -433,7 +439,7 @@ impl PlayerWindow {
             {
                 self.export_picture(pos);
             }
-            ui.add_space(12.0);
+            ui.add_space(gap);
             let label = if self.subs.is_empty() {
                 "💬  Subtitles".to_string()
             } else {
@@ -448,7 +454,7 @@ impl PlayerWindow {
             {
                 self.subs_open = !self.subs_open;
             }
-            ui.add_space(12.0);
+            ui.add_space(gap);
             ui.add_enabled(
                 self.info.has_audio,
                 egui::Checkbox::new(&mut self.normalize, "Normalize sound"),
@@ -456,15 +462,6 @@ impl PlayerWindow {
             .on_hover_text(
                 "Make the sound as loud as possible without distortion when saving as MP4",
             );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{} × {} · {:.0} fps",
-                        self.info.width, self.info.height, self.info.fps
-                    ))
-                    .color(Color32::from_gray(150)),
-                );
-            });
         });
         // time
         ui.vertical_centered(|ui| {
@@ -477,19 +474,25 @@ impl PlayerWindow {
                 .font(FontId::monospace(14.0))
                 .strong(),
             );
+            // always there, so that the row does not come and go while trimming
+            let mut line = format!(
+                "{} × {} · {:.0} fps",
+                self.info.width, self.info.height, self.info.fps
+            );
             let sel = self.end - self.start;
             if sel + 0.01 < self.info.duration {
-                ui.label(
-                    egui::RichText::new(format!(
-                        "Selected {} – {} ({})",
-                        player::clock(self.start),
-                        player::clock(self.end),
-                        player::clock(sel)
-                    ))
-                    .font(theme::font(11.5))
-                    .color(Color32::from_gray(160)),
+                line += &format!(
+                    "   ·   Selected {} – {} ({})",
+                    player::clock(self.start),
+                    player::clock(self.end),
+                    player::clock(sel)
                 );
             }
+            ui.label(
+                egui::RichText::new(line)
+                    .font(theme::font(11.5))
+                    .color(Color32::from_gray(160)),
+            );
         });
         // timeline with play button
         let (row, _) =
@@ -550,39 +553,6 @@ impl PlayerWindow {
         // buttons
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            if let Some(job) = &self.job {
-                let v = job.progress.permille.load(Ordering::Relaxed) as f32 / 1000.0;
-                ui.add(
-                    egui::ProgressBar::new(v)
-                        .desired_width(260.0)
-                        .text(format!("{} … {:.0} %", job.label, v * 100.0)),
-                );
-                if ui.button("Cancel").clicked() {
-                    job.progress.cancel.store(true, Ordering::Relaxed);
-                }
-            } else if let Some((m, err)) = &self.message {
-                ui.label(egui::RichText::new(m).color(if *err {
-                    Color32::from_rgb(240, 110, 100)
-                } else {
-                    Color32::from_rgb(120, 210, 140)
-                }));
-                if let Some(p) = self.last_saved.clone().filter(|_| !*err) {
-                    if ui
-                        .button("📂  Show in folder")
-                        .on_hover_text("Open Explorer where the file was saved")
-                        .clicked()
-                    {
-                        if let Err(e) = crate::app::show_in_explorer(p) {
-                            self.message = Some((format!("Cannot open Explorer: {e}"), true));
-                        }
-                    }
-                }
-            } else {
-                ui.label(
-                    egui::RichText::new("Drag the blue markers to keep only a part")
-                        .color(Color32::from_gray(150)),
-                );
-            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let idle = self.job.is_none();
                 let big = |t: &str| egui::Button::new(egui::RichText::new(t).size(14.0)).min_size(Vec2::new(0.0, 32.0));
@@ -625,8 +595,69 @@ impl PlayerWindow {
                 {
                     self.save(true);
                 }
+                // what is left of the row belongs to the message
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    self.message_line(ui, narrow);
+                });
             });
         });
+    }
+
+    /// Progress, last message or hint in the room beside the save buttons.
+    fn message_line(&mut self, ui: &mut egui::Ui, narrow: bool) {
+        let room = ui.available_width();
+        if let Some(job) = &self.job {
+            let v = job.progress.permille.load(Ordering::Relaxed) as f32 / 1000.0;
+            ui.add(
+                egui::ProgressBar::new(v)
+                    .desired_width((room - 84.0).clamp(40.0, 260.0))
+                    .text(format!("{} … {:.0} %", job.label, v * 100.0)),
+            );
+            if ui.button("Cancel").clicked() {
+                job.progress.cancel.store(true, Ordering::Relaxed);
+            }
+        } else if let Some((m, err)) = self.message.clone() {
+            let saved = self.last_saved.clone().filter(|_| !err);
+            let button = match (&saved, narrow) {
+                (None, _) => 0.0,
+                (Some(_), true) => 52.0,
+                (Some(_), false) => 156.0,
+            };
+            ui.scope(|ui| {
+                ui.set_max_width((room - button).max(20.0));
+                let text = egui::RichText::new(&m).color(if err {
+                    Color32::from_rgb(240, 110, 100)
+                } else {
+                    Color32::from_rgb(120, 210, 140)
+                });
+                ui.add(egui::Label::new(text).truncate()).on_hover_text(&m);
+            });
+            if let Some(p) = saved {
+                let label = if narrow {
+                    "📂"
+                } else {
+                    "📂  Show in folder"
+                };
+                if ui
+                    .button(label)
+                    .on_hover_text("Open Explorer where the file was saved")
+                    .clicked()
+                {
+                    if let Err(e) = crate::app::show_in_explorer(p) {
+                        self.message = Some((format!("Cannot open Explorer: {e}"), true));
+                    }
+                }
+            }
+        } else {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new("Drag the blue markers to keep only a part")
+                        .size(if narrow { 12.0 } else { 14.0 })
+                        .color(Color32::from_gray(150)),
+                )
+                .wrap(),
+            );
+        }
     }
 
     fn timeline(&mut self, ui: &mut egui::Ui, track: ERect, pos: f64) {
@@ -722,6 +753,10 @@ impl PlayerWindow {
                 }
             });
         });
+        // low windows: the buttons scroll away with the list
+        let room = ui.available_height();
+        widgets::always_show_scroll_bar(ui);
+        egui::ScrollArea::vertical().id_salt("subtitle-panel").show(ui, |ui| {
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -798,7 +833,15 @@ impl PlayerWindow {
             Some(sec)
         };
         let dur = self.info.duration;
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        // too little room for a list of its own: the panel scrolls as one
+            let left = room - ui.min_rect().height() - 10.0;
+            let as_one = left < 240.0;
+        egui::ScrollArea::vertical()
+            .id_salt("subtitle-list")
+            .max_height(if as_one { f32::INFINITY } else { left })
+.min_scrolled_height(if as_one { 100_000.0 } else { 64.0 })
+            .show(ui, |ui| {
+            widgets::scrolled_page(ui, |ui| {
             for (i, c) in self.subs.iter_mut().enumerate() {
                 let selected = self.sub_sel == Some(i);
                 let frame = egui::Frame::NONE
@@ -827,7 +870,7 @@ impl PlayerWindow {
                                 &mut c.start,
                                 0.0..=dur,
                                 0.1,
-                                96.0,
+                                116.0,
                                 &|v| fmt(v, 0..=0),
                                 &parse,
                             )
@@ -839,7 +882,7 @@ impl PlayerWindow {
                                 &mut c.end,
                                 0.0..=dur,
                                 0.1,
-                                96.0,
+                                116.0,
                                 &|v| fmt(v, 0..=0),
                                 &parse,
                             )
@@ -921,6 +964,8 @@ impl PlayerWindow {
                 }
                 ui.add_space(4.0);
             }
+            });
+        });
         });
         if changed {
             for c in &mut self.subs {
@@ -1030,3 +1075,7 @@ fn crisp_dark(ui: &mut egui::Ui) {
         font.size = font.size.max(14.5);
     }
 }
+
+#[cfg(test)]
+#[path = "player_layout_test.rs"]
+mod layout_test;

@@ -4,11 +4,12 @@
 mod about_ui;
 mod app;
 mod editor;
-mod editor_place;
 mod icon;
 mod icons;
 mod integration;
 mod jobs;
+#[cfg(test)]
+mod layout_audit;
 mod measure;
 mod overlay;
 mod player_ui;
