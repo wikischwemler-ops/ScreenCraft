@@ -5,7 +5,7 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
-cargo build --release -p screencraft -p exe-stamp
+cargo build --release -p screencraft -p screencraft-mcp -p exe-stamp
 if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
 
 New-Item -ItemType Directory -Force target\installer | Out-Null
@@ -29,4 +29,10 @@ $iscc = @($env:ISCC, "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:
 if (-not $iscc) { throw 'Inno Setup 6 (ISCC.exe) not found; specify the path in $env:ISCC' }
 & $iscc "/DAppVersion=$version" packaging\screencraft.iss
 if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
+
+# Files of a release: setup, MCP server and the checksums the updater compares with
+Copy-Item target\release\screencraft-mcp.exe target\installer
+$files = "ScreenCraft-Setup-$version.exe", 'screencraft-mcp.exe'
+$sums = $files | ForEach-Object { "$((Get-FileHash "target\installer\$_" -Algorithm SHA256).Hash.ToLower())  $_`n" }
+[IO.File]::WriteAllText("$root\target\installer\SHA256SUMS.txt", -join $sums)
 Get-ChildItem target\installer\*.exe | ForEach-Object { "$($_.Name)  $([math]::Round($_.Length/1MB,1)) MB" }

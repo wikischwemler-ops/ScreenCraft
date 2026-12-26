@@ -88,7 +88,7 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 
 `screencraft-mcp.exe` lets AI assistants take captures and work in your library through the [Model Context Protocol](https://modelcontextprotocol.io). It is a single file and uses the storage folder from the ScreenCraft settings.
 
-Download it from the [releases](https://github.com/wikischwemler-ops/ScreenCraft/releases) ("ScreenCraft MCP"), put it into a folder of your choice and add it once.
+Download it from the [releases](https://github.com/wikischwemler-ops/ScreenCraft/releases/latest), put it into a folder of your choice and add it once.
 
 The server works with every AI program that supports MCP over stdio. Most take this entry in their MCP configuration:
 

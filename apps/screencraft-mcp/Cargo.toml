@@ -1,7 +1,7 @@
 [package]
 name = "screencraft-mcp"
 description = "MCP server: lets AI assistants take, view and annotate captures"
-version = "1.0.0" # released apart from the application
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
