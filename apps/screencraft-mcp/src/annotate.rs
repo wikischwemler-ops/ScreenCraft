@@ -24,7 +24,7 @@ pub fn schema() -> Value {
             "tail_y": {"type": "number"},
             "number": {"type": "integer", "description": "Only step. Default: the next one."},
             "color": {"type": "string", "description": "#rrggbb. Default red, yellow for highlight and marker."},
-            "fill": {"type": "string", "description": "#rrggbb inside rectangle and ellipse, or behind a text. Default none; behind text white or black."},
+            "fill": {"type": "string", "description": "#rrggbb inside rectangle and ellipse, or behind a text. Default none; a text then stands in white or black on a box in its colour."},
             "width": {"type": "number", "description": "Line width in pixels, 1 to 100. Default: fits the image."}
         },
         "required": ["type"]
