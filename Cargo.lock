@@ -3003,6 +3003,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "screencraft-mcp"
+version = "1.0.0"
+dependencies = [
+ "chrono",
+ "image",
+ "sc-core",
+ "sc-platform",
+ "serde_json",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -33,6 +33,7 @@ ScreenCraft/
 │   ├── capture         List screens, capture rectangle, mouse pointer
 │   ├── windows_list    Visible windows in Z order
 │   └── instance        Single instance and signal to the first instance
+├── apps/screencraft-mcp  MCP server for AI assistants (JSON-RPC over stdin and stdout)
 └── apps/screencraft    User interface (eframe/egui)
     ├── main            Startup, single instance, windows
     ├── app             State, event loop, actions
@@ -42,7 +43,7 @@ ScreenCraft/
     └── editor_ui       Editor
 ```
 
-Dependencies only point downwards: `apps/screencraft` → `sc-platform`, `sc-core`. `sc-core` knows neither egui nor the Windows API and can therefore be fully covered by unit tests.
+Dependencies only point downwards: `apps/screencraft`, `apps/screencraft-mcp` → `sc-platform`, `sc-core`. `sc-core` knows neither egui nor the Windows API and can therefore be fully covered by unit tests.
 
 ## Data flow of a capture
 
@@ -128,3 +129,6 @@ No window at startup or after a capture. The main window is created anew when op
 
 ### ADR-12 Version information without a resource compiler
 Neither `windres` nor `rc.exe` is available. `tools/exe-stamp` (crate `editpe`, BSD-2-Clause) writes the icon and version information into the EXE after the build. `tools/build_installer.ps1` calls it.
+
+### ADR-13 MCP server as a program of its own
+AI assistants reach ScreenCraft through `apps/screencraft-mcp`, a small program that the AI client starts itself and that talks over standard input and output. It uses `sc-core` and `sc-platform` directly, so it works while the application is closed, opens no network port and needs no change in the application. The protocol part is about 200 lines of own code instead of a further dependency. Rules: renaming and deleting only inside the library, deleting only into the Recycle Bin, images outside the library are never changed, converting never replaces a file. It has its own version number and is released apart from the application.

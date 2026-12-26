@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/sc-core", "crates/sc-platform", "apps/screencraft", "tools/exe-stamp"]
+members = ["crates/sc-core", "crates/sc-platform", "apps/screencraft", "apps/screencraft-mcp", "tools/exe-stamp"]
 
 [workspace.package]
 version = "0.6.16"

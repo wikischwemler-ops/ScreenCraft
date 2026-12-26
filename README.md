@@ -84,6 +84,32 @@ Click **Record video** in the main window, choose *Record video …* in the tray
   <img src="docs/images/library-selection.png" alt="Library with several captures selected and the action bar" width="900">
 </p>
 
+## AI assistants (MCP)
+
+`screencraft-mcp.exe` lets AI assistants such as Claude take captures and work in your library through the [Model Context Protocol](https://modelcontextprotocol.io). It is a single file and uses the storage folder from the ScreenCraft settings.
+
+Download it from the [releases](https://github.com/wikischwemler-ops/ScreenCraft/releases) ("MCP server"), put it into a folder of your choice and add it once:
+
+```
+claude mcp add --scope user screencraft -- "C:\Tools\screencraft-mcp.exe"
+```
+
+For Claude Desktop: Settings, Developer, Edit Config:
+
+```json
+{ "mcpServers": { "screencraft": { "command": "C:\\Tools\\screencraft-mcp.exe" } } }
+```
+
+| Tool | What it does |
+|---|---|
+| `list_screens`, `capture` | Shows monitors and windows; captures a monitor, a window or an area |
+| `list_captures`, `view_image` | Finds captures and looks at them |
+| `annotate` | Arrows, boxes, text, steps, pixelate, spotlight, crop and more; stays editable in ScreenCraft |
+| `convert_image`, `read_qr` | Saves a copy in another format; reads QR codes |
+| `rename_capture`, `delete_capture` | Only inside the library; deleting moves to the recycle bin |
+
+What the assistant captures or views goes to the provider of the AI. After hiding something with pixelate or blur, the original stays in the hidden folder `.screencraft` beside the image, as it does in the editor.
+
 ## How it works
 
 1. **Install** with the installer. ScreenCraft starts in the tray.
