@@ -4,6 +4,7 @@
 mod about_ui;
 mod app;
 mod editor;
+mod editor_place;
 mod icon;
 mod icons;
 mod integration;
