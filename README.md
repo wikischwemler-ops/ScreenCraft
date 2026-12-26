@@ -86,19 +86,25 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 
 ## AI assistants (MCP)
 
-`screencraft-mcp.exe` lets AI assistants such as Claude take captures and work in your library through the [Model Context Protocol](https://modelcontextprotocol.io). It is a single file and uses the storage folder from the ScreenCraft settings.
+`screencraft-mcp.exe` lets AI assistants take captures and work in your library through the [Model Context Protocol](https://modelcontextprotocol.io). It is a single file and uses the storage folder from the ScreenCraft settings.
 
-Download it from the [releases](https://github.com/wikischwemler-ops/ScreenCraft/releases) ("MCP server"), put it into a folder of your choice and add it once:
+Download it from the [releases](https://github.com/wikischwemler-ops/ScreenCraft/releases) ("ScreenCraft MCP"), put it into a folder of your choice and add it once.
 
-```
-claude mcp add --scope user screencraft -- "C:\Tools\screencraft-mcp.exe"
-```
-
-For Claude Desktop: Settings, Developer, Edit Config:
+The server works with every AI program that supports MCP over stdio. Most take this entry in their MCP configuration:
 
 ```json
-{ "mcpServers": { "screencraft": { "command": "C:\\Tools\\screencraft-mcp.exe" } } }
+{"mcpServers": {"screencraft": {"command": "C:\\Tools\\screencraft-mcp.exe"}}}
 ```
+
+| Program | Where to add it |
+|---|---|
+| Claude Desktop | Settings, Developer, Edit Config |
+| Gemini CLI | `%USERPROFILE%\.gemini\settings.json` |
+| GitHub Copilot | `%USERPROFILE%\.copilot\mcp-config.json`, the entry also needs `"type": "stdio", "tools": ["*"]` |
+| ChatGPT, Codex | `codex mcp add screencraft -- "C:\Tools\screencraft-mcp.exe"` |
+| Claude Code | `claude mcp add --scope user screencraft -- "C:\Tools\screencraft-mcp.exe"` |
+
+Other programs: add an MCP server of type "stdio" with the same command.
 
 | Tool | What it does |
 |---|---|
