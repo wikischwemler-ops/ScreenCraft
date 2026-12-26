@@ -4,6 +4,11 @@
 //! (Snipping Tool) or another program intercepts it. The hook sees every key
 //! first, triggers the action and swallows the key so that no second program
 //! reacts.
+//!
+//! Windows does not show the hook any key while a program with administrator
+//! rights is in front (Task Manager, setup programs). The same shortcuts are
+//! therefore also registered with `RegisterHotKey`, which still works then. When
+//! the hook sees the key it swallows it, so only one of the two answers.
 
 /// A shortcut made of modifiers and a virtual key code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,18 +40,21 @@ pub use imp::{diag, install, set_bindings, start_recording, stop_recording, take
 #[cfg(windows)]
 mod imp {
     use super::Binding;
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Mutex;
     use windows::Win32::{
-        Foundation::{LPARAM, LRESULT, WPARAM},
-        System::LibraryLoader::GetModuleHandleW,
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
         UI::{
             Input::KeyboardAndMouse::{
-                keybd_event, GetAsyncKeyState, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
+                keybd_event, GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS,
+                KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
+                MOD_WIN,
             },
             WindowsAndMessaging::{
-                CallNextHookEx, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, HHOOK,
-                KBDLLHOOKSTRUCT, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
-                WM_TIMER,
+                CallNextHookEx, PostThreadMessageW, SetTimer, SetWindowsHookExW,
+                UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY,
+                WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
             },
         },
     };
@@ -76,6 +84,160 @@ mod imp {
                 st.bindings = bindings;
                 st.held = None;
             }
+        }
+        // registered shortcuts belong to the hook thread
+        let id = THREAD.load(Ordering::SeqCst);
+        if id != 0 {
+            // SAFETY: posting a message to a thread of this process.
+            unsafe {
+                let _ = PostThreadMessageW(id, MSG_REGISTER, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+
+    /// Thread that owns the hook and the registered shortcuts, 0 before it runs.
+    static THREAD: AtomicU32 = AtomicU32::new(0);
+    /// Asks that thread to register the shortcuts again.
+    const MSG_REGISTER: u32 = WM_APP + 1;
+
+    /// Shortcuts registered with Windows, for keys the hook does not get to see.
+    #[derive(Default)]
+    struct Registered {
+        /// The id is the place in the list; `false`: another program has it.
+        list: Vec<(Binding, bool)>,
+    }
+
+    impl Registered {
+        fn renew(&mut self) {
+            // SAFETY: only ids of this thread are given back.
+            unsafe {
+                for (i, (_, ok)) in self.list.iter().enumerate() {
+                    if *ok {
+                        let _ = UnregisterHotKey(HWND::default(), i as i32);
+                    }
+                }
+            }
+            let bindings = STATE
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().map(|s| s.bindings.clone()))
+                .unwrap_or_default();
+            self.list = bindings.into_iter().map(|b| (b, false)).collect();
+            self.complete();
+            for (b, ok) in &self.list {
+                if !ok {
+                    diag(format_args!(
+                        "shortcut {} vk={:#04x} not free for registering, hook only",
+                        b.id, b.vk
+                    ));
+                }
+            }
+        }
+
+        /// Tries the shortcuts another program had, e.g. the previous version that
+        /// was just closing.
+        fn complete(&mut self) {
+            for (i, (b, ok)) in self.list.iter_mut().enumerate() {
+                if !*ok {
+                    // SAFETY: registers for this thread, no window needed.
+                    *ok = unsafe {
+                        RegisterHotKey(HWND::default(), i as i32, modifiers(b), u32::from(b.vk))
+                    }
+                    .is_ok();
+                }
+            }
+        }
+    }
+
+    fn modifiers(b: &Binding) -> HOT_KEY_MODIFIERS {
+        let mut m = MOD_NOREPEAT;
+        for (on, v) in [
+            (b.ctrl, MOD_CONTROL),
+            (b.alt, MOD_ALT),
+            (b.shift, MOD_SHIFT),
+            (b.win, MOD_WIN),
+        ] {
+            if on {
+                m |= v;
+            }
+        }
+        m
+    }
+
+    /// A registered shortcut arrived, so the hook did not take the key.
+    fn on_registered(b: Binding) {
+        let cb = STATE
+            .lock()
+            .ok()
+            .and_then(|mut g| g.as_mut().and_then(|st| accept(st, b)));
+        if let Some(cb) = cb {
+            diag(format_args!(
+                "registered shortcut vk={:#04x} hit=Some({}), hook did not see it (admin program in front: {})",
+                b.vk,
+                b.id,
+                foreground_is_elevated()
+            ));
+            cb(b.id);
+        }
+    }
+
+    /// Whether a registered shortcut counts. The press is noted like one the hook
+    /// saw: once capture mode has the focus, the hook gets the key-up, which must
+    /// not count as another press.
+    fn accept(st: &mut State, b: Binding) -> Option<Callback> {
+        let now = std::time::Instant::now();
+        let vk = u32::from(b.vk);
+        let known = st
+            .held
+            .is_some_and(|(k, t)| k == vk && now.duration_since(t) < REPEAT_GAP);
+        if st.recording || known {
+            return None;
+        }
+        st.held = Some((vk, now));
+        st.last_down = Some((vk, now));
+        Some(st.callback.clone())
+    }
+
+    /// The active window belongs to a program with administrator rights, or to one
+    /// whose rights this program may not read.
+    fn foreground_is_elevated() -> bool {
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::Security::{
+            GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+        };
+        use windows::Win32::System::Threading::{
+            OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowThreadProcessId,
+        };
+        // SAFETY: queries only; both handles are closed.
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.0.is_null() {
+                return false;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+                return true;
+            };
+            let mut token = HANDLE::default();
+            let mut e = TOKEN_ELEVATION::default();
+            let mut n = 0u32;
+            let read = OpenProcessToken(process, TOKEN_QUERY, &mut token).and_then(|()| {
+                let r = GetTokenInformation(
+                    token,
+                    TokenElevation,
+                    Some((&mut e as *mut TOKEN_ELEVATION).cast()),
+                    std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+                    &mut n,
+                );
+                let _ = CloseHandle(token);
+                r
+            });
+            let _ = CloseHandle(process);
+            read.is_err() || e.TokenIsElevated != 0
         }
     }
 
@@ -299,6 +461,8 @@ mod imp {
         std::thread::Builder::new()
             .name("screencraft-hotkeys".into())
             .spawn(move || {
+                // Windows drops hooks that answer late, also on a busy PC
+                crate::priority::set_current(crate::priority::Priority::Critical);
                 // SAFETY: the hook procedure is a static function; module handle of the process.
                 let hook_now = || unsafe {
                     GetModuleHandleW(None)
@@ -319,8 +483,22 @@ mod imp {
                 // timer re-installs the hook (new one first, then the old one is removed).
                 unsafe {
                     let _ = SetTimer(None, 0, REHOOK_MS, None);
+                    let mut registered = Registered::default();
+                    THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
+                    registered.renew();
                     while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                        if msg.message == WM_HOTKEY {
+                            if let Some((b, _)) = registered.list.get(msg.wParam.0) {
+                                on_registered(*b);
+                            }
+                            continue;
+                        }
+                        if msg.message == MSG_REGISTER {
+                            registered.renew();
+                            continue;
+                        }
                         if msg.message == WM_TIMER {
+                            registered.complete();
                             match hook_now() {
                                 Ok(h) => {
                                     let _ = UnhookWindowsHookEx(hook);
@@ -340,9 +518,77 @@ mod imp {
             Err(_) => anyhow::bail!("hotkey thread ended"),
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn print_key() -> Binding {
+            Binding {
+                ctrl: false,
+                alt: false,
+                shift: false,
+                win: false,
+                vk: 0x2C,
+                id: 0,
+            }
+        }
+
+        fn state() -> State {
+            State {
+                bindings: vec![print_key()],
+                callback: std::sync::Arc::new(|_| {}),
+                held: None,
+                last_down: None,
+                recording: false,
+                recorded: None,
+            }
+        }
+
+        #[test]
+        fn registered_shortcut_counts_once() {
+            let mut st = state();
+            assert!(accept(&mut st, print_key()).is_some());
+            // noted as held, so the hook takes the key-up as its end, not as a new press
+            assert_eq!(st.held.map(|h| h.0), Some(0x2C));
+            assert_eq!(st.last_down.map(|h| h.0), Some(0x2C));
+            assert!(accept(&mut st, print_key()).is_none());
+        }
+
+        #[test]
+        fn press_the_hook_took_does_not_count_again() {
+            let mut st = state();
+            st.held = Some((0x2C, std::time::Instant::now()));
+            assert!(accept(&mut st, print_key()).is_none());
+        }
+
+        #[test]
+        fn lost_key_up_does_not_block_the_next_press() {
+            let mut st = state();
+            let old = std::time::Instant::now().checked_sub(REPEAT_GAP * 2);
+            st.held = old.map(|t| (0x2C, t));
+            assert!(accept(&mut st, print_key()).is_some());
+        }
+
+        #[test]
+        fn nothing_fires_while_a_shortcut_is_recorded() {
+            let mut st = state();
+            st.recording = true;
+            assert!(accept(&mut st, print_key()).is_none());
+        }
+
+        #[test]
+        fn modifiers_of_a_shortcut() {
+            let b = Binding {
+                ctrl: true,
+                shift: true,
+                ..print_key()
+            };
+            assert_eq!(modifiers(&b), MOD_NOREPEAT | MOD_CONTROL | MOD_SHIFT);
+        }
+    }
 }
 
-/// Virtual key code for a key from the configuration.
 /// Key from a virtual key code (inverse of [`vk_for`]); `None` for unsupported keys.
 pub fn key_for_vk(vk: u16) -> Option<sc_core::config::Key> {
     use sc_core::config::Key;
@@ -361,6 +607,7 @@ pub fn key_for_vk(vk: u16) -> Option<sc_core::config::Key> {
     })
 }
 
+/// Virtual key code for a key from the configuration.
 pub fn vk_for(key: sc_core::config::Key) -> u16 {
     use sc_core::config::Key;
     match key {

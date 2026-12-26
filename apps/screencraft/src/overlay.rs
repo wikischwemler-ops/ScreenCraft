@@ -15,9 +15,26 @@ use crate::measure;
 use anyhow::Result;
 use image::RgbaImage;
 use sc_core::geometry::{color_hex, Rect};
-use sc_platform::windows_list::{window_map, WindowMap};
+use sc_platform::windows_list::{window_map_within, WindowMap};
 use sc_platform::{capture_rect_pair, Monitor};
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+/// Capture mode opens after this time even if not every window is known yet. Where
+/// one is missing, the window list and a dragged frame still work.
+const MAP_BUDGET: Duration = Duration::from_millis(200);
+
+/// How often capture mode tries to get the keyboard, and the pause between.
+const FOCUS_TRIES: u32 = 4;
+const FOCUS_PAUSE: Duration = Duration::from_millis(250);
+
+/// Capture mode is on screen (read by the shortcut thread).
+static OPEN: AtomicBool = AtomicBool::new(false);
+
+/// True while capture mode is on screen: a new still image would show it.
+pub fn is_open() -> bool {
+    OPEN.load(Ordering::SeqCst)
+}
 
 /// The frozen desktop: screen image, monitors and windows at one moment.
 pub struct Snapshot {
@@ -31,14 +48,24 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn take() -> Result<Self> {
+        let start = Instant::now();
         let monitors = sc_platform::monitors();
         let desk = desktop_bounds(&monitors);
         let cursor = sc_platform::cursor_pos();
-        let (plain, with_cursor) = capture_rect_pair(desk)?;
-        // right after the image, while menus and pop-ups are still open
-        let t = Instant::now();
-        let windows = window_map(desk);
-        measure::record("window_map_ms", t.elapsed().as_secs_f64() * 1000.0);
+        // both at once: menus and pop-ups are still open, and nobody waits twice
+        let (image, image_ms, (windows, complete)) = std::thread::scope(|sc| {
+            let map = sc.spawn(|| window_map_within(desk, MAP_BUDGET));
+            let image = capture_rect_pair(desk);
+            let image_ms = start.elapsed().as_millis();
+            (image, image_ms, map.join().unwrap_or_default())
+        });
+        let (plain, with_cursor) = image?;
+        measure::record("screen_frozen_ms", start.elapsed().as_secs_f64() * 1000.0);
+        sc_platform::hotkeys::diag(format_args!(
+            "screen frozen: image {image_ms} ms, with windows {} ms{}",
+            start.elapsed().as_millis(),
+            if complete { "" } else { " (time was up)" }
+        ));
         Ok(Self {
             monitors,
             desk,
@@ -104,13 +131,17 @@ pub struct Overlay {
     desk: Rect,
     active: bool,
     focus_pending: bool,
+    /// Next check whether capture mode got the keyboard, and checks left.
+    focus_check: Option<(Instant, u32)>,
     /// Clicks taken from windows that lie above the overlay (Windows error boxes).
     clicks: Vec<sc_platform::mouse_guard::Click>,
     plain: RgbaImage,
     with_cursor: RgbaImage,
     include_cursor: bool,
-    tex_plain: Option<egui::TextureHandle>,
-    tex_cursor: Option<egui::TextureHandle>,
+    /// Still image on the graphics card without and with the mouse pointer.
+    tex: [Option<egui::TextureHandle>; 2],
+    /// Which of the two show the current still image (sent when first needed).
+    tex_ready: [bool; 2],
     windows: WindowMap,
     /// Start point of a frame in desktop coordinates and the window that started it.
     drag: Option<((i32, i32), usize)>,
@@ -130,12 +161,13 @@ impl Overlay {
             desk: Rect::new(0, 0, 1, 1),
             active: false,
             focus_pending: false,
+            focus_check: None,
             clicks: Vec::new(),
             plain: RgbaImage::new(1, 1),
             with_cursor: RgbaImage::new(1, 1),
             include_cursor: false,
-            tex_plain: None,
-            tex_cursor: None,
+            tex: [None, None],
+            tex_ready: [false; 2],
             windows: WindowMap::default(),
             drag: None,
             cursor: None,
@@ -169,7 +201,18 @@ impl Overlay {
 
     /// Ends a capture mode that got stuck.
     pub fn cancel(&mut self) {
+        self.close();
+    }
+
+    /// The shortcut was pressed again: bring the open capture mode to the user.
+    pub fn refocus(&mut self, ctx: &egui::Context) {
+        self.focus_pending = true;
+        ctx.request_repaint();
+    }
+
+    fn close(&mut self) {
         self.active = false;
+        OPEN.store(false, Ordering::SeqCst);
         sc_platform::mouse_guard::stop();
         self.drag = None;
     }
@@ -189,18 +232,7 @@ impl Overlay {
             None => Snapshot::take()?,
         };
         measure::record("screen_capture_ms", t.elapsed().as_secs_f64() * 1000.0);
-        let upload = |slot: &mut Option<egui::TextureHandle>, name: &str, img: &RgbaImage| {
-            let ci = egui::ColorImage::from_rgba_unmultiplied(
-                [img.width() as usize, img.height() as usize],
-                img.as_raw(),
-            );
-            match slot {
-                Some(tex) => tex.set(ci, egui::TextureOptions::NEAREST),
-                None => *slot = Some(ctx.load_texture(name, ci, egui::TextureOptions::NEAREST)),
-            }
-        };
-        upload(&mut self.tex_plain, "overlay-plain", &plain);
-        upload(&mut self.tex_cursor, "overlay-cursor", &with_cursor);
+        self.tex_ready = [false; 2];
         self.cursor = Some(cursor);
         self.monitors = monitors;
         self.desk = desk;
@@ -213,6 +245,7 @@ impl Overlay {
         self.t0 = t0;
         self.logged = false;
         self.active = true;
+        OPEN.store(true, Ordering::SeqCst);
         self.focus_pending = true;
         sc_platform::mouse_guard::start();
         ctx.request_repaint();
@@ -224,6 +257,7 @@ impl Overlay {
         let count = self.monitors.len().max(self.created).max(1);
         self.created = count;
         let mut outcome = OverlayOutcome::Running;
+        self.check_focus();
         if self.active {
             self.clicks = sc_platform::mouse_guard::take();
         }
@@ -267,6 +301,9 @@ impl Overlay {
                     self.focus_pending = false;
                     sc_platform::style::style_own_windows(crate::theme::is_dark());
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    if self.focus_check.is_none() {
+                        self.focus_check = Some((Instant::now() + FOCUS_PAUSE, FOCUS_TRIES));
+                    }
                 }
                 self.ui(ctx, i)
             });
@@ -275,14 +312,59 @@ impl Overlay {
             }
         }
         if !matches!(outcome, OverlayOutcome::Running) {
-            self.active = false;
-            sc_platform::mouse_guard::stop();
-            self.drag = None;
+            self.close();
             ctx.request_repaint();
         } else if self.active {
             ctx.request_repaint();
         }
         outcome
+    }
+
+    /// A program that hangs or runs as administrator may keep the keyboard at first.
+    /// The mouse works in any case, Escape and the other keys only with the focus.
+    fn check_focus(&mut self) {
+        let Some((at, left)) = self.focus_check.filter(|_| self.active) else {
+            self.focus_check = None;
+            return;
+        };
+        if Instant::now() < at {
+            return;
+        }
+        if !sc_platform::foreground_is_foreign() {
+            self.focus_check = None;
+        } else if left == 0 {
+            sc_platform::hotkeys::diag(format_args!("capture mode open without the keyboard"));
+            self.focus_check = None;
+        } else {
+            self.focus_pending = true;
+            self.focus_check = Some((Instant::now() + FOCUS_PAUSE, left - 1));
+        }
+    }
+
+    /// The still image on the graphics card; only the one shown is sent there.
+    fn texture(&mut self, ctx: &egui::Context, with_cursor: bool) -> Option<egui::TextureHandle> {
+        let n = usize::from(with_cursor);
+        if !self.tex_ready[n] {
+            let img = if with_cursor {
+                &self.with_cursor
+            } else {
+                &self.plain
+            };
+            // every pixel is opaque, so nothing has to be multiplied
+            let ci = egui::ColorImage::from_rgba_premultiplied(
+                [img.width() as usize, img.height() as usize],
+                img.as_raw(),
+            );
+            match &mut self.tex[n] {
+                Some(tex) => tex.set(ci, egui::TextureOptions::NEAREST),
+                slot => {
+                    let name = ["overlay-plain", "overlay-cursor"][n];
+                    *slot = Some(ctx.load_texture(name, ci, egui::TextureOptions::NEAREST));
+                }
+            }
+            self.tex_ready[n] = true;
+        }
+        self.tex[n].clone()
     }
 
     fn image(&self) -> &RgbaImage {
@@ -324,6 +406,10 @@ impl Overlay {
                 "hotkey_to_selection_frame_ms",
                 self.t0.elapsed().as_secs_f64() * 1000.0,
             );
+            sc_platform::hotkeys::diag(format_args!(
+                "capture mode shown {} ms after the press",
+                self.t0.elapsed().as_millis()
+            ));
         }
         if ctx.input(|i| i.viewport().close_requested()) {
             return OverlayOutcome::Cancelled;
@@ -426,11 +512,7 @@ impl Overlay {
                     }
                 }
 
-                let Some(tex) = (if self.include_cursor {
-                    self.tex_cursor.clone()
-                } else {
-                    self.tex_plain.clone()
-                }) else {
+                let Some(tex) = self.texture(ctx, self.include_cursor) else {
                     outcome = OverlayOutcome::Cancelled;
                     return;
                 };
@@ -573,7 +655,7 @@ impl Overlay {
         use crate::video_setup::{BarAction, Setup};
         let mut outcome = OverlayOutcome::Running;
         let desk = self.desk;
-        let Some(tex) = self.tex_plain.clone() else {
+        let Some(tex) = self.texture(ctx, false) else {
             return OverlayOutcome::Cancelled;
         };
         let (esc, secondary) = ctx.input(|i| {

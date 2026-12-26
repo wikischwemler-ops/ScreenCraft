@@ -85,6 +85,38 @@ Click **Record video** in the main window, choose *Record video …* in the tray
   <img src="docs/images/library-selection.png" alt="Library with several captures selected and the action bar" width="900">
 </p>
 
+## AI assistants (MCP)
+
+`screencraft-mcp.exe` lets AI assistants take captures and work in your library through the [Model Context Protocol](https://modelcontextprotocol.io). It is a single file and uses the storage folder from the ScreenCraft settings.
+
+Download it from the [releases](https://github.com/wikischwemler-ops/ScreenCraft/releases/latest), put it into a folder of your choice and add it once.
+
+The server works with every AI program that supports MCP over stdio. Most take this entry in their MCP configuration:
+
+```json
+{"mcpServers": {"screencraft": {"command": "C:\\Tools\\screencraft-mcp.exe"}}}
+```
+
+| Program | Where to add it |
+|---|---|
+| Claude Desktop | Settings, Developer, Edit Config |
+| Gemini CLI | `%USERPROFILE%\.gemini\settings.json` |
+| GitHub Copilot | `%USERPROFILE%\.copilot\mcp-config.json`, the entry also needs `"type": "stdio", "tools": ["*"]` |
+| ChatGPT, Codex | `codex mcp add screencraft -- "C:\Tools\screencraft-mcp.exe"` |
+| Claude Code | `claude mcp add --scope user screencraft -- "C:\Tools\screencraft-mcp.exe"` |
+
+Other programs: add an MCP server of type "stdio" with the same command.
+
+| Tool | What it does |
+|---|---|
+| `list_screens`, `capture` | Shows monitors and windows; captures a monitor, a window or an area |
+| `list_captures`, `view_image` | Finds captures and looks at them |
+| `annotate` | Arrows, boxes, text, steps, pixelate, spotlight, crop and more; stays editable in ScreenCraft |
+| `convert_image`, `read_qr` | Saves a copy in another format; reads QR codes |
+| `rename_capture`, `delete_capture` | Only inside the library; deleting moves to the recycle bin |
+
+What the assistant captures or views goes to the provider of the AI. After hiding something with pixelate or blur, the original stays in the hidden folder `.screencraft` beside the image, as it does in the editor.
+
 ## How it works
 
 1. **Install** with the installer. ScreenCraft starts in the tray.

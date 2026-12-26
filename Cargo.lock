@@ -956,7 +956,7 @@ dependencies = [
 
 [[package]]
 name = "exe-stamp"
-version = "0.6.15"
+version = "0.6.17"
 dependencies = [
  "anyhow",
  "editpe",
@@ -2944,7 +2944,7 @@ dependencies = [
 
 [[package]]
 name = "sc-core"
-version = "0.6.15"
+version = "0.6.17"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -2964,7 +2964,7 @@ dependencies = [
 
 [[package]]
 name = "sc-platform"
-version = "0.6.15"
+version = "0.6.17"
 dependencies = [
  "anyhow",
  "image",
@@ -2986,7 +2986,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "screencraft"
-version = "0.6.15"
+version = "0.6.17"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3000,6 +3000,17 @@ dependencies = [
  "serde",
  "serde_json",
  "tray-icon",
+]
+
+[[package]]
+name = "screencraft-mcp"
+version = "0.6.17"
+dependencies = [
+ "chrono",
+ "image",
+ "sc-core",
+ "sc-platform",
+ "serde_json",
 ]
 
 [[package]]

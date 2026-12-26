@@ -177,8 +177,8 @@ impl ScreenCraftApp {
             }
             match ev {
                 Event::TrayClick => self.show_main(),
-                Event::Hotkey(Action::VideoRegion, t0) => self.start(Pending::VideoRegion, t0),
-                Event::Hotkey(Action::VideoScreen, t0) => self.start(Pending::VideoScreen, t0),
+                Event::Hotkey(Action::VideoRegion, t0) => self.start(ctx, Pending::VideoRegion, t0),
+                Event::Hotkey(Action::VideoScreen, t0) => self.start(ctx, Pending::VideoScreen, t0),
                 Event::Hotkey(a, _)
                     if {
                         sc_platform::hotkeys::diag(format_args!(
@@ -189,9 +189,9 @@ impl ScreenCraftApp {
                         false
                     } => {}
                 Event::Hotkey(Action::MainWindow, _) => self.toggle_main(),
-                Event::Hotkey(Action::Region, t0) => self.start(Pending::Region, t0),
-                Event::Hotkey(Action::Fullscreen, t0) => self.start(Pending::Fullscreen, t0),
-                Event::Hotkey(Action::LastRegion, t0) => self.start(Pending::LastRegion, t0),
+                Event::Hotkey(Action::Region, t0) => self.start(ctx, Pending::Region, t0),
+                Event::Hotkey(Action::Fullscreen, t0) => self.start(ctx, Pending::Fullscreen, t0),
+                Event::Hotkey(Action::LastRegion, t0) => self.start(ctx, Pending::LastRegion, t0),
                 Event::ShowMain => self.show_main(),
                 Event::Quit => self.quit = true,
                 Event::OpenFolder => self.handle_ui(ctx, UiAction::OpenFolder),
@@ -313,14 +313,15 @@ impl ScreenCraftApp {
 
     /// Starts a capture. If the main window is open, it is hidden first
     /// so that it does not end up in the image.
-    fn start(&mut self, kind: Pending, t0: Instant) {
+    fn start(&mut self, ctx: &egui::Context, kind: Pending, t0: Instant) {
         if self.overlay.is_active() {
             // a capture mode that hangs (window never shown) must not block every later press
             if self.overlay.active_for() > Duration::from_secs(30) {
                 sc_platform::hotkeys::diag(format_args!("capture mode hung, reset"));
                 self.overlay.cancel();
             } else {
-                sc_platform::hotkeys::diag(format_args!("ignored: capture mode already open"));
+                sc_platform::hotkeys::diag(format_args!("capture mode already open, to the front"));
+                self.overlay.refocus(ctx);
                 crate::overlay::discard_early();
                 return;
             }
@@ -343,7 +344,7 @@ impl ScreenCraftApp {
             if now >= due {
                 self.delayed_until = None;
                 crate::overlay::discard_early();
-                self.start(Pending::Region, now);
+                self.start(ctx, Pending::Region, now);
             } else {
                 ctx.request_repaint_after(due - now);
             }
@@ -533,12 +534,12 @@ impl ScreenCraftApp {
         let dir = self.ws.dir.clone();
         match action {
             UiAction::Capture(a) => match a {
-                Action::Region => self.start(Pending::Region, Instant::now()),
-                Action::Fullscreen => self.start(Pending::Fullscreen, Instant::now()),
-                Action::LastRegion => self.start(Pending::LastRegion, Instant::now()),
+                Action::Region => self.start(ctx, Pending::Region, Instant::now()),
+                Action::Fullscreen => self.start(ctx, Pending::Fullscreen, Instant::now()),
+                Action::LastRegion => self.start(ctx, Pending::LastRegion, Instant::now()),
                 Action::MainWindow => self.toggle_main(),
-                Action::VideoRegion => self.start(Pending::VideoRegion, Instant::now()),
-                Action::VideoScreen => self.start(Pending::VideoScreen, Instant::now()),
+                Action::VideoRegion => self.start(ctx, Pending::VideoRegion, Instant::now()),
+                Action::VideoScreen => self.start(ctx, Pending::VideoScreen, Instant::now()),
             },
             UiAction::Delayed => {
                 self.ws

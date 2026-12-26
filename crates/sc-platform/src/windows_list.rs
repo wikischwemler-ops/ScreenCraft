@@ -86,17 +86,60 @@ pub fn window_at(windows: &[WindowInfo], x: i32, y: i32) -> Option<&WindowInfo> 
 }
 
 #[cfg(windows)]
-pub use imp::{visible_windows, window_map};
+pub use imp::{visible_windows, window_map, window_map_within};
 
 #[cfg(not(windows))]
 pub fn window_map(_desk: Rect) -> WindowMap {
     WindowMap::default()
 }
 
+#[cfg(not(windows))]
+pub fn window_map_within(_desk: Rect, _budget: std::time::Duration) -> (WindowMap, bool) {
+    (WindowMap::default(), true)
+}
+
+/// Grid point that was not looked at before the time was up.
+const UNSEEN: u16 = u16::MAX;
+
+/// Distances of the grid points in the passes over the desktop, coarse to fine.
+const PASSES: [i32; 4] = [8, 4, 2, 1];
+
+/// Grid points in the order in which they are looked at: first a few spread over
+/// the whole desktop, then the ones between them, so that a map that has to stop
+/// early still knows something about every place.
+fn grid_order(cols: i32, rows: i32) -> impl Iterator<Item = (i32, i32)> {
+    PASSES.into_iter().flat_map(move |s| {
+        (0..rows).step_by(s as usize).flat_map(move |cy| {
+            (0..cols)
+                .step_by(s as usize)
+                .filter(move |cx| s == PASSES[0] || cx % (2 * s) != 0 || cy % (2 * s) != 0)
+                .map(move |cx| (cx, cy))
+        })
+    })
+}
+
+/// Gives points that were not looked at the window of the nearest coarser point.
+fn fill_unseen(cells: &mut [u16], cols: i32, rows: i32) {
+    for cy in 0..rows {
+        for cx in 0..cols {
+            let i = (cy * cols + cx) as usize;
+            if cells[i] == UNSEEN {
+                cells[i] = PASSES
+                    .iter()
+                    .rev()
+                    .map(|s| cells[((cy / s * s) * cols + cx / s * s) as usize])
+                    .find(|v| *v != UNSEEN)
+                    .unwrap_or(0);
+            }
+        }
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use super::WindowInfo;
     use sc_core::geometry::Rect;
+    use std::time::{Duration, Instant};
     use windows::Win32::{
         Foundation::{BOOL, HWND, LPARAM, RECT, TRUE},
         Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
@@ -275,6 +318,29 @@ mod imp {
 
     /// Window list plus, for a grid over `desk`, the window on top at each point.
     pub fn window_map(desk: Rect) -> super::WindowMap {
+        map_until(desk, None).0
+    }
+
+    /// Like [`window_map`], but back after about `budget` with what is known by then
+    /// (`false`: not everything was looked at). On a busy PC the tens of thousands of
+    /// questions to Windows can take seconds, and capture mode must not wait for them.
+    pub fn window_map_within(desk: Rect, budget: Duration) -> (super::WindowMap, bool) {
+        let until = Instant::now() + budget;
+        let (tx, rx) = std::sync::mpsc::channel();
+        // on a thread of its own: a single question that hangs is left behind
+        let started = std::thread::Builder::new()
+            .name("screencraft-window-map".into())
+            .spawn(move || {
+                crate::priority::set_current(crate::priority::Priority::High);
+                let _ = tx.send(map_until(desk, Some(until)));
+            });
+        if started.is_err() {
+            return (super::WindowMap::default(), false);
+        }
+        rx.recv_timeout(budget * 2).unwrap_or_default()
+    }
+
+    fn map_until(desk: Rect, until: Option<Instant>) -> (super::WindowMap, bool) {
         use windows::Win32::Foundation::POINT;
         use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
         let mut windows = visible_windows();
@@ -282,12 +348,17 @@ mod imp {
         let own_pid = unsafe { GetCurrentProcessId() };
         let cols = (desk.w as i32 + STEP - 1) / STEP + 1;
         let rows = (desk.h as i32 + STEP - 1) / STEP + 1;
-        let mut cells = vec![0u16; (cols * rows) as usize];
+        let mut cells = vec![super::UNSEEN; (cols * rows) as usize];
+        let mut complete = true;
         let mut last: (isize, u16) = (0, 0);
         // value per window under a point, so each is inspected once
         let mut known: std::collections::HashMap<isize, u16> = std::collections::HashMap::new();
-        for cy in 0..rows {
-            for cx in 0..cols {
+        {
+            for (n, (cx, cy)) in super::grid_order(cols, rows).enumerate() {
+                if n % 32 == 0 && until.is_some_and(|t| Instant::now() >= t) {
+                    complete = false;
+                    break;
+                }
                 let pt = POINT {
                     x: (desk.x + cx * STEP).min(desk.right() - 1),
                     y: (desk.y + cy * STEP).min(desk.bottom() - 1),
@@ -296,6 +367,7 @@ mod imp {
                 let (hit, root) = unsafe {
                     let h = WindowFromPoint(pt);
                     if h.0.is_null() {
+                        cells[(cy * cols + cx) as usize] = 0;
                         continue;
                     }
                     let r = GetAncestor(h, GA_ROOT);
@@ -343,7 +415,8 @@ mod imp {
                 cells[(cy * cols + cx) as usize] = v;
             }
         }
-        super::WindowMap {
+        super::fill_unseen(&mut cells, cols, rows);
+        let map = super::WindowMap {
             windows,
             x0: desk.x,
             y0: desk.y,
@@ -351,7 +424,8 @@ mod imp {
             cols,
             rows,
             cells,
-        }
+        };
+        (map, complete)
     }
 }
 
@@ -387,6 +461,49 @@ mod tests {
         }]);
         assert_eq!(m.at(5, 5).unwrap().title, "a");
         assert!(m.at(50, 50).is_none());
+    }
+
+    #[test]
+    fn grid_order_visits_every_point_once() {
+        for (cols, rows) in [(1, 1), (7, 3), (33, 18), (361, 76)] {
+            let mut seen = vec![0; (cols * rows) as usize];
+            for (x, y) in grid_order(cols, rows) {
+                seen[(y * cols + x) as usize] += 1;
+            }
+            assert!(seen.iter().all(|n| *n == 1), "{cols} x {rows}");
+        }
+    }
+
+    #[test]
+    fn a_stopped_map_still_knows_every_place() {
+        let (cols, rows) = (33, 18);
+        let mut cells = vec![UNSEEN; (cols * rows) as usize];
+        // only the coarsest pass was done: left half window 1, right half window 2
+        for (x, y) in grid_order(cols, rows).take(5 * 3) {
+            cells[(y * cols + x) as usize] = if x < 16 { 1 } else { 2 };
+        }
+        fill_unseen(&mut cells, cols, rows);
+        for y in 0..rows {
+            for x in 0..cols {
+                let want = if x < 16 { 1 } else { 2 };
+                assert_eq!(cells[(y * cols + x) as usize], want, "{x}, {y}");
+            }
+        }
+        // nothing seen at all: no window, never an invalid number
+        let mut none = vec![UNSEEN; 12];
+        fill_unseen(&mut none, 4, 3);
+        assert!(none.iter().all(|v| *v == 0));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn window_map_keeps_to_its_time() {
+        let desk = Rect::new(0, 0, 20_000, 20_000);
+        let t = std::time::Instant::now();
+        let (m, complete) = window_map_within(desk, std::time::Duration::from_millis(50));
+        assert!(!complete);
+        assert!(t.elapsed().as_millis() < 1000, "{:?}", t.elapsed());
+        assert!(m.cells.iter().all(|&c| (c as usize) <= m.windows.len()));
     }
 
     #[cfg(windows)]

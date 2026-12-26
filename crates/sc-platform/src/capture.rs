@@ -179,12 +179,12 @@ fn capture_impl(rect: Rect, with_cursor: bool) -> Result<(RgbaImage, Option<Rgba
         let rop = ROP_CODE(SRCCOPY.0 | CAPTUREBLT.0);
         let blt = BitBlt(mem, 0, 0, w, h, screen, rect.x, rect.y, rop);
         let plain = read_bits(mem, bmp, old, rect);
-        let cursor = if with_cursor && blt.is_ok() {
-            SelectObject(mem, bmp);
-            draw_cursor(mem, rect.x, rect.y);
-            Some(read_bits(mem, bmp, old, rect))
-        } else {
-            None
+        let cursor = match &plain {
+            Ok(plain) if with_cursor && blt.is_ok() => {
+                SelectObject(mem, bmp);
+                Some(with_pointer(screen, mem, rect, plain))
+            }
+            _ => None,
         };
         let _ = DeleteObject(bmp);
         let _ = DeleteDC(mem);
@@ -192,6 +192,41 @@ fn capture_impl(rect: Rect, with_cursor: bool) -> Result<(RgbaImage, Option<Rgba
         blt?;
         Ok((plain?, cursor.transpose()?))
     }
+}
+
+/// Largest distance of the pointer image from its hot spot (big accessibility pointers).
+#[cfg(windows)]
+const POINTER_REACH: i32 = 256;
+
+/// Copy of `plain` with the mouse pointer. Only the part around the pointer is
+/// drawn and read again: reading all monitors twice took too long on a busy PC.
+#[cfg(windows)]
+unsafe fn with_pointer(screen: HDC, mem: HDC, rect: Rect, plain: &RgbaImage) -> Result<RgbaImage> {
+    let mut out = plain.clone();
+    let (cx, cy) = cursor_pos();
+    let size = POINTER_REACH as u32 * 2;
+    let around = Rect::new(cx - POINTER_REACH, cy - POINTER_REACH, size, size);
+    let Some(part) = around.intersect(&rect) else {
+        return Ok(out);
+    };
+    // SAFETY: `screen` and `mem` are valid; the handles made here are released here.
+    let img = unsafe {
+        let (w, h) = (part.w as i32, part.h as i32);
+        let small = CreateCompatibleDC(screen);
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(small, bmp);
+        let (x, y) = (part.x - rect.x, part.y - rect.y);
+        let blt = BitBlt(small, 0, 0, w, h, mem, x, y, SRCCOPY);
+        draw_cursor(small, part.x, part.y);
+        let img = read_bits(small, bmp, old, part);
+        let _ = DeleteObject(bmp);
+        let _ = DeleteDC(small);
+        blt?;
+        img?
+    };
+    let (x, y) = (part.x - rect.x, part.y - rect.y);
+    image::imageops::replace(&mut out, &img, i64::from(x), i64::from(y));
+    Ok(out)
 }
 
 /// Reads the bitmap as RGBA. First selects `old` into the DC, as GetDIBits requires.
