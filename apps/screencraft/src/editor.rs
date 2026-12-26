@@ -4,6 +4,7 @@
 //! drawing or move operation the UI thread only paints a lightweight preview
 //! so that interaction stays smooth.
 
+use crate::editor_place::{self, Place};
 use crate::egui::{self, Color32, Pos2, Rect as ERect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use crate::icons::{self, Icon};
 use crate::jobs;
@@ -412,6 +413,8 @@ pub struct Editor {
     toasts: Toasts,
     last_scale: f32,
     focus: bool,
+    /// Place and size of the window, set when it is first shown.
+    place: Option<Place>,
     frame_log: Vec<(f32, f32)>,
 }
 
@@ -501,6 +504,7 @@ impl Editor {
             toasts: Toasts::default(),
             last_scale: 1.0,
             focus: true,
+            place: None,
             frame_log: Vec::new(),
             nav_after_save: None,
             print_rx: None,
@@ -597,17 +601,24 @@ impl Editor {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
         );
-        let builder = egui::ViewportBuilder::default()
+        let place = self.place.get_or_insert_with(Place::new);
+        let mut builder = egui::ViewportBuilder::default()
             .with_title(title)
-            .with_inner_size([1180.0, 780.0])
-            .with_min_inner_size([700.0, 480.0])
+            .with_inner_size(place.size)
+            .with_min_inner_size(editor_place::LEAST)
             .with_icon(std::sync::Arc::new(egui::IconData {
                 rgba: crate::icon::rgba(64),
                 width: 64,
                 height: 64,
             }));
+        if let Some(pos) = place.pos {
+            builder = builder.with_position(pos);
+        }
         let id = self.id;
         ctx.show_viewport_immediate(id, builder, |ctx, _| {
+            if let Some(place) = &mut self.place {
+                place.update(ctx);
+            }
             crate::theme::sync_modifiers(ctx);
             self.ui(ctx)
         })
