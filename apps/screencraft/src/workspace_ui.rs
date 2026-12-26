@@ -717,10 +717,18 @@ impl WorkspaceUi {
             .frame(
                 egui::Frame::NONE
                     .fill(theme::panel())
-                    .inner_margin(egui::Margin::symmetric(14, 18)),
+                    // on the right 10 of the 14 points are the place of the scroll bar
+                    .inner_margin(egui::Margin {
+                        left: 14,
+                        right: 4,
+                        top: 18,
+                        bottom: 0,
+                    }),
             )
             .show(ctx, |ui| {
+                let content = w - 28.0;
                 // brand
+                ui.allocate_ui(Vec2::new(content, 36.0), |ui| {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
                     theme::gradient_rect(ui.painter(), r, 10.0, theme::accent(), theme::accent_2());
@@ -754,7 +762,17 @@ impl WorkspaceUi {
                         });
                     }
                 });
-                ui.add_space(22.0);
+                });
+                // everything below the brand scrolls when the window is low
+                ui.add_space(14.0);
+                let room = ui.available_height();
+                widgets::always_show_scroll_bar(ui);
+                egui::ScrollArea::vertical()
+                    .id_salt("sidebar-scroll")
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                ui.set_width(content);
+                ui.add_space(8.0);
                 if !compact {
                     section(ui, "CAPTURE");
                 }
@@ -901,33 +919,42 @@ impl WorkspaceUi {
                     actions.push(UiAction::OpenAbout);
                 }
 
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    if !compact {
-                        let n = self.entries.len();
-                        let size: u64 = self.entries.iter().map(|e| e.size).sum();
-                        ui.label(
-                            egui::RichText::new(format!("{n} captures · {}", human_size(size)))
-                                .font(theme::font(12.0))
-                                .color(theme::faint()),
-                        );
-                        if !self.shortcuts[3].is_empty() {
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "Show this window: {}",
-                                    self.shortcuts[3]
-                                ))
-                                .font(theme::font(12.0))
-                                .color(theme::faint()),
-                            );
+                // the footer stays at the bottom while there is room, else it follows
+                // the entries
+                let footer_id = ui.id().with("footer-height");
+                let footer: f32 = ui.data(|d| d.get_temp(footer_id)).unwrap_or(0.0);
+                let gap = (room - ui.min_rect().height() - footer - 8.0).max(14.0);
+                ui.add_space(gap);
+                let shown = ui.scope(|ui| {
+                    if compact {
+                        if !self.notices.is_empty() {
+                            let tip = self.notices.join("\n");
+                            widgets::icon_button(ui, Icon::Spark, &tip, true, false);
                         }
+                    } else {
                         for n in &self.notices {
                             notice(ui, n);
                         }
-                    } else if !self.notices.is_empty() {
-                        let tip = self.notices.join("\n");
-                        widgets::icon_button(ui, Icon::Spark, &tip, true, false);
+                        let faint = |text: String| {
+                            egui::RichText::new(text)
+                                .font(theme::font(12.0))
+                                .color(theme::faint())
+                        };
+                        if !self.shortcuts[3].is_empty() {
+                            ui.label(faint(format!("Show this window: {}", self.shortcuts[3])));
+                        }
+                        let n = self.entries.len();
+                        let size: u64 = self.entries.iter().map(|e| e.size).sum();
+                        ui.label(faint(format!("{n} captures · {}", human_size(size))));
                     }
+                    ui.add_space(10.0);
                 });
+                let now = shown.response.rect.height();
+                if (now - footer).abs() > 0.5 {
+                    ui.data_mut(|d| d.insert_temp(footer_id, now));
+                    ui.ctx().request_repaint();
+                }
+                    });
             });
     }
 
@@ -1502,6 +1529,8 @@ impl WorkspaceUi {
         let screen = ctx.screen_rect();
         let side = if screen.width() < 860.0 { 76.0 } else { 268.0 };
         let center_x = side + (screen.width() - side) / 2.0;
+        // little room: Edit without text, and only the actions that apply
+        let tight = screen.width() - side < 660.0;
         let y = screen.bottom() - 22.0 + (1.0 - shown) * 40.0;
         egui::Area::new(egui::Id::new("selection-bar-area"))
             .order(egui::Order::Foreground)
@@ -1522,20 +1551,28 @@ impl WorkspaceUi {
                     .inner_margin(egui::Margin::symmetric(10, 8))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
+                            if tight {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                            }
                             ui.add_space(6.0);
                             ui.label(
                                 egui::RichText::new(format!("{} selected", sel.len()))
                                     .font(theme::strong(13.0)),
                             );
                             ui.add_space(6.0);
-                            if widgets::button(ui, Some(Icon::Edit), "Edit", Kind::Primary, true)
-                                .on_hover_text("Opens the selection in the editor (double click)")
-                                .clicked()
-                            {
+                            let tip = "Opens the selection in the editor (double click)";
+                            let edit = if tight {
+                                widgets::icon_button(ui, Icon::Edit, tip, true, true)
+                            } else {
+                                widgets::button(ui, Some(Icon::Edit), "Edit", Kind::Primary, true)
+                                    .on_hover_text(tip)
+                            };
+                            if edit.clicked() {
                                 actions.push(UiAction::Edit(sel.clone()));
                             }
                             let ib = |ui: &mut egui::Ui, icon, tip: &str, en| {
-                                widgets::icon_button(ui, icon, tip, en, false).clicked()
+                                (en || !tight)
+                                    && widgets::icon_button(ui, icon, tip, en, false).clicked()
                             };
                             if ib(ui, Icon::Copy, "Copy (Ctrl+C)", one) {
                                 actions.push(UiAction::Copy(sel[0].clone()));
@@ -1821,31 +1858,48 @@ impl WorkspaceUi {
                         theme::strong(14.0),
                         theme::text(),
                     );
+                    let hint = "← → browse · Esc close";
+                    // beside the buttons only when there is room, else under the name
+                    let roomy = r.width() >= 940.0;
                     if let Some(i) = idx {
+                        let place = format!("{} / {}", i + 1, count);
                         p.text(
                             Pos2::new(r.center().x, r.top() + 33.0),
                             Align2::CENTER_CENTER,
-                            format!("{} / {}", i + 1, count),
+                            if roomy {
+                                place
+                            } else {
+                                format!("{place}  ·  {hint}")
+                            },
                             theme::font(12.0),
                             theme::muted(),
                         );
                     }
-                    p.text(
-                        Pos2::new(r.right() - 16.0, r.bottom() - 26.0),
-                        Align2::RIGHT_CENTER,
-                        "← → browse · Esc close",
-                        theme::font(12.0),
-                        theme::faint(),
-                    );
+                    if roomy {
+                        p.text(
+                            Pos2::new(r.right() - 16.0, r.bottom() - 26.0),
+                            Align2::RIGHT_CENTER,
+                            hint,
+                            theme::font(12.0),
+                            theme::faint(),
+                        );
+                    }
                     let mut on_button = false;
                     // actions for the image shown
                     let bar_items = [
                         (Icon::Edit, "Edit"),
                         (Icon::Copy, "Copy"),
                         (Icon::SaveAs, "Save as …"),
-                        (Icon::Explorer, "Show in Explorer"),
+                        (
+                            Icon::Explorer,
+                            if r.width() < 640.0 {
+                                "Explorer"
+                            } else {
+                                "Show in Explorer"
+                            },
+                        ),
                     ];
-                    let bw = 138.0;
+                    let bw = if r.width() < 640.0 { 124.0 } else { 138.0 };
                     let total = bar_items.len() as f32 * (bw + 8.0) - 8.0;
                     let mut x = r.center().x - total / 2.0;
                     for (icon, label) in bar_items {
@@ -1975,7 +2029,11 @@ fn modal(ctx: &egui::Context, title: &str, add: impl FnOnce(&mut egui::Ui)) {
         .show(ctx, |ui| {
             ui.label(egui::RichText::new(title).font(theme::strong(18.0)));
             ui.add_space(4.0);
-            add(ui);
+            let max_h = (screen.height() - 130.0).max(120.0);
+            egui::ScrollArea::vertical()
+                .max_height(max_h)
+                .min_scrolled_height(max_h)
+                .show(ui, add);
         });
 }
 
@@ -2142,3 +2200,7 @@ fn popup_place(size: Option<[f32; 2]>) -> ([f32; 2], [f32; 2]) {
         [w, h],
     )
 }
+
+#[cfg(test)]
+#[path = "workspace_layout_test.rs"]
+mod layout_test;

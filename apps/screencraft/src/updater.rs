@@ -104,6 +104,13 @@ impl Updater {
         self.quit.swap(false, Ordering::SeqCst)
     }
 
+    #[cfg(test)]
+    pub fn force(&self, s: State) {
+        if let Ok(mut g) = self.state.lock() {
+            *g = s;
+        }
+    }
+
     fn set(state: &Arc<Mutex<State>>, s: State, ctx: &egui::Context) {
         if let Ok(mut g) = state.lock() {
             *g = s;

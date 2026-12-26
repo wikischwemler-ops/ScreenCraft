@@ -4,7 +4,6 @@
 //! drawing or move operation the UI thread only paints a lightweight preview
 //! so that interaction stays smooth.
 
-use crate::editor_place::{self, Place};
 use crate::egui::{self, Color32, Pos2, Rect as ERect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use crate::icons::{self, Icon};
 use crate::jobs;
@@ -413,8 +412,6 @@ pub struct Editor {
     toasts: Toasts,
     last_scale: f32,
     focus: bool,
-    /// Place and size of the window, set when it is first shown.
-    place: Option<Place>,
     frame_log: Vec<(f32, f32)>,
 }
 
@@ -504,7 +501,6 @@ impl Editor {
             toasts: Toasts::default(),
             last_scale: 1.0,
             focus: true,
-            place: None,
             frame_log: Vec::new(),
             nav_after_save: None,
             print_rx: None,
@@ -601,24 +597,17 @@ impl Editor {
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
         );
-        let place = self.place.get_or_insert_with(Place::new);
-        let mut builder = egui::ViewportBuilder::default()
+        let builder = egui::ViewportBuilder::default()
             .with_title(title)
-            .with_inner_size(place.size)
-            .with_min_inner_size(editor_place::LEAST)
+            .with_inner_size([1180.0, 780.0])
+            .with_min_inner_size([700.0, 480.0])
             .with_icon(std::sync::Arc::new(egui::IconData {
                 rgba: crate::icon::rgba(64),
                 width: 64,
                 height: 64,
             }));
-        if let Some(pos) = place.pos {
-            builder = builder.with_position(pos);
-        }
         let id = self.id;
         ctx.show_viewport_immediate(id, builder, |ctx, _| {
-            if let Some(place) = &mut self.place {
-                place.update(ctx);
-            }
             crate::theme::sync_modifiers(ctx);
             self.ui(ctx)
         })
@@ -1069,7 +1058,9 @@ impl Editor {
                         "Stroke"
                     };
                     ui.label(RichText::new(label).color(theme::muted()));
-                    ui.spacing_mut().slider_width = 90.0;
+                    // shorter in a narrow window, so that more designs are in view
+                    let narrow = ctx.screen_rect().width() < 860.0;
+                    ui.spacing_mut().slider_width = if narrow { 55.0 } else { 90.0 };
                     // the rail in the border colour: in the light look the normal
                     // widget fill is nearly the colour of the bar
                     ui.visuals_mut().widgets.inactive.bg_fill = theme::border();
@@ -1086,11 +1077,13 @@ impl Editor {
                     if let Some(g) = group_of_tool(self.tool) {
                         ui.add_space(6.0);
                         ui.separator();
+                        // narrow window: a thin bar shows that there are more
+                        // designs, and the normal wheel moves them
+                        widgets::always_show_scroll_bar(ui);
+                        ui.spacing_mut().scroll.floating_width = 3.0;
+                        ui.style_mut().always_scroll_the_only_direction = true;
                         egui::ScrollArea::horizontal()
                             .id_salt("tool-bar-designs")
-                            .scroll_bar_visibility(
-                                egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
-                            )
                             .max_width((ui.available_width() - 150.0).max(60.0))
                             // never taller than the bar
                             .max_height(36.0)
@@ -1244,8 +1237,8 @@ impl Editor {
                             );
                         });
                         egui::ScrollArea::vertical()
-                            .max_height(max_h - 40.0)
-                            .min_scrolled_height((max_h - 40.0).min(560.0))
+                            .max_height(max_h - 60.0)
+                            .min_scrolled_height((max_h - 60.0).min(560.0))
                             .auto_shrink([false, true])
                             .show(ui, |ui| self.style_panel_inner(ctx, ui));
                     });
@@ -4258,3 +4251,7 @@ mod number_tests {
 #[cfg(test)]
 #[path = "editor_stress.rs"]
 mod stress;
+
+#[cfg(test)]
+#[path = "editor_layout_test.rs"]
+mod layout_test;

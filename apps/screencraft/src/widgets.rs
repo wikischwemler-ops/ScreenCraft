@@ -428,11 +428,9 @@ pub fn value_field(
     fmt: &dyn Fn(f64) -> String,
     parse: &dyn Fn(&str) -> Option<f64>,
 ) -> Response {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::hover());
-    let id = ui
-        .id()
-        .with(("value-field", rect.min.x as i32, rect.min.y as i32));
-    let id = ui.make_persistent_id(id);
+    let (rect, place) = ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::hover());
+    // not from the position: scrolling moves the field, and it must keep the focus
+    let id = place.id.with("value-field");
     let focused = ui.memory(|m| m.has_focus(id));
     let mut text = if focused {
         ui.data(|d| d.get_temp::<String>(id))
@@ -441,18 +439,18 @@ pub fn value_field(
         fmt(*value)
     };
     let p = ui.painter().clone();
+    // the player is dark in the light look too: there the text of this ui is light
+    let light_text = ui.visuals().text_color().r() > 128;
+    let (fill, edge) = if light_text && !theme::is_dark() {
+        (Color32::from_gray(26), Color32::from_gray(80))
+    } else {
+        (theme::bg(), theme::border())
+    };
     p.rect(
         rect,
         theme::R_SM + 2,
-        theme::bg(),
-        Stroke::new(
-            1.0_f32,
-            if focused {
-                theme::accent()
-            } else {
-                theme::border()
-            },
-        ),
+        fill,
+        Stroke::new(1.0_f32, if focused { theme::accent() } else { edge }),
         StrokeKind::Inside,
     );
     let mut resp = ui.put(
@@ -478,7 +476,8 @@ pub fn value_field(
     if resp.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) && focused {
         ui.data_mut(|d| d.remove::<String>(id));
     }
-    if ui.rect_contains_pointer(rect) {
+    let wheel_ok = focused || !ui.data(|d| d.get_temp(wheel_id()).unwrap_or(false));
+    if wheel_ok && ui.rect_contains_pointer(rect) {
         let wheel = ui.input(|i| i.raw_scroll_delta.y);
         if wheel != 0.0 {
             let v = *value + if wheel > 0.0 { step } else { -step };
@@ -589,4 +588,26 @@ impl<N: egui::emath::Numeric> egui::Widget for NumSlider<'_, N> {
         })
         .inner
     }
+}
+
+fn wheel_id() -> egui::Id {
+    egui::Id::new("wheel-needs-focus")
+}
+
+/// Contents of a long page: there the wheel scrolls, and changes a number only in the
+/// field that was clicked into. Otherwise scrolling past a field changes its value.
+pub fn scrolled_page<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.data_mut(|d| d.insert_temp(wheel_id(), true));
+    let r = add(ui);
+    ui.data_mut(|d| d.remove::<bool>(wheel_id()));
+    r
+}
+
+/// Scroll bars of this `ui` stay visible as long as there is something to scroll;
+/// otherwise nothing shows that a list goes on.
+pub fn always_show_scroll_bar(ui: &mut Ui) {
+    let scroll = &mut ui.style_mut().spacing.scroll;
+    scroll.floating_width = 5.0;
+    scroll.bar_width = 8.0;
+    scroll.dormant_handle_opacity = 0.55;
 }

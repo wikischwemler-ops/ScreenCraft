@@ -32,7 +32,7 @@ pub struct SettingsUi {
 const GLOBAL: [(&str, &str); 6] = [
     (
         "Capture region",
-        "Red frame: window or monitor under the mouse, or drag a region",
+        "Orange frame: window or monitor under the mouse, or drag a region",
     ),
     (
         "Full screen",
@@ -140,7 +140,7 @@ impl SettingsUi {
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
-            .fixed_size(Vec2::new(620.0_f32.min(screen.width() - 40.0), height))
+            .fixed_size(Vec2::new(620.0_f32.min(screen.width() - 56.0), height))
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             // above the dimming layer; otherwise the whole window looked greyed out
             .order(egui::Order::Foreground)
@@ -160,11 +160,23 @@ impl SettingsUi {
                     );
                 });
                 ui.add_space(8.0);
-                let footer = 56.0;
+                // the message can take several lines; the buttons stay visible below it
+                let message = self.message.as_ref().map_or(0.0, |(text, _)| {
+                    let w = ui.available_width();
+                    let g =
+                        ui.fonts(|f| f.layout(text.clone(), theme::font(12.5), theme::text(), w));
+                    g.size().y + 8.0
+                });
+                let footer = 56.0 + message;
+                widgets::always_show_scroll_bar(ui);
                 egui::ScrollArea::vertical()
                     .max_height(ui.available_height() - footer)
                     .auto_shrink([false, false])
-                    .show(ui, |ui| self.body(ui, config_path));
+                    .show(ui, |ui| {
+                        // room for the scroll bar beside the fields
+                        ui.set_max_width(ui.available_width() - 12.0);
+                        widgets::scrolled_page(ui, |ui| self.body(ui, config_path));
+                    });
                 ui.add_space(8.0);
                 if let Some((text, error)) = &self.message {
                     ui.label(
@@ -283,9 +295,11 @@ impl SettingsUi {
         hint(ui, "Work everywhere in Windows. Click \"Change\" and press the new combination (Esc cancels).");
         ui.add_space(4.0);
         for (i, (label, desc)) in GLOBAL.iter().enumerate() {
+            let row = ui.available_width();
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(250.0);
+                    // chip and two buttons beside it take about 340
+                    ui.set_width((row - 350.0).clamp(130.0, 250.0));
                     ui.label(RichText::new(*label).font(theme::strong(13.5)));
                     ui.label(
                         RichText::new(*desc)
@@ -323,6 +337,8 @@ impl SettingsUi {
                     .inner_margin(egui::Margin::symmetric(10, 6))
                     .show(ui, |ui| {
                         ui.set_min_width(150.0);
+                        // not as high as a description of several lines beside it
+                        ui.set_max_height(20.0);
                         ui.label(RichText::new(chip).font(theme::strong(13.0)).color(color));
                     });
                 if waiting {
@@ -367,7 +383,10 @@ impl SettingsUi {
                                     .font(theme::font(12.0))
                                     .color(theme::muted()),
                             );
-                            ui.label(RichText::new(keys).font(theme::font(12.0)));
+                            ui.add(
+                                egui::Label::new(RichText::new(keys).font(theme::font(12.0)))
+                                    .wrap(),
+                            );
                             ui.end_row();
                         }
                     });
@@ -407,7 +426,7 @@ impl SettingsUi {
             int_field(ui, &mut d.delay_seconds, 1, 60, " s")
                 .on_hover_text("Time to open a menu before the capture starts");
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Keep only the newest");
             int_field(ui, &mut d.keep_last, 0, 100_000, "")
                 .on_hover_text("Type a number or drag sideways");
@@ -416,7 +435,7 @@ impl SettingsUi {
                     .color(theme::faint()),
             );
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("JPEG quality for \"Save as\"");
             ui.add(widgets::NumSlider::new(&mut d.jpeg_quality, 1..=100))
                 .on_hover_text("Higher looks better and makes larger files; PNG is always exact");
@@ -424,7 +443,7 @@ impl SettingsUi {
 
         ui.add_space(14.0);
         heading(ui, "VIDEO");
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Quality");
             egui::ComboBox::from_id_salt("video-quality")
                 .selected_text(d.video.quality.label())
@@ -511,7 +530,7 @@ impl SettingsUi {
             "Start ScreenCraft with Windows (runs in the background)",
         )
         .on_hover_text("The shortcuts work as soon as you are signed in");
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             hint(
                 ui,
                 &format!("Configuration file: {}", config_path.display()),
@@ -620,13 +639,15 @@ fn folder_row(ui: &mut egui::Ui, label: &str, value: &mut Option<PathBuf>, defau
     ui.label(RichText::new(label).font(theme::strong(13.0)));
     ui.horizontal(|ui| {
         let shown = value.clone().unwrap_or_else(|| default.clone());
+        // Browse and Default beside it take about 210
+        let path_w = (ui.available_width() - 230.0).clamp(120.0, 330.0);
         egui::Frame::NONE
             .fill(theme::surface())
             .stroke(egui::Stroke::new(1.0_f32, theme::border()))
             .corner_radius(theme::R_SM)
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
-                ui.set_width(330.0);
+                ui.set_width(path_w);
                 ui.add(
                     egui::Label::new(
                         RichText::new(shown.display().to_string()).font(theme::font(12.5)),
