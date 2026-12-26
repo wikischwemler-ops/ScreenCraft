@@ -1,0 +1,35 @@
+name: MCP server
+on:
+  pull_request:
+    paths: ["apps/screencraft-mcp/**", "crates/**", "Cargo.*", "tools/mcp_check.py", ".github/workflows/mcp.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # The runner has the Visual C++ tools; the result needs no runtime library.
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component clippy
+      - run: cargo clippy --release --locked -p screencraft-mcp --all-targets -- -D warnings
+      - run: cargo test --release --locked -p screencraft-mcp
+      - run: pip install "mcp>=1.10,<2"
+      - name: Try it with the official client
+        shell: bash
+        run: |
+          python tools/mcp_check.py target/release/screencraft-mcp.exe \
+            list_screens \
+            'capture={"monitor":"primary"}' \
+            'list_captures={}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screencraft-mcp
+          path: |
+            target/release/screencraft-mcp.exe
+            LICENSE
+            THIRD-PARTY-LICENSES.txt

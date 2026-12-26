@@ -1,0 +1,17 @@
+[package]
+name = "screencraft-mcp"
+description = "MCP server: lets AI assistants take, view and annotate captures"
+version = "1.0.0" # released apart from the application
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+chrono.workspace = true
+image.workspace = true
+serde_json.workspace = true
+sc-core = { path = "../../crates/sc-core" }
+sc-platform = { path = "../../crates/sc-platform" }
+
+[lints]
+workspace = true
