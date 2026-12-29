@@ -20,6 +20,10 @@ pub struct Config {
     pub delay_seconds: u32,
     /// Dark look instead of the light one.
     pub dark_mode: bool,
+    /// Light or dark as set in Windows; `dark_mode` does not count then.
+    pub follow_windows: bool,
+    /// Id of the colour theme.
+    pub theme: String,
     pub video: VideoConfig,
 }
 
@@ -88,6 +92,8 @@ impl Default for Config {
             include_cursor: false,
             show_main_window_after_capture: false,
             dark_mode: false,
+            follow_windows: false,
+            theme: "petrol".into(),
             keep_last: 0,
             jpeg_quality: 90,
             delay_seconds: 3,
@@ -138,6 +144,12 @@ show_main_window_after_capture = false
 
 # Dark look instead of the light one
 dark_mode = false
+
+# Light or dark as set in Windows, instead of dark_mode
+follow_windows = false
+
+# Colours: graphit, messgeraet, stahlblau, windows11, monochrom, petrol or screencraft
+theme = "petrol"
 
 # Keep only the newest N captures, move older ones to the Recycle Bin. 0 = keep all
 keep_last = 0
@@ -294,6 +306,13 @@ pub fn parse(text: &str) -> Loaded {
         &mut warn,
     );
     read_bool(&table, "dark_mode", &mut cfg.dark_mode, &mut warn);
+    read_bool(&table, "follow_windows", &mut cfg.follow_windows, &mut warn);
+    if let Some(v) = table.get("theme") {
+        match v.as_str() {
+            Some(s) => cfg.theme = s.into(),
+            None => warn("theme", "text expected"),
+        }
+    }
     if let Some(n) = read_int(&table, "keep_last", 0, 100_000, &mut warn) {
         cfg.keep_last = n as u32;
     }
@@ -395,6 +414,8 @@ pub fn render(cfg: &Config) -> String {
                 Some(cfg.show_main_window_after_capture.to_string())
             }
             "dark_mode" => Some(cfg.dark_mode.to_string()),
+            "follow_windows" => Some(cfg.follow_windows.to_string()),
+            "theme" => Some(format!("{:?}", cfg.theme)),
             "keep_last" => Some(cfg.keep_last.to_string()),
             "jpeg_quality" => Some(cfg.jpeg_quality.to_string()),
             "delay_seconds" => Some(cfg.delay_seconds.to_string()),
@@ -721,6 +742,8 @@ mod tests {
             jpeg_quality: 70,
             delay_seconds: 5,
             dark_mode: true,
+            follow_windows: true,
+            theme: "graphit".into(),
             video: VideoConfig {
                 quality: crate::video::Quality::VeryHigh,
                 countdown: true,

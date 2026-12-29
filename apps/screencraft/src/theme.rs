@@ -1,7 +1,7 @@
 //! Design system: colors, fonts, basic shapes.
 //!
-//! Dark, calm base theme with an indigo-cyan accent. All building blocks of the
-//! UI take their colors from here so the look stays consistent.
+//! Six colour themes, each light and dark, and the orange look of ScreenCraft
+//! itself. All building blocks of the UI take their colors from here so the look stays consistent.
 
 use crate::egui::{
     self, epaint, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Pos2, Rect,
@@ -10,7 +10,10 @@ use crate::egui::{
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use crate::palette;
+
 /// Colours of one look.
+#[derive(Clone, Copy)]
 struct Palette {
     bg: Color32,
     panel: Color32,
@@ -23,6 +26,7 @@ struct Palette {
     faint: Color32,
     accent: Color32,
     accent_2: Color32,
+    on_accent: Color32,
     success: Color32,
     danger: Color32,
 }
@@ -41,6 +45,7 @@ const LIGHT: Palette = Palette {
     faint: Color32::from_rgb(112, 117, 128),
     accent: Color32::from_rgb(234, 96, 24),
     accent_2: Color32::from_rgb(245, 140, 60),
+    on_accent: Color32::WHITE,
     success: Color32::from_rgb(22, 150, 80),
     danger: Color32::from_rgb(215, 45, 45),
 };
@@ -58,17 +63,41 @@ const DARK: Palette = Palette {
     faint: Color32::from_rgb(116, 116, 124),
     accent: Color32::from_rgb(244, 120, 40),
     accent_2: Color32::from_rgb(250, 160, 80),
+    on_accent: Color32::WHITE,
     success: Color32::from_rgb(60, 200, 130),
     danger: Color32::from_rgb(240, 110, 110),
 };
 
 static IS_DARK: AtomicBool = AtomicBool::new(false);
 
-fn pal() -> &'static Palette {
-    if IS_DARK.load(Ordering::Relaxed) {
-        &DARK
-    } else {
-        &LIGHT
+/// The orange look of ScreenCraft itself instead of one of the six themes.
+static OWN: AtomicBool = AtomicBool::new(false);
+pub const OWN_ID: &str = "screencraft";
+
+fn rgb(c: u32) -> Color32 {
+    Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
+}
+
+fn pal() -> Palette {
+    if OWN.load(Ordering::Relaxed) {
+        return if is_dark() { DARK } else { LIGHT };
+    }
+    let mix = |a: u32, b: u32, t: f32| lerp_color(rgb(a), rgb(b), t);
+    Palette {
+        bg: rgb(palette::bg()),
+        panel: rgb(palette::header()),
+        surface: rgb(palette::surface()),
+        surface_hi: rgb(palette::surface2()),
+        hover: mix(palette::surface2(), palette::line(), 0.8),
+        border: rgb(palette::line()),
+        text: rgb(palette::text()),
+        muted: rgb(palette::muted()),
+        faint: mix(palette::surface(), palette::muted(), 0.75),
+        accent: rgb(palette::accent()),
+        accent_2: mix(palette::accent(), 0xFF_FFFF, 0.18),
+        on_accent: rgb(palette::on_accent()),
+        success: rgb(palette::ok()),
+        danger: rgb(palette::danger()),
     }
 }
 
@@ -102,6 +131,10 @@ pub fn faint() -> Color32 {
 }
 pub fn accent() -> Color32 {
     pal().accent
+}
+/// Text and symbols on the accent.
+pub fn on_accent() -> Color32 {
+    pal().on_accent
 }
 pub fn accent_2() -> Color32 {
     pal().accent_2
@@ -199,12 +232,30 @@ pub fn install(ctx: &egui::Context) {
         .families
         .insert(FontFamily::Name("strong".into()), strong_family);
     ctx.set_fonts(fonts);
-    apply_look(ctx, is_dark());
+    apply_look(ctx);
 }
 
-/// Switches between the light and the dark look (also while running).
-pub fn apply_look(ctx: &egui::Context, dark: bool) {
+/// Takes over the look of the settings (also while running); tells if it changed.
+pub fn follow(ctx: &egui::Context, cfg: &sc_core::config::Config) -> bool {
+    let dark = if cfg.follow_windows {
+        ctx.system_theme() == Some(egui::Theme::Dark)
+    } else {
+        cfg.dark_mode
+    };
+    let own = cfg.theme == OWN_ID;
+    let now = (is_dark(), OWN.load(Ordering::Relaxed), palette::chosen());
+    if now == (dark, own, palette::index(&cfg.theme)) {
+        return false;
+    }
     IS_DARK.store(dark, Ordering::Relaxed);
+    OWN.store(own, Ordering::Relaxed);
+    palette::choose(&cfg.theme, dark);
+    apply_look(ctx);
+    true
+}
+
+fn apply_look(ctx: &egui::Context) {
+    let dark = is_dark();
     let p = pal();
     let mut v = if dark {
         egui::Visuals::dark()
@@ -244,8 +295,9 @@ pub fn apply_look(ctx: &egui::Context, dark: bool) {
         state.fg_stroke = Stroke::new(1.0_f32, p.text);
     }
     w.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.muted);
-    ctx.set_visuals(v);
-    ctx.style_mut(|s| {
+    ctx.set_visuals_of(egui::Theme::Light, v.clone());
+    ctx.set_visuals_of(egui::Theme::Dark, v);
+    ctx.all_styles_mut(|s| {
         s.spacing.button_padding = Vec2::new(12.0, 7.0);
         s.spacing.item_spacing = Vec2::new(8.0, 8.0);
         s.spacing.interact_size.y = 30.0;

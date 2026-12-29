@@ -732,7 +732,7 @@ impl WorkspaceUi {
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
                     theme::gradient_rect(ui.painter(), r, 10.0, theme::accent(), theme::accent_2());
-                    icons::paint_at(ui.painter(), r.center(), 22.0, Icon::Region, Color32::WHITE);
+                    icons::paint_at(ui.painter(), r.center(), 22.0, Icon::Region, theme::on_accent());
                     if !compact {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let (icon, tip) = if self.window.docked {
@@ -1228,7 +1228,7 @@ impl WorkspaceUi {
             );
             let c = Pos2::new(r.left() + 20.0, r.top() + 20.0);
             painter.circle_filled(c, 11.0 * sel_t, theme::accent());
-            icons::paint_at(&painter, c, 14.0 * sel_t, Icon::Check, Color32::WHITE);
+            icons::paint_at(&painter, c, 14.0 * sel_t, Icon::Check, theme::on_accent());
         }
 
         // quick actions on hover
@@ -1417,7 +1417,7 @@ impl WorkspaceUi {
                 let size = Vec2::new(galley.size().x + 22.0 + icon_w, 26.0);
                 let (r, resp) = ui.allocate_exact_size(size, Sense::click());
                 let (bg, fg) = if on {
-                    (theme::accent(), Color32::WHITE)
+                    (theme::accent(), theme::on_accent())
                 } else if resp.hovered() {
                     (theme::surface_hi(), theme::text())
                 } else if n == 0 {
@@ -1477,7 +1477,7 @@ impl WorkspaceUi {
             p.circle_filled(r.center(), 44.0, theme::accent().gamma_multiply(0.22));
             let inner = Rect::from_center_size(r.center(), Vec2::splat(64.0));
             theme::gradient_rect(p, inner, 18.0, theme::accent(), theme::accent_2());
-            icons::paint_at(p, inner.center(), 34.0, if searching { Icon::Search } else { Icon::Region }, Color32::WHITE);
+            icons::paint_at(p, inner.center(), 34.0, if searching { Icon::Search } else { Icon::Region }, theme::on_accent());
             ui.ctx().request_repaint();
             ui.add_space(22.0);
             let (title, text) = if searching {
@@ -1912,10 +1912,13 @@ impl WorkspaceUi {
                             .interact(br, egui::Id::new(("preview-action", label)), Sense::click())
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         on_button |= b.hovered();
-                        let fill = if b.hovered() {
-                            theme::accent()
+                        let (fill, ink) = if b.hovered() {
+                            (theme::accent(), theme::on_accent())
                         } else {
-                            Color32::from_rgba_unmultiplied(255, 255, 255, 30)
+                            (
+                                Color32::from_rgba_unmultiplied(255, 255, 255, 30),
+                                Color32::WHITE,
+                            )
                         };
                         p.rect_filled(br, theme::R_SM, fill);
                         icons::paint_at(
@@ -1923,14 +1926,14 @@ impl WorkspaceUi {
                             Pos2::new(br.left() + 22.0, br.center().y),
                             17.0,
                             icon,
-                            Color32::WHITE,
+                            ink,
                         );
                         p.text(
                             Pos2::new(br.left() + 40.0, br.center().y),
                             Align2::LEFT_CENTER,
                             label,
                             theme::strong(13.0),
-                            Color32::WHITE,
+                            ink,
                         );
                         if b.clicked() {
                             match icon {
