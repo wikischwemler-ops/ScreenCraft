@@ -30,7 +30,7 @@
 ## Annotate like a pro
 
 <p align="center">
-  <img src="docs/images/drawing-options.png" alt="Drawing options next to a selected step marker" width="900">
+  <img src="docs/images/drawing-options.png" alt="Drawing options of the step markers" width="900">
 </p>
 
 Select any object and its options open right next to it:
