@@ -137,10 +137,6 @@ If another capture tool is running, it may grab the PrintScreen key first. Close
 
 Open **Settings** in the main window or the tray menu to assign shortcuts for full screen, last region, the main window and video recording, set the video quality and sound, choose the folders, the capture delay, JPEG quality, automatic clean-up, the look and more. The chapters are listed on the left (Up and Down go through them), and only the chosen one is shown. Settings can be exported and imported as JSON. They are stored in `%APPDATA%\ScreenCraft\config.toml`.
 
-<p align="center">
-  <img src="images/settings.png" alt="Settings window with the list of chapters on the left and the Video chapter open" width="900">
-</p>
-
 ## Version and help
 
 Right-click the tray icon and choose **About ScreenCraft** (or click **About** in the side bar of the main window) to see the version, the folders and links to this page and the latest release. **Copy info** puts the version details on the clipboard for a bug report.
