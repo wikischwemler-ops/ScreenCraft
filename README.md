@@ -8,7 +8,7 @@ A fast, free screenshot tool for Windows 11, written in Rust. Press PrintScreen,
 
 ![ScreenCraft: the built-in player with subtitles](docs/images/player.png)
 
-## In short
+## Key points
 
 - Arrows, numbered steps, speech bubbles, highlight, blur and crop, all editable later
 - Screen recording as MP4 with system sound and microphone
