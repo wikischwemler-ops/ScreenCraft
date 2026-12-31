@@ -148,7 +148,7 @@ dark_mode = false
 # Light or dark as set in Windows, instead of dark_mode
 follow_windows = false
 
-# Colours: graphit, messgeraet, stahlblau, windows11, monochrom, petrol, apple or screencraft
+# Colours: graphit, messgeraet, stahlblau, windows11, monochrom, petrol, arctic or screencraft
 theme = "petrol"
 
 # Keep only the newest N captures, move older ones to the Recycle Bin. 0 = keep all
@@ -309,6 +309,8 @@ pub fn parse(text: &str) -> Loaded {
     read_bool(&table, "follow_windows", &mut cfg.follow_windows, &mut warn);
     if let Some(v) = table.get("theme") {
         match v.as_str() {
+            // id of version 0.6.19
+            Some("apple") => cfg.theme = "arctic".into(),
             Some(s) => cfg.theme = s.into(),
             None => warn("theme", "text expected"),
         }

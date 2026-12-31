@@ -5,7 +5,7 @@ Windows 11, x64. Installer (`ScreenCraft-Setup-0.6.19.exe`, no administrator rig
 ## New
 
 - **Six colour themes**, each light and dark: Graphite, Instrument, Steel blue, Windows 11, Monochrome and Petrol. Choose them in *Settings*, *Appearance*.
-- **Apple style**, light and dark: a flat look with round buttons, plain switches and system blue. It is there to choose and not the default.
+- **One more look** to choose, light and dark: a flat design with round buttons, plain switches and system blue. It is there to choose and not the default.
 - **Like Windows:** the look can follow the light or dark setting of Windows.
 
 ## Changed

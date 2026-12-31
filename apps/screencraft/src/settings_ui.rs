@@ -112,7 +112,13 @@ impl SettingsUi {
         self.microphones = sc_platform::video::audio::microphones();
     }
 
-    fn close(&mut self) {
+    /// Settings whose look is shown now: the ones not saved yet while the window is open.
+    pub fn look<'a>(&'a self, saved: &'a Config) -> &'a Config {
+        self.draft.as_ref().filter(|_| self.open).unwrap_or(saved)
+    }
+
+    /// Closes without saving; the saved look comes back.
+    pub fn close(&mut self) {
         if self.recording.take().is_some() {
             hotkeys::stop_recording();
         }
@@ -126,6 +132,10 @@ impl SettingsUi {
             return None;
         }
         self.poll_recording(ctx);
+        let before = self
+            .draft
+            .as_ref()
+            .map(|c| (c.theme.clone(), c.dark_mode, c.follow_windows));
         let mut saved = None;
         let mut close = false;
         let screen = ctx.screen_rect();
@@ -222,8 +232,13 @@ impl SettingsUi {
         if self.recording.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
+        let look = |c: &Config| (c.theme.clone(), c.dark_mode, c.follow_windows);
         if close {
             self.close();
+        }
+        if close || self.draft.as_ref().map(look) != before {
+            // the look is taken over at the start of the next picture
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
         }
         saved
     }
@@ -426,6 +441,13 @@ impl SettingsUi {
                 }
             }
         });
+        ui.label(
+            RichText::new(
+                "Shown at once. Save keeps it; closing without Save brings the old look back.",
+            )
+            .font(theme::font(12.0))
+            .color(theme::muted()),
+        );
 
         ui.add_space(14.0);
         heading(ui, "CAPTURE");
@@ -720,4 +742,60 @@ fn int_field<N: egui::emath::Numeric>(
         *value = N::from_f64(v.round());
     }
     r
+}
+
+#[cfg(test)]
+mod look_tests {
+    use super::*;
+
+    fn frame(ctx: &egui::Context, s: &mut SettingsUi, events: Vec<egui::Event>) -> Option<Saved> {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                Vec2::new(1000.0, 900.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut saved = None;
+        let _ = ctx.run(input, |ctx| {
+            saved = s.show(ctx, std::path::Path::new("config.toml"));
+        });
+        saved
+    }
+
+    /// A chosen look shows before it is saved; closing without Save brings the old one back.
+    #[test]
+    fn look_is_shown_before_it_is_saved() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let cfg = Config::default();
+        let mut s = SettingsUi::default();
+        assert_eq!(s.look(&cfg).theme, cfg.theme);
+        for leave in ["esc", "window"] {
+            s.open_with(&cfg);
+            frame(&ctx, &mut s, vec![]);
+            assert_eq!(s.look(&cfg).theme, cfg.theme);
+            let d = s.draft.as_mut().unwrap();
+            (d.theme, d.dark_mode) = ("graphit".into(), true);
+            assert!(frame(&ctx, &mut s, vec![]).is_none());
+            assert_eq!(s.look(&cfg).theme, "graphit");
+            assert!(s.look(&cfg).dark_mode);
+            if leave == "esc" {
+                let esc = egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Default::default(),
+                };
+                assert!(frame(&ctx, &mut s, vec![esc]).is_none());
+            } else {
+                s.close();
+            }
+            assert!(!s.open);
+            assert_eq!(s.look(&cfg).theme, cfg.theme, "{leave}");
+            assert_eq!(s.look(&cfg).dark_mode, cfg.dark_mode, "{leave}");
+        }
+    }
 }

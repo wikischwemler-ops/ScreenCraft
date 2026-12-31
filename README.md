@@ -76,7 +76,7 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 </p>
 
 <p align="center">
-  <img src="docs/images/library-apple.png" alt="Library in the Apple style with three captures selected" width="700">
+  <img src="docs/images/library-arctic.png" alt="Library in the Arctic theme with three captures selected" width="700">
 </p>
 
 - All captures in one gallery, grouped by day, newest first, with search (wildcards supported).
@@ -84,8 +84,9 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 - **Drag images out** into a folder, the desktop, a mail or a web page (for example an image search). It is always a copy: the original stays in the library.
 - Drag & drop or paste images from the clipboard to add them; right-click a capture for more, such as *Show in Explorer*.
 - Light or dark look in six colour themes (Graphite, Instrument, Steel blue, Windows 11, Monochrome, Petrol) plus the orange ScreenCraft look, switchable in the settings.
-- **Apple style**: a flat look with round buttons, plain switches and system blue, light and dark. Choose it in the settings under Appearance; it is not the default.
-- ScreenCraft starts light; it can also follow Windows.
+- **Arctic**: a flat look with round buttons, plain switches and system blue, light and dark. Choose it in the settings under Appearance; it is not the default.
+- ScreenCraft starts light; it can also follow Windows. A look you pick in the settings shows at once; *Save* keeps it, closing without saving brings the old one back.
+- The program icon in windows, taskbar and notification area takes the colour of the theme.
 
 <p align="center">
   <img src="docs/images/library-selection.png" alt="Library with several captures selected and the action bar" width="900">

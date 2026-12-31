@@ -117,11 +117,7 @@ impl PlayerWindow {
             .with_title(format!("{name} – ScreenCraft Player"))
             .with_inner_size(size)
             .with_min_inner_size([560.0, 360.0])
-            .with_icon(std::sync::Arc::new(egui::IconData {
-                rgba: crate::icon::rgba(64),
-                width: 64,
-                height: 64,
-            }));
+            .with_icon(crate::icon::data());
         let id = self.id;
         ctx.show_viewport_immediate(id, builder, |ctx, _| {
             crate::theme::sync_modifiers(ctx);

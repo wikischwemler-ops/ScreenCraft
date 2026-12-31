@@ -30,7 +30,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, enabled: bool, active: bo
         .ctx()
         .animate_bool(resp.id.with("h"), enabled && resp.hovered());
     let p = ui.painter();
-    let tinted = active && theme::is_apple();
+    let tinted = active && theme::is_arctic();
     if tinted {
         p.rect_filled(rect, theme::R_MD, theme::accent().gamma_multiply(0.16));
     } else if active {
@@ -407,9 +407,9 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let t = ui.ctx().animate_bool(resp.id, *on);
     let track =
         egui::Rect::from_min_size(rect.min + egui::vec2(0.0, (total.y - size.y) / 2.0), size);
-    // the Apple style has a white knob, so the track that is off must be darker
-    let apple = theme::is_apple();
-    let off_c = match (apple, theme::is_dark()) {
+    // the Arctic theme has a white knob, so the track that is off must be darker
+    let arctic = theme::is_arctic();
+    let off_c = match (arctic, theme::is_dark()) {
         (true, true) => Color32::from_rgb(124, 124, 128),
         (true, false) => Color32::from_rgb(133, 133, 139),
         _ => theme::surface_hi(),
@@ -418,7 +418,7 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let fill = theme::lerp_color(off_c, on_c, t);
     ui.painter().rect_filled(track, size.y / 2.0, fill);
     // the track of a switch that is off needs an edge on a light panel
-    let edge = theme::lerp_color(if apple { off_c } else { theme::border() }, on_c, t);
+    let edge = theme::lerp_color(if arctic { off_c } else { theme::border() }, on_c, t);
     ui.painter().rect_stroke(
         track,
         size.y / 2.0,
@@ -428,7 +428,7 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let x = egui::lerp(track.left() + 10.0..=track.right() - 10.0, t);
     // white on the accent, readable on a switch that is off too
     let knob = theme::lerp_color(
-        if apple {
+        if arctic {
             Color32::WHITE
         } else {
             theme::muted()
