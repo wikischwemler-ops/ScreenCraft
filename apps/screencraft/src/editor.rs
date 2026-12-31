@@ -759,7 +759,7 @@ impl Editor {
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
-                    theme::gradient_rect(ui.painter(), r, 8.0, theme::accent(), theme::accent_2());
+                    theme::gradient_rect(ui.painter(), r, 8.0, theme::accent_fill(), theme::accent_fill_2());
                     icons::paint_at(
                         ui.painter(),
                         r.center(),
@@ -2090,7 +2090,7 @@ impl Editor {
                                     egui::Button::new(
                                         RichText::new("✂ Crop").color(theme::on_accent()),
                                     )
-                                    .fill(theme::accent()),
+                                    .fill(theme::accent_fill()),
                                 )
                                 .on_hover_text("Cut the image to the frame (Enter)")
                                 .clicked();

@@ -1,7 +1,7 @@
 //! Design system: colors, fonts, basic shapes.
 //!
-//! Six colour themes, each light and dark, and the orange look of ScreenCraft
-//! itself. All building blocks of the UI take their colors from here so the look stays consistent.
+//! Six colour themes, each light and dark, the Apple style with its own shapes,
+//! and the orange look of ScreenCraft itself. All building blocks of the UI take their colors from here so the look stays consistent.
 
 use crate::egui::{
     self, epaint, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Pos2, Rect,
@@ -26,6 +26,7 @@ struct Palette {
     faint: Color32,
     accent: Color32,
     accent_2: Color32,
+    accent_fill: Color32,
     on_accent: Color32,
     success: Color32,
     danger: Color32,
@@ -45,6 +46,7 @@ const LIGHT: Palette = Palette {
     faint: Color32::from_rgb(112, 117, 128),
     accent: Color32::from_rgb(234, 96, 24),
     accent_2: Color32::from_rgb(245, 140, 60),
+    accent_fill: Color32::from_rgb(234, 96, 24),
     on_accent: Color32::WHITE,
     success: Color32::from_rgb(22, 150, 80),
     danger: Color32::from_rgb(215, 45, 45),
@@ -63,6 +65,7 @@ const DARK: Palette = Palette {
     faint: Color32::from_rgb(116, 116, 124),
     accent: Color32::from_rgb(244, 120, 40),
     accent_2: Color32::from_rgb(250, 160, 80),
+    accent_fill: Color32::from_rgb(244, 120, 40),
     on_accent: Color32::WHITE,
     success: Color32::from_rgb(60, 200, 130),
     danger: Color32::from_rgb(240, 110, 110),
@@ -70,7 +73,7 @@ const DARK: Palette = Palette {
 
 static IS_DARK: AtomicBool = AtomicBool::new(false);
 
-/// The orange look of ScreenCraft itself instead of one of the six themes.
+/// The orange look of ScreenCraft itself instead of one of the themes in `palette`.
 static OWN: AtomicBool = AtomicBool::new(false);
 pub const OWN_ID: &str = "screencraft";
 
@@ -94,8 +97,14 @@ fn pal() -> Palette {
         muted: rgb(palette::muted()),
         faint: mix(palette::surface(), palette::muted(), 0.75),
         accent: rgb(palette::accent()),
-        accent_2: mix(palette::accent(), 0xFF_FFFF, 0.18),
-        on_accent: rgb(palette::on_accent()),
+        // no gradients or lighter tones in the Apple style
+        accent_2: mix(
+            palette::accent(),
+            0xFF_FFFF,
+            if is_apple() { 0.0 } else { 0.18 },
+        ),
+        accent_fill: rgb(palette::accent_fill()),
+        on_accent: rgb(palette::on_accent_fill()),
         success: rgb(palette::ok()),
         danger: rgb(palette::danger()),
     }
@@ -103,6 +112,11 @@ fn pal() -> Palette {
 
 pub fn is_dark() -> bool {
     IS_DARK.load(Ordering::Relaxed)
+}
+
+/// The Apple style: flat, soft shadows, round buttons, plain switches.
+pub fn is_apple() -> bool {
+    !OWN.load(Ordering::Relaxed) && palette::is_apple()
 }
 
 pub fn bg() -> Color32 {
@@ -132,7 +146,29 @@ pub fn faint() -> Color32 {
 pub fn accent() -> Color32 {
     pal().accent
 }
-/// Text and symbols on the accent.
+/// Filled buttons and marks that carry [`on_accent`].
+pub fn accent_fill() -> Color32 {
+    pal().accent_fill
+}
+/// The other end of a gradient that starts with [`accent_fill`].
+pub fn accent_fill_2() -> Color32 {
+    let p = pal();
+    if is_apple() {
+        p.accent_fill
+    } else {
+        p.accent_2
+    }
+}
+/// A filled button under the pointer.
+pub fn accent_fill_hover(hover: f32) -> Color32 {
+    let p = pal();
+    if is_apple() {
+        lerp_color(p.accent_fill, Color32::BLACK, hover * 0.12)
+    } else {
+        lerp_color(p.accent, p.accent_2, hover * 0.6)
+    }
+}
+/// Text and symbols on [`accent_fill`].
 pub fn on_accent() -> Color32 {
     pal().on_accent
 }
@@ -149,6 +185,15 @@ pub fn danger() -> Color32 {
 pub const R_SM: u8 = 6;
 pub const R_MD: u8 = 10;
 pub const R_LG: u8 = 14;
+
+/// Corners of a button of this height: fully round in the Apple style.
+pub fn button_radius(height: f32) -> f32 {
+    if is_apple() {
+        height / 2.0
+    } else {
+        f32::from(R_MD)
+    }
+}
 
 /// Font sizes.
 /// Smallest text size. Below it glyphs without hinting fall apart on screen.
@@ -268,7 +313,9 @@ fn apply_look(ctx: &egui::Context) {
     v.faint_bg_color = p.surface;
     v.override_text_color = Some(p.text);
     v.hyperlink_color = p.accent_2;
-    v.selection.bg_fill = p.accent.gamma_multiply(0.55);
+    v.selection.bg_fill = p
+        .accent
+        .gamma_multiply(if is_apple() { 0.28 } else { 0.55 });
     v.selection.stroke = Stroke::new(1.0_f32, p.accent_2);
     v.window_corner_radius = CornerRadius::same(R_LG);
     v.menu_corner_radius = CornerRadius::same(R_MD);
@@ -291,10 +338,14 @@ fn apply_look(ctx: &egui::Context) {
         state.bg_fill = fill;
         state.weak_bg_fill = fill;
         state.bg_stroke = Stroke::new(1.0_f32, stroke);
-        state.corner_radius = CornerRadius::same(R_SM + 2);
+        state.corner_radius = CornerRadius::same(if is_apple() { 5 } else { R_SM + 2 });
         state.fg_stroke = Stroke::new(1.0_f32, p.text);
     }
     w.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.muted);
+    if is_apple() {
+        // boxes to tick and slider rails: easy to see on the plain grey
+        w.inactive.bg_fill = lerp_color(p.surface_hi, p.muted, 0.35);
+    }
     ctx.set_visuals_of(egui::Theme::Light, v.clone());
     ctx.set_visuals_of(egui::Theme::Dark, v);
     ctx.all_styles_mut(|s| {
@@ -302,6 +353,8 @@ fn apply_look(ctx: &egui::Context) {
         s.spacing.item_spacing = Vec2::new(8.0, 8.0);
         s.spacing.interact_size.y = 30.0;
         s.spacing.slider_width = 140.0;
+        // larger boxes to tick, so that they do not look like circles
+        s.spacing.icon_width = if is_apple() { 18.0 } else { 14.0 };
         s.text_styles.insert(egui::TextStyle::Body, font(14.0));
         s.text_styles.insert(egui::TextStyle::Button, font(14.0));
         s.text_styles.insert(egui::TextStyle::Small, font(13.0));
@@ -350,11 +403,12 @@ pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 
 /// Soft shadow under a card.
 pub fn shadow(painter: &egui::Painter, rect: Rect, radius: u8, strength: f32) {
+    let depth = if is_apple() { 0.4 } else { 1.0 };
     let s = epaint::Shadow {
         offset: [0, (4.0 + 6.0 * strength) as i8],
         blur: (12.0 + 18.0 * strength) as u8,
         spread: 0,
-        color: Color32::from_black_alpha((60.0 + 90.0 * strength) as u8),
+        color: Color32::from_black_alpha(((60.0 + 90.0 * strength) * depth) as u8),
     };
     painter.add(s.as_shape(rect, CornerRadius::same(radius)));
 }
