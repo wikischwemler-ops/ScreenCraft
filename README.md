@@ -2,11 +2,13 @@
 
 A fast, free screenshot tool for Windows 11, written in Rust. Press PrintScreen, click a window, screen or region, mark what matters and share it. It also records videos and keeps all captures in a library on your own PC, without an account or cloud.
 
-![ScreenCraft: the editor with arrow, step markers, highlight and speech bubble](docs/images/editor.png)
+![ScreenCraft: the editor with arrow, step markers, highlight and speech bubble](docs/images/window-editor.png)
 
-![ScreenCraft: the library with all captures](docs/images/library-light.png)
+![ScreenCraft: the library with all captures](docs/images/window-library.png)
 
-![ScreenCraft: the built-in player with subtitles](docs/images/player.png)
+![ScreenCraft: the built-in player with subtitles](docs/images/window-player.png)
+
+![ScreenCraft: settings with brightness and colours](docs/images/window-settings.png)
 
 ## Key points
 
