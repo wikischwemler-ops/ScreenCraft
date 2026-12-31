@@ -1,6 +1,7 @@
 //! Design system: colors, fonts, basic shapes.
 //!
-//! Six colour themes, each light and dark, the Arctic theme with its own shapes,
+//! Six colour themes and three looks of known editors, each light and dark, the Arctic
+//! theme with its own shapes,
 //! and the orange look of ScreenCraft itself. All building blocks of the UI take their colors from here so the look stays consistent.
 
 use crate::egui::{
@@ -323,7 +324,12 @@ fn apply_look(ctx: &egui::Context) {
     v.hyperlink_color = p.accent_2;
     v.selection.bg_fill = p
         .accent
-        .gamma_multiply(if is_arctic() { 0.28 } else { 0.55 });
+        // light text on a dark window needs a darker mark
+        .gamma_multiply(match (is_arctic(), dark) {
+            (true, _) => 0.28,
+            (_, true) => 0.4,
+            _ => 0.55,
+        });
     v.selection.stroke = Stroke::new(1.0_f32, p.accent_2);
     v.window_corner_radius = CornerRadius::same(R_LG);
     v.menu_corner_radius = CornerRadius::same(R_MD);

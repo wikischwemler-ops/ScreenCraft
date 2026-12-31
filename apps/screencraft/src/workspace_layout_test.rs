@@ -289,24 +289,56 @@ fn large_preview() {
     });
 }
 
+type Prepare<'a> = &'a dyn Fn(&mut WorkspaceUi);
+
+fn shot(dir: &std::path::Path, name: &str, w: f32, h: f32, wheel: usize, prepare: Prepare) {
+    let (ctx, mut ws) = window(dir);
+    prepare(&mut ws);
+    let at = if name.starts_with("side") {
+        Pos2::new(40.0, h - 60.0)
+    } else {
+        Pos2::new(w / 2.0, h / 2.0)
+    };
+    let img = crate::layout_audit::picture(&ctx, Vec2::new(w, h), 1.5, at, wheel, &mut |ctx| {
+        ws.ui(ctx, &mut Vec::new());
+    });
+    img.save(crate::layout_audit::picture_dir().join(format!("{name}.png")))
+        .unwrap();
+}
+
+#[test]
+#[ignore = "writes pictures to look at"]
+fn pictures_of_editor_looks() {
+    let dir = library();
+    let shot = |name: &str, w: f32, h: f32, wheel: usize, prepare: Prepare| {
+        self::shot(&dir, name, w, h, wheel, prepare);
+    };
+    for (look, dark) in ["onedarkpro", "github", "islands"]
+        .into_iter()
+        .flat_map(|look| [(look, false), (look, true)])
+    {
+        let cfg = sc_core::config::Config {
+            theme: look.into(),
+            dark_mode: dark,
+            ..Default::default()
+        };
+        theme::follow(&egui::Context::default(), &cfg);
+        let name =
+            |part: &str| format!("look-{look}-{}-{part}", if dark { "dark" } else { "light" });
+        shot(&name("main"), 958.0, 589.0, 0, &|_| {});
+        shot(&name("settings"), 958.0, 589.0, 0, &|ws| {
+            ws.settings.open_with(&cfg);
+            ws.settings.chapter = crate::settings_ui::Chapter::Appearance;
+        });
+    }
+}
+
 #[test]
 #[ignore = "writes pictures to look at"]
 fn pictures() {
     let dir = library();
-    let shot = |name: &str, w: f32, h: f32, wheel: usize, prepare: &dyn Fn(&mut WorkspaceUi)| {
-        let (ctx, mut ws) = window(&dir);
-        prepare(&mut ws);
-        let size = Vec2::new(w, h);
-        let at = if name.starts_with("side") {
-            Pos2::new(40.0, h - 60.0)
-        } else {
-            Pos2::new(w / 2.0, h / 2.0)
-        };
-        let img = crate::layout_audit::picture(&ctx, size, 1.5, at, wheel, &mut |ctx| {
-            ws.ui(ctx, &mut Vec::new());
-        });
-        img.save(crate::layout_audit::picture_dir().join(format!("{name}.png")))
-            .unwrap();
+    let shot = |name: &str, w: f32, h: f32, wheel: usize, prepare: Prepare| {
+        self::shot(&dir, name, w, h, wheel, prepare);
     };
     shot("side-top", 958.0, 589.0, 0, &|_| {});
     shot("side-end", 958.0, 589.0, 12, &|_| {});
