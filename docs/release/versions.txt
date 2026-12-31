@@ -1,0 +1,214 @@
+# Source of the version line in README.md and docs/versions.md.
+# One block per version, newest first: "version date", one or two short sentences,
+# then the changes: "+" new, "~" changed, "!" fixed.
+# After a change run: python tools/make_version_line.py
+
+0.6.22 2026-12-31
+Three more looks to choose, and the shortcuts on the desktop and in the Start menu take the colour of your theme.
++ One Dark Pro, GitHub and Islands
++ Shortcuts follow the theme
+~ Clearer marks in dark looks
+
+0.6.21 2026-12-31
+Settings with clear chapters: the list on the left, only the chosen chapter on the right.
+~ Chapters in the settings
+~ Clear switches
+~ Key list
+~ Shortcut conflicts in every chapter
+
+0.6.20 2026-12-31
+See a look before you keep it. The program icon follows the theme.
++ Preview of looks
++ Icon in the theme colour
+~ Flat look is now Arctic
+
+0.6.19 2026-12-31
+Six colour themes, each light and dark. The look can follow the setting of Windows.
++ Six colour themes
++ Flat look
++ Light or dark like Windows
+~ Petrol is the default
+~ Visible switches
+
+0.6.18 2026-12-27
+Every window fits every display, from small laptops to large monitors.
++ Editor fits every display
+! Nothing cut off in small windows
+! Wheel in the settings
+! Row of designs scrolls
+! Buttons of the player
+
+0.6.17 2026-12-26
+AI programs that support MCP can take captures, search the library and annotate images.
++ MCP server
+
+0.6.16 2026-12-25
+The PrintScreen key reacts quickly on a busy PC, and also while a program with administrator rights is in front.
+! Late reaction on a busy PC
+! Key with administrator programs
+~ Capture mode comes to the front
+~ Escape always works
+~ Reaction time in the log
+
+0.6.15 2026-12-23
+Two crashes in the editor are fixed.
+! Crash on a tool icon
+! Crash in a very low window
++ Crash note in the local log
+
+0.6.14 2026-12-23
+Save and copy sit next to the picture tools, so the way from the picture is short.
+~ Save and copy near the picture
+~ Buttons in groups
+~ Header fits narrow windows
+
+0.6.13 2026-12-19
+Images and videos have their own folders. The library still shows everything together.
++ Folders Images and Videos
++ Existing captures are sorted once
+~ Library notices new files
+
+0.6.12 2026-12-19
+Step markers start with their number, and the designs of a tool open right at its icon.
++ Marker number first
++ Designs at the tool icon
+! Number fields keep their size
+
+0.6.11 2026-12-18
+Recordings start clean, and videos play right from the library.
++ Play from the library
+! Clean start of a recording
+
+0.6.10 2026-12-18
+A small badge tells when a new version is out. Nothing is installed by itself.
++ Update badge
+! Sharp filter chips
+! Drawing options
+
+0.6.9 2026-12-18
+Parts of a window and the taskbar can be captured on their own. Capture mode has a new look.
++ Window parts
++ Taskbar
++ New capture look
++ Clearer recording bar
+~ Movable drawing options
+~ Close and reopen the options
+~ Tool bar keeps its height
+
+0.6.8 2026-12-16
+The licence texts of all components come with the program.
++ Licence texts
+
+0.6.7 2026-12-16
+Every remaining control explains itself with a tooltip.
++ Tooltips in the editor
++ Tooltips in the settings
+
+0.6.6 2026-12-14
+ScreenCraft can look for a new version and install it. Every pop-up can be captured.
++ Check for updates
++ Video without microphone
++ Show in folder
++ Undock by dragging
+! Every pop-up can be captured
+
+0.6.5 2026-12-14
+Right-click menus and the Start menu can be captured.
+! Menus can be captured
+! Enter and Space
+
+0.6.4 2026-12-14
+Windows error boxes can be captured, and the screen freezes the moment you press the key.
+! Windows error boxes
+! Capture under load
+
+0.6.3 2026-12-13
+Selecting several captures works again, and subtitles are sized with the mouse.
+! Ctrl+click and Shift+click
++ Subtitle size with the mouse
+~ New pictures in the README
+
+0.6.2 2026-12-12
+A calmer light look with sharper text.
+~ Calmer light look
+~ Sharper text
+~ Library chips
+~ Place and size per subtitle
+
+0.6.1 2026-12-12
+A built-in player shows, trims and saves recordings and adds subtitles.
++ Video player
++ Trim, MP4 and GIF
++ Subtitles
+~ Thin recording frame
+~ Window stays on its monitor
+~ Smaller magnifier
+! Long videos save completely
+
+0.6.0 2026-12-12
+Records the screen as MP4 with sound.
++ Screen recording
++ Pause and stop
++ MP4 with sound
++ Video settings
++ Crosshair and magnifier
++ Library filters
+
+0.5.0 2026-12-11
+Curly braces, printing, and browsing the library inside the editor.
++ Curly brace tool
++ Print from the editor
++ Browse in the editor
+~ Shadow strength
+~ New designs always appear
+
+0.4.0 2026-12-11
+Drag images out of the library into a folder, a mail or a web page.
++ Drag images out
++ About window
+~ No double import
+~ Unused setting removed
+
+0.3.0 2026-12-11
+Light and dark look, ready-made designs for every tool and a settings window.
++ Light and dark look
++ Options at the object
++ Designs for every tool
++ Tapered arrow
++ Step markers
++ See-through highlight
++ Blur and speech bubbles
++ Settings window
++ Animated installer
+~ PrintScreen key recovers
+~ Capture edge to edge
+~ Objects stay editable
+~ Crop over objects
+~ Window remembers its size
+~ Clean captures
+
+0.2.1 2026-12-11
+Documentation and code comments are in English.
+~ Everything in English
+
+0.2.0 2026-12-11
+Runs quietly in the background and starts with the PrintScreen key on all monitors.
++ Runs in the background
++ PrintScreen key
++ All monitors
++ Window at the bottom right
++ Short file names
++ Paging preview
++ Newest on top
++ Tray menu
++ Installer
++ Name, version and icon
++ New user interface
++ No lost key press
+
+0.1.0 2026-12-11
+The first version: capture, library and editor.
++ Capture
++ Library
++ Editor
++ Tray icon and shortcuts
