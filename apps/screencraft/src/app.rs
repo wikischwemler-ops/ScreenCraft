@@ -62,6 +62,8 @@ pub struct ScreenCraftApp {
     config: Config,
     config_path: PathBuf,
     _integration: Integration,
+    /// Colours of the program icon as Windows shows it now.
+    icon_colors: Option<[egui::Color32; 2]>,
     ws: WorkspaceUi,
     main_visible: bool,
     overlay: Overlay,
@@ -156,6 +158,7 @@ impl ScreenCraftApp {
             warm_overlay_at: Instant::now()
                 + Duration::from_millis(if start_hidden { 0 } else { 600 }),
             recording: None,
+            icon_colors: None,
         }
     }
 
@@ -306,6 +309,7 @@ impl ScreenCraftApp {
     fn toggle_main(&mut self) {
         if self.main_visible {
             self.main_visible = false;
+            self.ws.settings.close();
         } else {
             self.show_main();
         }
@@ -750,9 +754,22 @@ impl ScreenCraftApp {
 
 impl eframe::App for ScreenCraftApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if crate::theme::follow(ctx, &self.config) {
+        // While the settings are open, their look is shown before it is saved.
+        let look = if self.main_visible {
+            self.ws.settings.look(&self.config)
+        } else {
+            &self.config
+        };
+        if crate::theme::follow(ctx, look) {
             sc_platform::style::style_own_windows(crate::theme::is_dark());
         }
+        let colors = crate::theme::icon_colors();
+        if self.icon_colors != Some(colors) {
+            self.icon_colors = Some(colors);
+            self._integration.refresh_icon();
+            sc_platform::style::set_taskbar_icon(&crate::icon::rgba(256), 256);
+        }
+        sc_platform::style::taskbar_icon_own_windows();
         self.drain_events(ctx);
         self.tick(ctx);
         if let Some(rec) = &mut self.recording {
@@ -817,6 +834,8 @@ impl eframe::App for ScreenCraftApp {
             if !keep_open {
                 sc_platform::hotkeys::diag(format_args!("main window closed"));
                 self.main_visible = false;
+                self.ws.settings.close();
+                ctx.request_repaint();
             }
             for a in actions {
                 self.handle_ui(ctx, a);

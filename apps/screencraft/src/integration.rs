@@ -63,6 +63,20 @@ impl Integration {
     }
 }
 
+impl Integration {
+    /// Notification area icon in the colour of the theme.
+    pub fn refresh_icon(&self) {
+        if let (Some(t), Ok(icon)) = (&self._tray, tray_image()) {
+            let _ = t.set_icon(Some(icon));
+        }
+    }
+}
+
+fn tray_image() -> anyhow::Result<Icon> {
+    let size = 32;
+    Ok(Icon::from_rgba(crate::icon::rgba(size), size, size)?)
+}
+
 fn tooltip(keys: &Hotkeys) -> String {
     if keys.region.is_empty() {
         "ScreenCraft".to_string()
@@ -171,8 +185,7 @@ fn build_tray(tx: &Sender<Event>, ctx: &egui::Context, keys: &Hotkeys) -> anyhow
         updates.id().clone(),
     );
 
-    let size = 32;
-    let icon = Icon::from_rgba(crate::icon::rgba(size), size, size)?;
+    let icon = tray_image()?;
     let tip = tooltip(keys);
     let tray = TrayIconBuilder::new()
         .with_tooltip(tip)

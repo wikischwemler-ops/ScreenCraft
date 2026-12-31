@@ -1,6 +1,6 @@
 //! Design system: colors, fonts, basic shapes.
 //!
-//! Six colour themes, each light and dark, the Apple style with its own shapes,
+//! Six colour themes, each light and dark, the Arctic theme with its own shapes,
 //! and the orange look of ScreenCraft itself. All building blocks of the UI take their colors from here so the look stays consistent.
 
 use crate::egui::{
@@ -97,11 +97,11 @@ fn pal() -> Palette {
         muted: rgb(palette::muted()),
         faint: mix(palette::surface(), palette::muted(), 0.75),
         accent: rgb(palette::accent()),
-        // no gradients or lighter tones in the Apple style
+        // no gradients or lighter tones in the Arctic theme
         accent_2: mix(
             palette::accent(),
             0xFF_FFFF,
-            if is_apple() { 0.0 } else { 0.18 },
+            if is_arctic() { 0.0 } else { 0.18 },
         ),
         accent_fill: rgb(palette::accent_fill()),
         on_accent: rgb(palette::on_accent_fill()),
@@ -114,9 +114,9 @@ pub fn is_dark() -> bool {
     IS_DARK.load(Ordering::Relaxed)
 }
 
-/// The Apple style: flat, soft shadows, round buttons, plain switches.
-pub fn is_apple() -> bool {
-    !OWN.load(Ordering::Relaxed) && palette::is_apple()
+/// The Arctic theme: flat, soft shadows, round buttons, plain switches.
+pub fn is_arctic() -> bool {
+    !OWN.load(Ordering::Relaxed) && palette::is_arctic()
 }
 
 pub fn bg() -> Color32 {
@@ -146,6 +146,14 @@ pub fn faint() -> Color32 {
 pub fn accent() -> Color32 {
     pal().accent
 }
+/// Top and bottom colour of the program icon, the same for light and dark.
+pub fn icon_colors() -> [Color32; 2] {
+    if OWN.load(Ordering::Relaxed) {
+        return [rgb(0xF7923E), rgb(0xE25210)];
+    }
+    let c = rgb(palette::icon_fill());
+    [lerp_color(c, Color32::WHITE, 0.18), c]
+}
 /// Filled buttons and marks that carry [`on_accent`].
 pub fn accent_fill() -> Color32 {
     pal().accent_fill
@@ -153,7 +161,7 @@ pub fn accent_fill() -> Color32 {
 /// The other end of a gradient that starts with [`accent_fill`].
 pub fn accent_fill_2() -> Color32 {
     let p = pal();
-    if is_apple() {
+    if is_arctic() {
         p.accent_fill
     } else {
         p.accent_2
@@ -162,7 +170,7 @@ pub fn accent_fill_2() -> Color32 {
 /// A filled button under the pointer.
 pub fn accent_fill_hover(hover: f32) -> Color32 {
     let p = pal();
-    if is_apple() {
+    if is_arctic() {
         lerp_color(p.accent_fill, Color32::BLACK, hover * 0.12)
     } else {
         lerp_color(p.accent, p.accent_2, hover * 0.6)
@@ -186,9 +194,9 @@ pub const R_SM: u8 = 6;
 pub const R_MD: u8 = 10;
 pub const R_LG: u8 = 14;
 
-/// Corners of a button of this height: fully round in the Apple style.
+/// Corners of a button of this height: fully round in the Arctic theme.
 pub fn button_radius(height: f32) -> f32 {
-    if is_apple() {
+    if is_arctic() {
         height / 2.0
     } else {
         f32::from(R_MD)
@@ -315,7 +323,7 @@ fn apply_look(ctx: &egui::Context) {
     v.hyperlink_color = p.accent_2;
     v.selection.bg_fill = p
         .accent
-        .gamma_multiply(if is_apple() { 0.28 } else { 0.55 });
+        .gamma_multiply(if is_arctic() { 0.28 } else { 0.55 });
     v.selection.stroke = Stroke::new(1.0_f32, p.accent_2);
     v.window_corner_radius = CornerRadius::same(R_LG);
     v.menu_corner_radius = CornerRadius::same(R_MD);
@@ -338,11 +346,11 @@ fn apply_look(ctx: &egui::Context) {
         state.bg_fill = fill;
         state.weak_bg_fill = fill;
         state.bg_stroke = Stroke::new(1.0_f32, stroke);
-        state.corner_radius = CornerRadius::same(if is_apple() { 5 } else { R_SM + 2 });
+        state.corner_radius = CornerRadius::same(if is_arctic() { 5 } else { R_SM + 2 });
         state.fg_stroke = Stroke::new(1.0_f32, p.text);
     }
     w.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.muted);
-    if is_apple() {
+    if is_arctic() {
         // boxes to tick and slider rails: easy to see on the plain grey
         w.inactive.bg_fill = lerp_color(p.surface_hi, p.muted, 0.35);
     }
@@ -354,7 +362,7 @@ fn apply_look(ctx: &egui::Context) {
         s.spacing.interact_size.y = 30.0;
         s.spacing.slider_width = 140.0;
         // larger boxes to tick, so that they do not look like circles
-        s.spacing.icon_width = if is_apple() { 18.0 } else { 14.0 };
+        s.spacing.icon_width = if is_arctic() { 18.0 } else { 14.0 };
         s.text_styles.insert(egui::TextStyle::Body, font(14.0));
         s.text_styles.insert(egui::TextStyle::Button, font(14.0));
         s.text_styles.insert(egui::TextStyle::Small, font(13.0));
@@ -403,7 +411,7 @@ pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 
 /// Soft shadow under a card.
 pub fn shadow(painter: &egui::Painter, rect: Rect, radius: u8, strength: f32) {
-    let depth = if is_apple() { 0.4 } else { 1.0 };
+    let depth = if is_arctic() { 0.4 } else { 1.0 };
     let s = epaint::Shadow {
         offset: [0, (4.0 + 6.0 * strength) as i8],
         blur: (12.0 + 18.0 * strength) as u8,

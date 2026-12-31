@@ -80,6 +80,80 @@ pub fn style_own_windows(dark: bool) {
     DARK.store(dark, Ordering::Relaxed);
 }
 
+/// Current icon for the taskbar and Alt+Tab; 0 = none, Windows then takes the one in the EXE.
+#[cfg(windows)]
+static ICON: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// Uses these RGBA pixels as the large icon of all windows of this process from now on.
+#[cfg(windows)]
+pub fn set_taskbar_icon(rgba: &[u8], size: u32) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateIconFromResourceEx, DestroyIcon, GetSystemMetrics, HICON, LR_DEFAULTCOLOR, SM_CXICON,
+    };
+    // SAFETY: plain query.
+    let wanted = unsafe { GetSystemMetrics(SM_CXICON) }.max(16) as u32;
+    let Some(img) = image::RgbaImage::from_raw(size, size, rgba.to_vec()) else {
+        return;
+    };
+    let img = image::imageops::resize(&img, wanted, wanted, image::imageops::FilterType::Lanczos3);
+    let mut png = std::io::Cursor::new(Vec::new());
+    if img.write_to(&mut png, image::ImageFormat::Png).is_err() {
+        return;
+    }
+    // SAFETY: Windows copies the PNG; the old icon is destroyed after no window uses it.
+    unsafe {
+        let made = CreateIconFromResourceEx(
+            png.get_ref(),
+            true,
+            0x0003_0000,
+            wanted as i32,
+            wanted as i32,
+            LR_DEFAULTCOLOR,
+        );
+        let Ok(icon) = made else { return };
+        let old = ICON.swap(icon.0 as isize, Ordering::Relaxed);
+        taskbar_icon_own_windows();
+        if old != 0 {
+            let _ = DestroyIcon(HICON(old as *mut _));
+        }
+    }
+}
+
+/// Gives the icon to windows of this thread that do not have it yet. Cheap, runs every picture.
+#[cfg(windows)]
+pub fn taskbar_icon_own_windows() {
+    use windows::Win32::{
+        Foundation::{BOOL, HWND, LPARAM, TRUE, WPARAM},
+        System::Threading::GetCurrentThreadId,
+        UI::WindowsAndMessaging::{
+            EnumThreadWindows, SendMessageW, ICON_BIG, WM_GETICON, WM_SETICON,
+        },
+    };
+    unsafe extern "system" fn cb(hwnd: HWND, icon: LPARAM) -> BOOL {
+        let big = WPARAM(ICON_BIG as usize);
+        // SAFETY: a window of this thread; the icon lives until all windows have the next one.
+        unsafe {
+            if SendMessageW(hwnd, WM_GETICON, big, LPARAM(0)).0 != icon.0 {
+                SendMessageW(hwnd, WM_SETICON, big, icon);
+            }
+        }
+        TRUE
+    }
+    let icon = ICON.load(Ordering::Relaxed);
+    if icon != 0 {
+        // SAFETY: the callback only uses the passed handle.
+        unsafe {
+            let _ = EnumThreadWindows(GetCurrentThreadId(), Some(cb), LPARAM(icon));
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn set_taskbar_icon(_rgba: &[u8], _size: u32) {}
+
+#[cfg(not(windows))]
+pub fn taskbar_icon_own_windows() {}
+
 /// Title prefix of the windows shown while a video is recorded.
 pub const RECORDING_TITLE: &str = "ScreenCraft – Recording";
 

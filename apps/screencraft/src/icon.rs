@@ -1,7 +1,42 @@
-//! Own program icon, generated in code (no third-party graphics).
+//! Own program icon, generated in code (no third-party graphics). Windows, taskbar and
+//! notification area show it in the colour of the theme; the files on disk stay orange.
 
-/// RGBA pixels of a square icon: warm orange rounded square with white viewfinder corners.
+use crate::egui::{Color32, IconData};
+use std::sync::{Arc, Mutex};
+
+/// Colours of the icon in the files: the orange of the program itself.
+const FILE: [Color32; 2] = [
+    Color32::from_rgb(247, 146, 62),
+    Color32::from_rgb(226, 82, 16),
+];
+
+/// Pixels in the colour of the theme.
 pub fn rgba(size: u32) -> Vec<u8> {
+    draw(size, crate::theme::icon_colors())
+}
+
+/// Icon for a window. The same data until the colour changes: egui sends a new one to Windows.
+pub fn data() -> Arc<IconData> {
+    type Kept = Option<([Color32; 2], Arc<IconData>)>;
+    static LAST: Mutex<Kept> = Mutex::new(None);
+    let colors = crate::theme::icon_colors();
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((c, d)) = &*last {
+        if *c == colors {
+            return d.clone();
+        }
+    }
+    let d = Arc::new(IconData {
+        rgba: draw(64, colors),
+        width: 64,
+        height: 64,
+    });
+    *last = Some((colors, d.clone()));
+    d
+}
+
+/// RGBA pixels of a square icon: rounded square with white viewfinder corners.
+fn draw(size: u32, [top, bottom]: [Color32; 2]) -> Vec<u8> {
     let s = size as f32;
     let r = s * 0.22;
     let mut out = Vec::with_capacity((size * size * 4) as usize);
@@ -15,11 +50,11 @@ pub fn rgba(size: u32) -> Vec<u8> {
                 (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
             let alpha = (0.5 - outside).clamp(0.0, 1.0);
             let t = fy / s;
-            // orange gradient, the accent of the UI
+            let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) as u8;
             let mut c = [
-                (247.0 - 21.0 * t) as u8,
-                (146.0 - 64.0 * t) as u8,
-                (62.0 - 46.0 * t) as u8,
+                mix(top.r(), bottom.r()),
+                mix(top.g(), bottom.g()),
+                mix(top.b(), bottom.b()),
             ];
             if corner(fx / s, fy / s) {
                 c = [255, 255, 255];
@@ -47,7 +82,7 @@ pub fn write_ico(path: &std::path::Path) -> anyhow::Result<()> {
     use image::codecs::ico::{IcoEncoder, IcoFrame};
     let frames = [16u32, 20, 24, 32, 40, 48, 64, 128, 256]
         .iter()
-        .map(|&s| IcoFrame::as_png(&rgba(s), s, s, image::ExtendedColorType::Rgba8))
+        .map(|&s| IcoFrame::as_png(&draw(s, FILE), s, s, image::ExtendedColorType::Rgba8))
         .collect::<Result<Vec<_>, _>>()?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;

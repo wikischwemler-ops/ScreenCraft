@@ -606,11 +606,7 @@ impl Editor {
             .with_title(title)
             .with_inner_size(place.size)
             .with_min_inner_size(editor_place::LEAST)
-            .with_icon(std::sync::Arc::new(egui::IconData {
-                rgba: crate::icon::rgba(64),
-                width: 64,
-                height: 64,
-            }));
+            .with_icon(crate::icon::data());
         if let Some(pos) = place.pos {
             builder = builder.with_position(pos);
         }
@@ -759,7 +755,13 @@ impl Editor {
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
-                    theme::gradient_rect(ui.painter(), r, 8.0, theme::accent_fill(), theme::accent_fill_2());
+                    theme::gradient_rect(
+                        ui.painter(),
+                        r,
+                        8.0,
+                        theme::accent_fill(),
+                        theme::accent_fill_2(),
+                    );
                     icons::paint_at(
                         ui.painter(),
                         r.center(),

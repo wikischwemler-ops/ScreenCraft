@@ -373,11 +373,7 @@ impl WorkspaceUi {
             .with_inner_size(size)
             .with_min_inner_size([560.0, 420.0])
             .with_maximized(maximized)
-            .with_icon(std::sync::Arc::new(egui::IconData {
-                rgba: crate::icon::rgba(64),
-                width: 64,
-                height: 64,
-            }));
+            .with_icon(crate::icon::data());
         let builder = if visible {
             builder
         } else {

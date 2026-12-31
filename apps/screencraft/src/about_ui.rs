@@ -18,7 +18,7 @@ const LICENCES_URL: &str =
 #[derive(Default)]
 pub struct AboutUi {
     pub open: bool,
-    logo: Option<egui::TextureHandle>,
+    logo: Option<([Color32; 2], egui::TextureHandle)>,
     copied: bool,
     pub updater: crate::updater::Updater,
 }
@@ -47,6 +47,10 @@ impl AboutUi {
             self.open = false;
             return;
         }
+        let colors = crate::theme::icon_colors();
+        if self.logo.as_ref().is_some_and(|l| l.0 != colors) {
+            self.logo = None;
+        }
         let logo = self
             .logo
             .get_or_insert_with(|| {
@@ -55,8 +59,10 @@ impl AboutUi {
                     [size as usize, size as usize],
                     &crate::icon::rgba(size),
                 );
-                ctx.load_texture("about-logo", image, egui::TextureOptions::LINEAR)
+                let logo = ctx.load_texture("about-logo", image, egui::TextureOptions::LINEAR);
+                (colors, logo)
             })
+            .1
             .clone();
         let screen = ctx.screen_rect();
         ctx.layer_painter(egui::LayerId::new(
