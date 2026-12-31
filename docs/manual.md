@@ -1,7 +1,7 @@
 Full manual. Short version: [README.md](../README.md)
 
 <p align="center">
-  <img src="images/editor.png" alt="ScreenCraft editor with arrow, step markers, highlight and speech bubble" width="900">
+  <img src="images/window-editor.png" alt="ScreenCraft editor with arrow, step markers, highlight and speech bubble" width="900">
 </p>
 
 <h1 align="center">ScreenCraft</h1>
@@ -60,7 +60,7 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 - The video is saved as `SC_YYYY-MM-DD_hh-mm-ss.mp4` (H.264 with AAC sound) next to your images, shows up in the library and plays at once in the built-in player.
 
 <p align="center">
-  <img src="images/player.png" alt="Built-in player with a subtitle over the video and the subtitle list with place and size sliders" width="900">
+  <img src="images/window-player.png" alt="Built-in player with a subtitle over the video and the subtitle list with place and size sliders" width="900">
 </p>
 
 - **Built-in player**: play and pause with sound, drag the two markers on the timeline to keep only a part, then **save it as MP4 or GIF**. **Export picture** saves the frame shown as PNG, **Normalize sound** evens out quiet recordings, **Subtitles** lays your own text over the video for chosen times, at any place and size (sliders, or drag the text in the picture and its corners) (stored next to the video as `.srt` and burned in when you save), **Delete** moves the video to the Recycle Bin. Space plays and pauses, the arrow keys seek.
@@ -69,7 +69,7 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 ## Your library, light or dark
 
 <p align="center">
-  <img src="images/library-light.png" alt="Library in the light look" width="440">
+  <img src="images/window-library.png" alt="Library in the light look" width="440">
   &nbsp;
   <img src="images/library-dark.png" alt="Library in the dark look" width="440">
 </p>
@@ -136,6 +136,10 @@ If another capture tool is running, it may grab the PrintScreen key first. Close
 ## Settings
 
 Open **Settings** in the main window or the tray menu to assign shortcuts for full screen, last region, the main window and video recording, set the video quality and sound, choose the folders, the capture delay, JPEG quality, automatic clean-up, the look and more. The chapters are listed on the left (Up and Down go through them), and only the chosen one is shown. Settings can be exported and imported as JSON. They are stored in `%APPDATA%\ScreenCraft\config.toml`.
+
+<p align="center">
+  <img src="images/window-settings.png" alt="Settings with brightness and colours" width="900">
+</p>
 
 ## Version and help
 
