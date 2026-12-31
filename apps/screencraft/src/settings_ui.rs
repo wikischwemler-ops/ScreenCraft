@@ -391,22 +391,27 @@ impl SettingsUi {
         let mut new = Chapter::ALL
             [(at.unwrap_or(0) as isize + step).clamp(0, Chapter::ALL.len() as isize - 1) as usize];
         ui.spacing_mut().item_spacing.y = 2.0;
+        // The mark of the chosen chapter lies under the names; in Flow it glides.
+        let place = Chapter::ALL.iter().position(|c| *c == new).unwrap_or(0);
+        let mark = egui::Rect::from_min_size(
+            ui.cursor().min + Vec2::new(0.0, place as f32 * 32.0),
+            Vec2::new(ui.available_width(), 30.0),
+        );
+        let top = crate::motion::glide(ui.ctx(), ui.id().with("mark"), place as f32 * 32.0);
+        let mark = mark.translate(Vec2::new(0.0, top - place as f32 * 32.0));
+        let fill = theme::lerp_color(theme::panel(), theme::accent(), 0.2);
+        ui.painter().rect_filled(mark, theme::R_SM, fill);
+        let bar = mark
+            .with_max_x(mark.left() + 3.0)
+            .shrink2(Vec2::new(0.0, 5.0));
+        ui.painter().rect_filled(bar, 1.5, theme::accent());
         for c in Chapter::ALL {
             let on = c == new;
             let (r, resp) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), egui::Sense::click());
             let p = ui.painter();
-            if on || resp.hovered() || resp.has_focus() {
-                let fill = if on {
-                    theme::lerp_color(theme::panel(), theme::accent(), 0.2)
-                } else {
-                    theme::surface()
-                };
-                p.rect_filled(r, theme::R_SM, fill);
-            }
-            if on {
-                let bar = r.with_max_x(r.left() + 3.0).shrink2(Vec2::new(0.0, 5.0));
-                p.rect_filled(bar, 1.5, theme::accent());
+            if !on && (resp.hovered() || resp.has_focus()) {
+                p.rect_filled(r, theme::R_SM, theme::surface());
             }
             let font = if on {
                 theme::strong(14.0)
@@ -440,6 +445,9 @@ impl SettingsUi {
     /// The chosen chapter. Its name stays in place while the rest scrolls.
     fn page(&mut self, ui: &mut egui::Ui, config_path: &std::path::Path) {
         let (name, about) = self.chapter.text();
+        // Only the visibility changes, never a place.
+        let there = crate::motion::appear(ui.ctx(), ui.id().with("page"), self.chapter as u64);
+        ui.multiply_opacity(there);
         ui.label(RichText::new(name).font(theme::strong(20.0)));
         hint(ui, about);
         ui.add_space(6.0);

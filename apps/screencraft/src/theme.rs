@@ -1,8 +1,8 @@
 //! Design system: colors, fonts, basic shapes.
 //!
-//! Six colour themes and three looks of known editors, each light and dark, the Arctic
-//! theme with its own shapes,
-//! and the orange look of ScreenCraft itself. All building blocks of the UI take their colors from here so the look stays consistent.
+//! Six colour themes, three looks of known editors, six from GitCraft, each light and dark,
+//! Arctic with its own shapes, Flow with its own motion, and the orange look of ScreenCraft
+//! itself. All building blocks of the UI take their colors from here so the look stays consistent.
 
 use crate::egui::{
     self, epaint, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Pos2, Rect,
@@ -120,6 +120,11 @@ pub fn is_arctic() -> bool {
     !OWN.load(Ordering::Relaxed) && palette::is_arctic()
 }
 
+/// The Flow look: small corners, and things glide to their place.
+pub fn is_flow() -> bool {
+    !OWN.load(Ordering::Relaxed) && palette::is_flow()
+}
+
 pub fn bg() -> Color32 {
     pal().bg
 }
@@ -199,6 +204,8 @@ pub const R_LG: u8 = 14;
 pub fn button_radius(height: f32) -> f32 {
     if is_arctic() {
         height / 2.0
+    } else if is_flow() {
+        5.0
     } else {
         f32::from(R_MD)
     }
@@ -331,8 +338,8 @@ fn apply_look(ctx: &egui::Context) {
             _ => 0.55,
         });
     v.selection.stroke = Stroke::new(1.0_f32, p.accent_2);
-    v.window_corner_radius = CornerRadius::same(R_LG);
-    v.menu_corner_radius = CornerRadius::same(R_MD);
+    v.window_corner_radius = CornerRadius::same(if is_flow() { 8 } else { R_LG });
+    v.menu_corner_radius = CornerRadius::same(if is_flow() { 8 } else { R_MD });
     v.window_stroke = Stroke::new(1.0_f32, p.border);
     v.window_shadow = epaint::Shadow {
         offset: [0, 10],
@@ -352,7 +359,11 @@ fn apply_look(ctx: &egui::Context) {
         state.bg_fill = fill;
         state.weak_bg_fill = fill;
         state.bg_stroke = Stroke::new(1.0_f32, stroke);
-        state.corner_radius = CornerRadius::same(if is_arctic() { 5 } else { R_SM + 2 });
+        state.corner_radius = CornerRadius::same(if is_arctic() || is_flow() {
+            5
+        } else {
+            R_SM + 2
+        });
         state.fg_stroke = Stroke::new(1.0_f32, p.text);
     }
     w.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.muted);

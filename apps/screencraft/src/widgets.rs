@@ -404,7 +404,7 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
         *on = !*on;
         resp.mark_changed();
     }
-    let t = ui.ctx().animate_bool(resp.id, *on);
+    let t = crate::motion::soft(ui.ctx().animate_bool(resp.id, *on));
     let track =
         egui::Rect::from_min_size(rect.min + egui::vec2(0.0, (total.y - size.y) / 2.0), size);
     // the Arctic theme has a white knob, so the track that is off must be darker

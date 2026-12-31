@@ -36,6 +36,29 @@ pub struct Monitor {
 
 pub use capture::capture_rect;
 
+/// "Animation effects" is on in the Windows settings.
+#[cfg(windows)]
+pub fn animations() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    let mut on = windows::Win32::Foundation::BOOL(1);
+    let _ = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(std::ptr::from_mut(&mut on).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    on.as_bool()
+}
+
+#[cfg(not(windows))]
+pub fn animations() -> bool {
+    true
+}
+
 /// Ctrl, Shift and Alt as Windows sees them right now. egui does not always get
 /// the modifier state in windows shown as viewports of a hidden root window.
 #[cfg(windows)]

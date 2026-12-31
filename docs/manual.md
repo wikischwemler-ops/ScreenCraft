@@ -84,6 +84,8 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 - Drag & drop or paste images from the clipboard to add them; right-click a capture for more, such as *Show in Explorer*.
 - Light or dark look in six colour themes (Graphite, Instrument, Steel blue, Windows 11, Monochrome, Petrol) plus the orange ScreenCraft look, switchable in the settings.
 - The looks of three known editors: **One Dark Pro**, **GitHub** and **Islands**, each light and dark.
+- **Flow**: cool, calm grounds and a clear blue. The mark in the list of chapters glides to its new place, a chapter fades in, and switches and cards move softly. When animation effects are off in Windows, everything is at its place at once.
+- Six looks from GitCraft: **Mint**, **Blue**, **Gold**, **Coral**, **Plum** and **Nova**, each light and dark.
 - **Arctic**: a flat look with round buttons, plain switches and system blue, light and dark. Choose it in the settings under Appearance; it is not the default.
 - ScreenCraft starts light; it can also follow Windows. A look you pick in the settings shows at once; *Save* keeps it, closing without saving brings the old one back.
 - The program icon in windows, taskbar and notification area takes the colour of the theme. After *Save* the shortcuts in the Start menu, on the desktop and on the taskbar follow as well.
