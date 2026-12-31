@@ -85,7 +85,7 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 - Light or dark look in six colour themes (Graphite, Instrument, Steel blue, Windows 11, Monochrome, Petrol) plus the orange ScreenCraft look, switchable in the settings.
 - **Arctic**: a flat look with round buttons, plain switches and system blue, light and dark. Choose it in the settings under Appearance; it is not the default.
 - ScreenCraft starts light; it can also follow Windows. A look you pick in the settings shows at once; *Save* keeps it, closing without saving brings the old one back.
-- The program icon in windows, taskbar and notification area takes the colour of the theme.
+- The program icon in windows, taskbar and notification area takes the colour of the theme. After *Save* the shortcuts in the Start menu, on the desktop and on the taskbar follow as well.
 
 <p align="center">
   <img src="images/window-library-selection.png" alt="Library with several captures selected and the action bar" width="900">

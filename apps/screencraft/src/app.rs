@@ -64,6 +64,8 @@ pub struct ScreenCraftApp {
     _integration: Integration,
     /// Colours of the program icon as Windows shows it now.
     icon_colors: Option<[egui::Color32; 2]>,
+    /// The same for the shortcuts; they follow only a saved theme.
+    link_colors: Option<[egui::Color32; 2]>,
     ws: WorkspaceUi,
     main_visible: bool,
     overlay: Overlay,
@@ -159,6 +161,7 @@ impl ScreenCraftApp {
                 + Duration::from_millis(if start_hidden { 0 } else { 600 }),
             recording: None,
             icon_colors: None,
+            link_colors: None,
         }
     }
 
@@ -760,6 +763,7 @@ impl eframe::App for ScreenCraftApp {
         } else {
             &self.config
         };
+        let saved_look = std::ptr::eq(look, &self.config);
         if crate::theme::follow(ctx, look) {
             sc_platform::style::style_own_windows(crate::theme::is_dark());
         }
@@ -768,6 +772,10 @@ impl eframe::App for ScreenCraftApp {
             self.icon_colors = Some(colors);
             self._integration.refresh_icon();
             sc_platform::style::set_taskbar_icon(&crate::icon::rgba(256), 256);
+        }
+        if saved_look && self.link_colors != Some(colors) {
+            self.link_colors = Some(colors);
+            crate::icon::color_shortcuts(colors);
         }
         sc_platform::style::taskbar_icon_own_windows();
         self.drain_events(ctx);

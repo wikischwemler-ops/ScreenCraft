@@ -15,6 +15,8 @@ pub mod instance;
 pub mod mouse_guard;
 pub mod print;
 pub mod priority;
+#[cfg(windows)]
+pub mod shortcut;
 pub mod style;
 pub mod thumbnail;
 pub mod tray_pin;
