@@ -32,7 +32,7 @@ Full manual. Short version: [README.md](../README.md)
 ## Annotate like a pro
 
 <p align="center">
-  <img src="images/drawing-options.png" alt="Drawing options of the step markers" width="900">
+  <img src="images/window-options.png" alt="Drawing options of the step markers" width="900">
 </p>
 
 Select any object and its options open right next to it:
@@ -71,11 +71,11 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 <p align="center">
   <img src="images/window-library.png" alt="Library in the light look" width="440">
   &nbsp;
-  <img src="images/library-dark.png" alt="Library in the dark look" width="440">
+  <img src="images/window-library-dark.png" alt="Library in the dark look" width="440">
 </p>
 
 <p align="center">
-  <img src="images/library-arctic.png" alt="Library in the Arctic theme with three captures selected" width="700">
+  <img src="images/window-library-arctic.png" alt="Library in the Arctic theme" width="700">
 </p>
 
 - All captures in one gallery, grouped by day, newest first, with search (wildcards supported).
@@ -88,7 +88,7 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 - The program icon in windows, taskbar and notification area takes the colour of the theme.
 
 <p align="center">
-  <img src="images/library-selection.png" alt="Library with several captures selected and the action bar" width="900">
+  <img src="images/window-library-selection.png" alt="Library with several captures selected and the action bar" width="900">
 </p>
 
 ## AI assistants (MCP)
