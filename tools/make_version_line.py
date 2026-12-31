@@ -73,7 +73,7 @@ def picture(versions, theme):
     def width(text, size):
         font = fonts.setdefault(size, ImageFont.truetype("segoeui.ttf", size * 10))
         # room for other fonts, which may be wider
-        return font.getlength(text) / 10 * 1.08
+        return font.getlength(text) / 10 * 1.03
 
     out, y = [], 0
 
@@ -100,9 +100,9 @@ def picture(versions, theme):
             line = f"{line} {word}".strip()
         x, row = LEFT, row - 8
         for kind, name in changes:
-            w = round(width(name, 14)) + 36
+            w = round(width(name, 14)) + 39
             if x + w > WIDTH - 4:
-                x, row = LEFT, row + 36
+                x, row = LEFT, row + 39
             out.append(f'<rect x="{x + .5}" y="{row + .5}" width="{w}" height="28" rx="14" fill="{c["chip"]}" stroke="{c["line"]}"/>')
             out.append(f'<circle cx="{x + 15}" cy="{row + 14.5}" r="4" fill="{c["kinds"][kind]}"/>')
             text(x + 26, row + 19.5, name, 14, c["text"])
