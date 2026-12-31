@@ -1,6 +1,6 @@
 //! The six colour themes of all tools, each light and dark. Ids and colours are the same
-//! in every tool (as in LabPower); change them everywhere or not at all. The seventh, the
-//! Arctic theme, is an extra to choose and never the default.
+//! in every tool (as in LabPower); change them everywhere or not at all. Arctic and the
+//! looks of known editors are extras to choose and never the default.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
@@ -45,7 +45,7 @@ pub struct Palette {
 }
 
 #[rustfmt::skip]
-pub const ALL: [Palette; 7] = [
+pub const ALL: [Palette; 10] = [
     Palette {
         id: "graphit",
         name: "Graphite",
@@ -88,6 +88,27 @@ pub const ALL: [Palette; 7] = [
         name: "Arctic",
         dark: [0x1C1C1E, 0x242426, 0x2C2C2E, 0x3A3A3C, 0x1C1C1E, 0x48484A, 0xFFFFFF, 0xB4B4B9, 0x3F9EFF, 0x00152B, 0x30D158, 0xFF6961, 0x5CB8FF, 0xFFD60A],
         light: [0xF2F2F7, 0xE9E9EE, 0xFFFFFF, 0xE5E5EA, 0xFFFFFF, 0xD1D1D6, 0x000000, 0x5A5A5F, 0x0062CE, 0xFFFFFF, 0x007A2D, 0xD70F26, 0x0062CE, 0x8A5A00],
+    },
+    // Looks of well-known editors, only in ScreenCraft so far. Some tones are lighter or
+    // darker than there, so that text stays readable. One Dark Pro has no light side of its
+    // own; the one here is made to match.
+    Palette {
+        id: "onedarkpro",
+        name: "One Dark Pro",
+        dark: [0x282C34, 0x21252B, 0x2C313A, 0x363C47, 0x1D1F23, 0x3E4452, 0xD7DAE0, 0xABB2BF, 0x61AFEF, 0x0B1622, 0x8CC265, 0xEB7580, 0x61AFEF, 0xE5C07B],
+        light: [0xFAFAFA, 0xEAEAEB, 0xFFFFFF, 0xE5E5E6, 0xFFFFFF, 0xD0D0D3, 0x383A42, 0x565963, 0x3568D8, 0xFFFFFF, 0x2F7A2E, 0xC23B2E, 0x3568D8, 0x8A6100],
+    },
+    Palette {
+        id: "github",
+        name: "GitHub",
+        dark: [0x0D1117, 0x010409, 0x161B22, 0x21262D, 0x0D1117, 0x30363D, 0xE6EDF3, 0x9198A1, 0x4493F8, 0x03101F, 0x3FB950, 0xF85149, 0x4493F8, 0xD29922],
+        light: [0xFFFFFF, 0xF6F8FA, 0xFFFFFF, 0xEFF2F5, 0xFFFFFF, 0xD0D7DE, 0x1F2328, 0x59636E, 0x0969DA, 0xFFFFFF, 0x1A7F37, 0xD1242F, 0x0969DA, 0x9A6700],
+    },
+    Palette {
+        id: "islands",
+        name: "Islands",
+        dark: [0x191A1C, 0x26282C, 0x212326, 0x33353B, 0x191A1C, 0x40434A, 0xD1D3D9, 0xA6A9AF, 0x71A1FE, 0x0A1530, 0x5FC27E, 0xF47C7C, 0x71A1FE, 0xE0B050],
+        light: [0xF7F8F9, 0xE9EAEE, 0xFFFFFF, 0xE8E8EB, 0xFFFFFF, 0xD1D3D9, 0x000000, 0x5A5D64, 0x2F5EB9, 0xFFFFFF, 0x0A7546, 0xB3281E, 0x2F5EB9, 0x8A5F00],
     },
 ];
 
