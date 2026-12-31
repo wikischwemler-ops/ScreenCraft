@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 556" width="880" height="556" font-family="'Segoe UI', system-ui, -apple-system, 'Noto Sans', Helvetica, Arial, sans-serif"><title>The newest versions of ScreenCraft</title>
+<path d="M134 26V428" stroke="#3d444d" stroke-width="2"/><circle cx="134" cy="26" r="6" fill="#4493f8"/><circle cx="134" cy="198" r="6" fill="#9198a1"/><circle cx="134" cy="313" r="6" fill="#9198a1"/><circle cx="134" cy="428" r="6" fill="#9198a1"/>
+<text x="110" y="33" font-size="20" fill="#f0f6fc" font-weight="600" text-anchor="end">v0.6.22</text>
+<text x="110" y="55" font-size="14" fill="#9198a1" text-anchor="end">Dec 31, 2026</text>
+<rect x="160" y="14" width="60" height="24" rx="12" fill="#13294b"/>
+<text x="190" y="31" font-size="14" fill="#4493f8" font-weight="600" text-anchor="middle">Latest</text>
+<text x="160" y="64" font-size="16" fill="#f0f6fc">Three more looks to choose, and the shortcuts on the desktop and in the Start menu take the</text>
+<text x="160" y="89" font-size="16" fill="#f0f6fc">colour of your theme.</text>
+<rect x="160.5" y="106.5" width="252" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="175" cy="120.5" r="4" fill="#3fb950"/>
+<text x="186" y="125.5" font-size="14" fill="#f0f6fc">One Dark Pro, GitHub and Islands</text>
+<rect x="420.5" y="106.5" width="210" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="435" cy="120.5" r="4" fill="#3fb950"/>
+<text x="446" y="125.5" font-size="14" fill="#f0f6fc">Shortcuts follow the theme</text>
+<rect x="638.5" y="106.5" width="211" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="653" cy="120.5" r="4" fill="#4493f8"/>
+<text x="664" y="125.5" font-size="14" fill="#f0f6fc">Clearer marks in dark looks</text>
+<text x="160" y="158" font-size="14" fill="#9198a1">New 2 · Changed 1</text>
+<text x="110" y="205" font-size="20" fill="#f0f6fc" font-weight="600" text-anchor="end">v0.6.21</text>
+<text x="110" y="227" font-size="14" fill="#9198a1" text-anchor="end">Dec 31, 2026</text>
+<text x="160" y="204" font-size="16" fill="#f0f6fc">Settings with clear chapters: the list on the left, only the chosen chapter on the right.</text>
+<rect x="160.5" y="221.5" width="189" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="175" cy="235.5" r="4" fill="#4493f8"/>
+<text x="186" y="240.5" font-size="14" fill="#f0f6fc">Chapters in the settings</text>
+<rect x="357.5" y="221.5" width="129" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="372" cy="235.5" r="4" fill="#4493f8"/>
+<text x="383" y="240.5" font-size="14" fill="#f0f6fc">Clear switches</text>
+<rect x="494.5" y="221.5" width="84" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="509" cy="235.5" r="4" fill="#4493f8"/>
+<text x="520" y="240.5" font-size="14" fill="#f0f6fc">Key list</text>
+<rect x="586.5" y="221.5" width="254" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="601" cy="235.5" r="4" fill="#4493f8"/>
+<text x="612" y="240.5" font-size="14" fill="#f0f6fc">Shortcut conflicts in every chapter</text>
+<text x="160" y="273" font-size="14" fill="#9198a1">Changed 4</text>
+<text x="110" y="320" font-size="20" fill="#f0f6fc" font-weight="600" text-anchor="end">v0.6.20</text>
+<text x="110" y="342" font-size="14" fill="#9198a1" text-anchor="end">Dec 31, 2026</text>
+<text x="160" y="319" font-size="16" fill="#f0f6fc">See a look before you keep it. The program icon follows the theme.</text>
+<rect x="160.5" y="336.5" width="142" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="175" cy="350.5" r="4" fill="#3fb950"/>
+<text x="186" y="355.5" font-size="14" fill="#f0f6fc">Preview of looks</text>
+<rect x="310.5" y="336.5" width="195" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="325" cy="350.5" r="4" fill="#3fb950"/>
+<text x="336" y="355.5" font-size="14" fill="#f0f6fc">Icon in the theme colour</text>
+<rect x="513.5" y="336.5" width="178" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="528" cy="350.5" r="4" fill="#4493f8"/>
+<text x="539" y="355.5" font-size="14" fill="#f0f6fc">Flat look is now Arctic</text>
+<text x="160" y="388" font-size="14" fill="#9198a1">New 2 · Changed 1</text>
+<text x="110" y="435" font-size="20" fill="#f0f6fc" font-weight="600" text-anchor="end">v0.6.19</text>
+<text x="110" y="457" font-size="14" fill="#9198a1" text-anchor="end">Dec 31, 2026</text>
+<text x="160" y="434" font-size="16" fill="#f0f6fc">Six colour themes, each light and dark. The look can follow the setting of Windows.</text>
+<rect x="160.5" y="451.5" width="151" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="175" cy="465.5" r="4" fill="#3fb950"/>
+<text x="186" y="470.5" font-size="14" fill="#f0f6fc">Six colour themes</text>
+<rect x="319.5" y="451.5" width="93" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="334" cy="465.5" r="4" fill="#3fb950"/>
+<text x="345" y="470.5" font-size="14" fill="#f0f6fc">Flat look</text>
+<rect x="420.5" y="451.5" width="208" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="435" cy="465.5" r="4" fill="#3fb950"/>
+<text x="446" y="470.5" font-size="14" fill="#f0f6fc">Light or dark like Windows</text>
+<rect x="636.5" y="451.5" width="162" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="651" cy="465.5" r="4" fill="#4493f8"/>
+<text x="662" y="470.5" font-size="14" fill="#f0f6fc">Petrol is the default</text>
+<rect x="160.5" y="490.5" width="138" height="28" rx="14" fill="#151b23" stroke="#3d444d"/>
+<circle cx="175" cy="504.5" r="4" fill="#4493f8"/>
+<text x="186" y="509.5" font-size="14" fill="#f0f6fc">Visible switches</text>
+<text x="160" y="542" font-size="14" fill="#9198a1">New 3 · Changed 2</text>
+</svg>
