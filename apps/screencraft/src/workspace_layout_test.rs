@@ -246,9 +246,12 @@ fn selection_of_one_and_of_many() {
 
 #[test]
 fn settings_window() {
-    audit_dialog("settings", |ws| {
-        ws.settings.open_with(&sc_core::config::Config::default());
-    });
+    for chapter in crate::settings_ui::Chapter::ALL {
+        audit_dialog(&format!("settings, {chapter:?}"), |ws| {
+            ws.settings.open_with(&sc_core::config::Config::default());
+            ws.settings.chapter = chapter;
+        });
+    }
 }
 
 #[test]
@@ -312,9 +315,32 @@ fn pictures() {
     shot("select", 560.0, 420.0, 0, &|ws| {
         ws.selected = vec![ws.entries[0].path.clone()];
     });
-    shot("settings", 560.0, 480.0, 0, &|ws| {
-        ws.settings.open_with(&sc_core::config::Config::default());
-    });
+    for (look, dark) in [("petrol", false), ("windows11", true)] {
+        let cfg = sc_core::config::Config {
+            theme: look.into(),
+            dark_mode: dark,
+            ..Default::default()
+        };
+        // the look holds for every window made after this
+        theme::follow(&egui::Context::default(), &cfg);
+        for chapter in crate::settings_ui::Chapter::ALL {
+            for (w, h) in [(560.0, 480.0), (958.0, 589.0)] {
+                // the narrow window only once
+                if dark && w < 600.0 {
+                    continue;
+                }
+                let name = format!("settings-{look}-{chapter:?}-{w}");
+                shot(&name, w, h, 0, &|ws| {
+                    ws.settings.open_with(&cfg);
+                    ws.settings.chapter = chapter;
+                });
+            }
+        }
+    }
+    theme::follow(
+        &egui::Context::default(),
+        &sc_core::config::Config::default(),
+    );
     shot("about", 958.0, 589.0, 0, &|ws| ws.about.open());
     shot("preview", 560.0, 420.0, 0, &|ws| {
         ws.large = Some((ws.entries[2].path.clone(), None));

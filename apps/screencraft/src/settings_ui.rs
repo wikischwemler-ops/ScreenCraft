@@ -20,6 +20,8 @@ pub struct Saved {
 #[derive(Default)]
 pub struct SettingsUi {
     pub open: bool,
+    /// The chapter on the right; stays the same when the window is opened again.
+    pub chapter: Chapter,
     draft: Option<Config>,
     autostart: bool,
     /// Index of the shortcut that waits for a key (index into GLOBAL).
@@ -50,55 +52,110 @@ const GLOBAL: [(&str, &str); 6] = [
     ),
 ];
 
-/// Fixed shortcuts inside ScreenCraft (shown for reference).
-const FIXED: &[(&str, &str)] = &[
-    ("Library", "Enter = edit · Del = delete · F2 = rename"),
+/// One chapter of the settings. Only one is shown at a time, so nobody has to find
+/// out while scrolling where the next one starts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Chapter {
+    #[default]
+    Shortcuts,
+    Keys,
+    Storage,
+    Appearance,
+    Capture,
+    Video,
+    General,
+}
+
+impl Chapter {
+    pub const ALL: [Self; 7] = [
+        Self::Shortcuts,
+        Self::Capture,
+        Self::Video,
+        Self::Storage,
+        Self::Appearance,
+        Self::General,
+        Self::Keys,
+    ];
+
+    /// Name in the list, and what the chapter is about.
+    fn text(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Shortcuts => ("Shortcuts", "Keys that work everywhere in Windows."),
+            Self::Capture => ("Screenshots", "How screenshots are taken and saved."),
+            Self::Video => ("Video", "Picture, sound and end of a recording."),
+            Self::Storage => ("Storage", "Where captures are kept, and how many."),
+            Self::Appearance => ("Appearance", "Light or dark, and the colours."),
+            Self::General => ("General", "Start with Windows, configuration file."),
+            Self::Keys => ("Key list", "Fixed keys inside ScreenCraft."),
+        }
+    }
+}
+
+/// Fixed shortcuts inside ScreenCraft (shown for reference): place, then key and effect.
+type KeyGroup = (&'static str, &'static [(&'static str, &'static str)]);
+const FIXED: &[KeyGroup] = &[
     (
         "Library",
-        "Ctrl+C = copy · Ctrl+V = paste image · Ctrl+A = select all",
+        &[
+            ("Arrow keys", "Select"),
+            ("Space", "Preview"),
+            ("Enter", "Edit"),
+            ("F2", "Rename"),
+            ("Del", "Delete"),
+            ("Ctrl+C", "Copy"),
+            ("Ctrl+V", "Paste image"),
+            ("Ctrl+A", "Select all"),
+            ("Esc", "Clear selection or hide window"),
+        ],
     ),
-    ("Library", "Esc = clear selection / hide window"),
-    ("Preview", "← → = previous / next · Esc = close"),
+    ("Preview", &[("← →", "Previous or next"), ("Esc", "Close")]),
     (
         "While capturing",
-        "Click = take window or monitor · drag = region",
+        &[
+            ("Click", "Take window or monitor"),
+            ("Drag", "Take a region"),
+            ("M", "Mouse pointer on or off"),
+            ("C", "Copy colour under the mouse"),
+            ("H", "Help"),
+            ("Esc, right-click", "Cancel"),
+        ],
     ),
     (
-        "While capturing",
-        "M = mouse pointer on/off · C = copy colour under the mouse",
+        "Editor",
+        &[
+            ("Ctrl+Z, Ctrl+Y", "Undo, redo"),
+            ("Ctrl+S", "Save"),
+            ("Ctrl+C", "Copy the selected object, or the image"),
+            ("Ctrl+X, Ctrl+V", "Cut, paste the selected object"),
+            ("Del", "Delete object"),
+            ("Shift", "Straight lines, squares, move on one axis"),
+            ("Double-click", "Edit text"),
+            ("Enter", "Apply crop"),
+            ("Esc", "Deselect"),
+            ("Ctrl+wheel", "Zoom"),
+        ],
     ),
-    ("While capturing", "H = help · Esc or right-click = cancel"),
     (
         "Editor tools",
-        "V select · A arrow · L line · R rectangle · U rounded · E ellipse",
-    ),
-    (
-        "Editor tools",
-        "T text · K speech bubble · N step · H highlight · P highlighter pen",
-    ),
-    (
-        "Editor tools",
-        "F freehand · B pixelate · Q blur · O spotlight · M magnifier · X crop",
-    ),
-    (
-        "Editor",
-        "Shift = straight lines / squares / move on one axis · double-click text = edit",
-    ),
-    (
-        "Editor",
-        "Ctrl+C / Ctrl+X / Ctrl+V = copy, cut, paste the selected object",
-    ),
-    (
-        "Library",
-        "Arrow keys = select · Space = preview · Enter = edit · Del = delete · F2 = rename",
-    ),
-    (
-        "Editor",
-        "Ctrl+Z undo · Ctrl+Y redo · Ctrl+S save · Ctrl+C copy image",
-    ),
-    (
-        "Editor",
-        "Del = delete object · Enter = apply crop · Esc = deselect · Ctrl+wheel = zoom",
+        &[
+            ("V", "Select"),
+            ("A", "Arrow"),
+            ("L", "Line"),
+            ("R", "Rectangle"),
+            ("U", "Rounded rectangle"),
+            ("E", "Ellipse"),
+            ("T", "Text"),
+            ("K", "Speech bubble"),
+            ("N", "Step number"),
+            ("H", "Highlight"),
+            ("P", "Highlighter pen"),
+            ("F", "Freehand"),
+            ("B", "Pixelate"),
+            ("Q", "Blur"),
+            ("O", "Spotlight"),
+            ("M", "Magnifier"),
+            ("X", "Crop"),
+        ],
     ),
 ];
 
@@ -150,7 +207,10 @@ impl SettingsUi {
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
-            .fixed_size(Vec2::new(620.0_f32.min(screen.width() - 56.0), height))
+            .fixed_size(Vec2::new(
+                820.0_f32.min(screen.width() - 56.0),
+                height.min(680.0),
+            ))
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             // above the dimming layer; otherwise the whole window looked greyed out
             .order(egui::Order::Foreground)
@@ -170,34 +230,47 @@ impl SettingsUi {
                     );
                 });
                 ui.add_space(8.0);
-                // the message can take several lines; the buttons stay visible below it
-                let message = self.message.as_ref().map_or(0.0, |(text, _)| {
+                // two actions on one key also show in the other chapters: Save is off then
+                let message = self
+                    .conflict()
+                    .map(|c| (c, true))
+                    .or_else(|| self.message.clone());
+                // a message can take several lines; the room for one is always kept,
+                // so nothing moves when it comes
+                let lines = message.as_ref().map_or(0.0, |(text, _)| {
                     let w = ui.available_width();
-                    let g =
-                        ui.fonts(|f| f.layout(text.clone(), theme::font(12.5), theme::text(), w));
-                    g.size().y + 8.0
+                    ui.fonts(|f| f.layout(text.clone(), theme::font(13.0), theme::text(), w))
+                        .size()
+                        .y
                 });
-                let footer = 56.0 + message;
-                widgets::always_show_scroll_bar(ui);
-                egui::ScrollArea::vertical()
-                    .max_height(ui.available_height() - footer)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        // room for the scroll bar beside the fields
-                        ui.set_max_width(ui.available_width() - 12.0);
-                        widgets::scrolled_page(ui, |ui| self.body(ui, config_path));
-                    });
-                ui.add_space(8.0);
-                if let Some((text, error)) = &self.message {
-                    ui.label(
-                        RichText::new(text)
-                            .font(theme::font(12.5))
-                            .color(if *error {
-                                theme::danger()
-                            } else {
-                                theme::success()
-                            }),
-                    );
+                let footer = 56.0 + lines.max(18.0);
+                let size = Vec2::new(ui.available_width(), ui.available_height() - footer);
+                let (all, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                let (left, right) =
+                    all.split_left_right_at_x(all.left() + (size.x * 0.24).clamp(118.0, 170.0));
+                ui.painter().vline(
+                    left.right(),
+                    all.y_range(),
+                    egui::Stroke::new(1.0_f32, theme::border()),
+                );
+                let part = |r: egui::Rect| egui::UiBuilder::new().max_rect(r);
+                ui.scope_builder(part(left.with_max_x(left.right() - 10.0)), |ui| {
+                    self.chapters(ui)
+                });
+                ui.scope_builder(part(right.with_min_x(right.left() + 18.0)), |ui| {
+                    self.page(ui, config_path)
+                });
+                let (room, _) = ui
+                    .allocate_exact_size(Vec2::new(size.x, lines.max(18.0)), egui::Sense::hover());
+                if let Some((text, error)) = &message {
+                    let color = if *error {
+                        theme::danger()
+                    } else {
+                        theme::success()
+                    };
+                    let g = ui
+                        .fonts(|f| f.layout(text.clone(), theme::font(13.0), color, room.width()));
+                    ui.painter().galley(room.min, g, color);
                 }
                 ui.horizontal(|ui| {
                     if widgets::button(ui, None, "Export …", Kind::Ghost, true)
@@ -302,26 +375,117 @@ impl SettingsUi {
         None
     }
 
-    fn body(&mut self, ui: &mut egui::Ui, config_path: &std::path::Path) {
-        let conflict = self.conflict();
-        let Some(d) = self.draft.as_mut() else { return };
+    /// The list of chapters; the arrow keys go through it as well.
+    fn chapters(&mut self, ui: &mut egui::Ui) {
+        let step = if self.recording.is_none()
+            && ui.memory(|m| m.focused().is_none() && !m.any_popup_open())
+        {
+            ui.input(|i| {
+                i.num_presses(egui::Key::ArrowDown) as isize
+                    - i.num_presses(egui::Key::ArrowUp) as isize
+            })
+        } else {
+            0
+        };
+        let at = Chapter::ALL.iter().position(|c| *c == self.chapter);
+        let mut new = Chapter::ALL
+            [(at.unwrap_or(0) as isize + step).clamp(0, Chapter::ALL.len() as isize - 1) as usize];
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for c in Chapter::ALL {
+            let on = c == new;
+            let (r, resp) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), egui::Sense::click());
+            let p = ui.painter();
+            if on || resp.hovered() || resp.has_focus() {
+                let fill = if on {
+                    theme::lerp_color(theme::panel(), theme::accent(), 0.2)
+                } else {
+                    theme::surface()
+                };
+                p.rect_filled(r, theme::R_SM, fill);
+            }
+            if on {
+                let bar = r.with_max_x(r.left() + 3.0).shrink2(Vec2::new(0.0, 5.0));
+                p.rect_filled(bar, 1.5, theme::accent());
+            }
+            let font = if on {
+                theme::strong(14.0)
+            } else {
+                theme::font(14.0)
+            };
+            p.text(
+                r.left_center() + Vec2::new(12.0, 0.0),
+                Align2::LEFT_CENTER,
+                c.text().0,
+                font,
+                theme::text(),
+            );
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, c.text().0)
+            });
+            if resp.clicked() {
+                new = c;
+            }
+        }
+        if new != self.chapter {
+            if self.recording.take().is_some() {
+                hotkeys::stop_recording();
+            }
+            self.message = None;
+            self.chapter = new;
+            ui.ctx().request_repaint();
+        }
+    }
 
-        heading(ui, "KEYBOARD SHORTCUTS");
-        hint(ui, "Work everywhere in Windows. Click \"Change\" and press the new combination (Esc cancels).");
-        ui.add_space(4.0);
-        for (i, (label, desc)) in GLOBAL.iter().enumerate() {
-            let row = ui.available_width();
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    // chip and two buttons beside it take about 340
-                    ui.set_width((row - 350.0).clamp(130.0, 250.0));
-                    ui.label(RichText::new(*label).font(theme::strong(13.5)));
-                    ui.label(
-                        RichText::new(*desc)
-                            .font(theme::font(11.5))
-                            .color(theme::faint()),
-                    );
+    /// The chosen chapter. Its name stays in place while the rest scrolls.
+    fn page(&mut self, ui: &mut egui::Ui, config_path: &std::path::Path) {
+        let (name, about) = self.chapter.text();
+        ui.label(RichText::new(name).font(theme::strong(20.0)));
+        hint(ui, about);
+        ui.add_space(6.0);
+        widgets::always_show_scroll_bar(ui);
+        egui::ScrollArea::vertical()
+            .id_salt(name)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                // room for the scroll bar beside the fields
+                ui.set_max_width(ui.available_width() - 12.0);
+                widgets::scrolled_page(ui, |ui| match self.chapter {
+                    Chapter::Shortcuts => self.shortcuts(ui),
+                    Chapter::Keys => key_list(ui),
+                    Chapter::Storage => self.storage(ui),
+                    Chapter::Appearance => self.appearance(ui),
+                    Chapter::Capture => self.capture(ui),
+                    Chapter::Video => self.video(ui),
+                    Chapter::General => self.general(ui, config_path),
                 });
+            });
+    }
+
+    fn shortcuts(&mut self, ui: &mut egui::Ui) {
+        hint(
+            ui,
+            "Click \"Change\" and press the new combination. Esc cancels.",
+        );
+        ui.add_space(6.0);
+        for (title, list) in [
+            ("Screenshot", &[0, 1, 2][..]),
+            ("Video", &[4, 5]),
+            ("Window", &[3]),
+        ] {
+            group(ui, title, |ui| self.shortcut_rows(ui, list));
+        }
+    }
+
+    fn shortcut_rows(&mut self, ui: &mut egui::Ui, list: &[usize]) {
+        let Some(d) = self.draft.as_mut() else { return };
+        for (i, (label, desc)) in GLOBAL.iter().enumerate().filter(|(i, _)| list.contains(i)) {
+            if i != list[0] {
+                ui.separator();
+            }
+            ui.label(RichText::new(*label).font(theme::font(14.0)));
+            hint(ui, desc);
+            ui.horizontal(|ui| {
                 let waiting = self.recording == Some(i);
                 let current = slot(d, i).clone();
                 let chip = if waiting {
@@ -375,208 +539,183 @@ impl SettingsUi {
                     }
                 }
             });
-            ui.add_space(6.0);
         }
-        if let Some(c) = conflict {
-            ui.label(
-                RichText::new(c)
-                    .font(theme::font(12.5))
-                    .color(theme::danger()),
-            );
-        }
-        ui.add_space(6.0);
-        ui.collapsing(
-            RichText::new("Shortcuts inside ScreenCraft (fixed)").font(theme::font(13.0)),
-            |ui| {
-                egui::Grid::new("fixed-keys")
-                    .num_columns(2)
-                    .spacing([16.0, 4.0])
-                    .show(ui, |ui| {
-                        for &(area, keys) in FIXED {
-                            ui.label(
-                                RichText::new(area)
-                                    .font(theme::font(12.0))
-                                    .color(theme::muted()),
-                            );
-                            ui.add(
-                                egui::Label::new(RichText::new(keys).font(theme::font(12.0)))
-                                    .wrap(),
-                            );
-                            ui.end_row();
-                        }
-                    });
-            },
-        );
+    }
 
-        ui.add_space(14.0);
-        heading(ui, "FOLDERS");
-        folder_row(
-            ui,
-            "Screenshots",
-            &mut d.capture_folder,
-            config::default_capture_dir(),
-        );
+    fn storage(&mut self, ui: &mut egui::Ui) {
+        let Some(d) = self.draft.as_mut() else { return };
+        group(ui, "Folder for screenshots and videos", |ui| {
+            folder_row(ui, &mut d.capture_folder, config::default_capture_dir());
+        });
+        group(ui, "Clean up", |ui| {
+            row(ui, "Keep only the newest", |ui| {
+                int_field(ui, &mut d.keep_last, 0, 100_000, "")
+                    .on_hover_text("Type a number or drag sideways");
+                ui.add_space(4.0);
+                ui.label("captures");
+            });
+            hint(ui, "0 = keep all. Older ones go to the Recycle Bin.");
+        });
+    }
 
-        ui.add_space(14.0);
-        heading(ui, "APPEARANCE");
-        ui.horizontal(|ui| {
-            let now = (d.dark_mode, d.follow_windows);
-            for (name, dark, follow) in [
-                ("Light", false, false),
-                ("Dark", true, false),
-                ("Like Windows", now.0, true),
-            ] {
-                let on = follow == now.1 && (follow || dark == now.0);
-                if ui.selectable_label(on, name).clicked() {
-                    (d.dark_mode, d.follow_windows) = (dark, follow);
-                }
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            let own = (crate::theme::OWN_ID, "ScreenCraft");
-            let themes = crate::palette::ALL.iter().map(|p| (p.id, p.name));
-            for (id, name) in themes.chain([own]) {
-                if ui.selectable_label(d.theme == id, name).clicked() {
-                    d.theme = id.into();
-                }
-            }
-        });
-        ui.label(
-            RichText::new(
-                "Shown at once. Save keeps it; closing without Save brings the old look back.",
-            )
-            .font(theme::font(12.0))
-            .color(theme::muted()),
-        );
-
-        ui.add_space(14.0);
-        heading(ui, "CAPTURE");
-        ui.checkbox(
-            &mut d.include_cursor,
-            "Include the mouse pointer (toggle with M while capturing)",
-        )
-        .on_hover_text("The pointer is part of the screenshot");
-        ui.checkbox(
-            &mut d.show_main_window_after_capture,
-            "Show the main window after every capture",
-        )
-        .on_hover_text("Off: ScreenCraft stays in the background");
-        ui.horizontal(|ui| {
-            ui.label("Delay for \"Delayed capture\"");
-            int_field(ui, &mut d.delay_seconds, 1, 60, " s")
-                .on_hover_text("Time to open a menu before the capture starts");
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Keep only the newest");
-            int_field(ui, &mut d.keep_last, 0, 100_000, "")
-                .on_hover_text("Type a number or drag sideways");
-            ui.label(
-                RichText::new("captures (0 = keep all; older ones go to the Recycle Bin)")
-                    .color(theme::faint()),
-            );
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label("JPEG quality for \"Save as\"");
-            ui.add(widgets::NumSlider::new(&mut d.jpeg_quality, 1..=100))
-                .on_hover_text("Higher looks better and makes larger files; PNG is always exact");
-        });
-
-        ui.add_space(14.0);
-        heading(ui, "VIDEO");
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Quality");
-            egui::ComboBox::from_id_salt("video-quality")
-                .selected_text(d.video.quality.label())
-                .show_ui(ui, |ui| {
-                    for q in sc_core::video::Quality::ALL {
-                        ui.selectable_value(&mut d.video.quality, q, q.label());
-                    }
-                })
-                .response
-                .on_hover_text("Higher quality makes larger files");
-            ui.label(
-                RichText::new(format!(
-                    "{} frames per second, about {:.1} Mbit/s at Full HD",
-                    d.video.quality.fps(),
-                    d.video.quality.bitrate(1920, 1080) as f64 / 1_000_000.0
-                ))
-                .color(theme::faint()),
-            );
-        });
-        ui.checkbox(
-            &mut d.video.countdown,
-            "Count down 3 seconds before recording",
-        )
-        .on_hover_text("Time to get ready; off starts at once");
-        ui.horizontal(|ui| {
-            ui.label("Stop automatically after");
-            int_field(ui, &mut d.video.stop_after_minutes, 0, 600, " min")
-                .on_hover_text("Ends a forgotten recording");
-            ui.label(RichText::new("(0 = never)").color(theme::faint()));
-        });
-        ui.checkbox(&mut d.video.system_sound, "Record the system sound")
-            .on_hover_text("What you hear from the speakers");
-        ui.add_enabled_ui(d.video.system_sound, |ui| {
+    fn appearance(&mut self, ui: &mut egui::Ui) {
+        let Some(d) = self.draft.as_mut() else { return };
+        group(ui, "Brightness", |ui| {
             ui.horizontal(|ui| {
-                ui.label("System sound volume");
-                ui.add(widgets::NumSlider::new(&mut d.video.system_volume, 0..=100).suffix(" %"))
-                    .on_hover_text("Only in the video; the speakers stay as they are");
+                let now = (d.dark_mode, d.follow_windows);
+                for (name, dark, follow) in [
+                    ("Light", false, false),
+                    ("Dark", true, false),
+                    ("Like Windows", now.0, true),
+                ] {
+                    let on = follow == now.1 && (follow || dark == now.0);
+                    if ui.selectable_label(on, name).clicked() {
+                        (d.dark_mode, d.follow_windows) = (dark, follow);
+                    }
+                }
             });
         });
-        ui.horizontal(|ui| {
-            ui.label("Microphone");
-            let devices = &self.microphones;
-            // None = no microphone; Some("") = default; Some(id) = that device
-            let mut pick = d
-                .video
-                .microphone
-                .then(|| d.video.microphone_device.clone());
-            let name = match &pick {
-                None => "None".to_string(),
-                Some(id) => devices
-                    .iter()
-                    .find(|m| &m.id == id)
-                    .map(|m| m.name.clone())
-                    .unwrap_or_else(|| "Default microphone".into()),
-            };
-            egui::ComboBox::from_id_salt("video-mic")
-                .width(240.0)
-                .selected_text(name)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut pick, None, "None");
-                    ui.selectable_value(&mut pick, Some(String::new()), "Default microphone");
-                    for m in devices {
-                        ui.selectable_value(&mut pick, Some(m.id.clone()), &m.name);
+        group(ui, "Colours", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let own = (crate::theme::OWN_ID, "ScreenCraft");
+                let themes = crate::palette::ALL.iter().map(|p| (p.id, p.name));
+                for (id, name) in themes.chain([own]) {
+                    if ui.selectable_label(d.theme == id, name).clicked() {
+                        d.theme = id.into();
                     }
-                })
-                .response
-                .on_hover_text("Records your voice together with the video");
-            d.video.microphone = pick.is_some();
-            if let Some(id) = pick {
-                d.video.microphone_device = id;
-            }
+                }
+            });
         });
-        ui.checkbox(&mut d.video.preview, "Play the video after recording")
-            .on_hover_text("Opens it in the built-in player");
         hint(
             ui,
-            "Videos are saved as MP4 (H.264 and AAC) in the capture folder. Stop a recording with Stop, a click on the tray icon or the video shortcut.",
+            "Shown at once. Save keeps it; closing without Save brings the old look back.",
         );
+    }
 
-        ui.add_space(14.0);
-        heading(ui, "GENERAL");
-        ui.checkbox(
-            &mut self.autostart,
-            "Start ScreenCraft with Windows (runs in the background)",
-        )
-        .on_hover_text("The shortcuts work as soon as you are signed in");
-        ui.horizontal_wrapped(|ui| {
+    fn capture(&mut self, ui: &mut egui::Ui) {
+        let Some(d) = self.draft.as_mut() else { return };
+        group(ui, "Taking a screenshot", |ui| {
+            widgets::switch(ui, &mut d.include_cursor, "Include the mouse pointer")
+                .on_hover_text("The pointer is part of the screenshot");
+            hint(ui, "M switches it while capturing.");
+            widgets::switch(
+                ui,
+                &mut d.show_main_window_after_capture,
+                "Show the main window after every capture",
+            )
+            .on_hover_text("Off: ScreenCraft stays in the background");
+            row(ui, "Delayed capture after", |ui| {
+                int_field(ui, &mut d.delay_seconds, 1, 60, " s")
+                    .on_hover_text("Time to open a menu before the capture starts");
+            });
+        });
+        group(ui, "Saving as JPEG", |ui| {
+            row(ui, "Quality", |ui| {
+                ui.add(widgets::NumSlider::new(&mut d.jpeg_quality, 1..=100))
+                    .on_hover_text("Higher looks better and makes larger files");
+            });
+            hint(ui, "For \"Save as\". PNG is always exact.");
+        });
+    }
+
+    fn video(&mut self, ui: &mut egui::Ui) {
+        let Some(d) = self.draft.as_mut() else { return };
+        group(ui, "Picture", |ui| {
+            row(ui, "Quality", |ui| {
+                egui::ComboBox::from_id_salt("video-quality")
+                    .selected_text(d.video.quality.label())
+                    .show_ui(ui, |ui| {
+                        for q in sc_core::video::Quality::ALL {
+                            ui.selectable_value(&mut d.video.quality, q, q.label());
+                        }
+                    })
+                    .response
+                    .on_hover_text("Higher quality makes larger files");
+            });
             hint(
                 ui,
-                &format!("Configuration file: {}", config_path.display()),
+                &format!(
+                    "{} frames per second, about {:.1} Mbit/s at Full HD. MP4 (H.264 and AAC).",
+                    d.video.quality.fps(),
+                    d.video.quality.bitrate(1920, 1080) as f64 / 1_000_000.0
+                ),
             );
-            if ui
-                .small_button("Open")
+        });
+        group(ui, "Sound", |ui| {
+            widgets::switch(ui, &mut d.video.system_sound, "Record the system sound")
+                .on_hover_text("What you hear from the speakers");
+            ui.add_enabled_ui(d.video.system_sound, |ui| {
+                row(ui, "System sound volume", |ui| {
+                    ui.add(
+                        widgets::NumSlider::new(&mut d.video.system_volume, 0..=100).suffix(" %"),
+                    )
+                    .on_hover_text("Only in the video; the speakers stay as they are");
+                });
+            });
+            row(ui, "Microphone", |ui| {
+                let devices = &self.microphones;
+                // None = no microphone; Some("") = default; Some(id) = that device
+                let mut pick = d
+                    .video
+                    .microphone
+                    .then(|| d.video.microphone_device.clone());
+                let name = match &pick {
+                    None => "None".to_string(),
+                    Some(id) => devices
+                        .iter()
+                        .find(|m| &m.id == id)
+                        .map(|m| m.name.clone())
+                        .unwrap_or_else(|| "Default microphone".into()),
+                };
+                egui::ComboBox::from_id_salt("video-mic")
+                    .width(220.0)
+                    .selected_text(name)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut pick, None, "None");
+                        ui.selectable_value(&mut pick, Some(String::new()), "Default microphone");
+                        for m in devices {
+                            ui.selectable_value(&mut pick, Some(m.id.clone()), &m.name);
+                        }
+                    })
+                    .response
+                    .on_hover_text("Records your voice together with the video");
+                d.video.microphone = pick.is_some();
+                if let Some(id) = pick {
+                    d.video.microphone_device = id;
+                }
+            });
+        });
+        group(ui, "Start and end", |ui| {
+            widgets::switch(
+                ui,
+                &mut d.video.countdown,
+                "Count down 3 seconds before recording",
+            )
+            .on_hover_text("Time to get ready; off starts at once");
+            widgets::switch(ui, &mut d.video.preview, "Play the video after recording")
+                .on_hover_text("Opens it in the built-in player");
+            row(ui, "Stop automatically after", |ui| {
+                int_field(ui, &mut d.video.stop_after_minutes, 0, 600, " min")
+                    .on_hover_text("Ends a forgotten recording");
+                ui.add_space(4.0);
+                ui.label("0 = never");
+            });
+            hint(
+                ui,
+                "Stop a recording with Stop, a click on the tray icon or the video shortcut.",
+            );
+        });
+    }
+
+    fn general(&mut self, ui: &mut egui::Ui, config_path: &std::path::Path) {
+        group(ui, "Start", |ui| {
+            widgets::switch(ui, &mut self.autostart, "Start ScreenCraft with Windows")
+                .on_hover_text("The shortcuts work as soon as you are signed in");
+            hint(ui, "Runs in the background.");
+        });
+        group(ui, "Configuration file", |ui| {
+            hint(ui, &config_path.display().to_string());
+            if widgets::button(ui, None, "Open", Kind::Secondary, true)
                 .on_hover_text("Opens the configuration file in the default editor")
                 .clicked()
             {
@@ -657,26 +796,78 @@ fn slot_mut(d: &mut Config, i: usize) -> &mut String {
     }
 }
 
-fn heading(ui: &mut egui::Ui, text: &str) {
-    ui.label(
-        RichText::new(text)
-            .font(theme::strong(11.5))
-            .color(theme::accent_2())
-            .extra_letter_spacing(1.2),
-    );
-    ui.add_space(2.0);
+/// Settings that belong together, in a frame with their name on top.
+fn group<R>(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> R) {
+    egui::Frame::NONE
+        .fill(theme::bg())
+        .stroke(egui::Stroke::new(1.0_f32, theme::border()))
+        .corner_radius(theme::R_SM)
+        .inner_margin(egui::Margin::symmetric(14, 12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 7.0;
+            ui.label(RichText::new(title).font(theme::strong(15.0)));
+            add(ui);
+        });
+    ui.add_space(8.0);
+}
+
+/// Name on the left, field on the right, all fields below each other. In a narrow
+/// window the field goes below its name.
+fn row<R>(ui: &mut egui::Ui, name: &str, add: impl FnOnce(&mut egui::Ui) -> R) {
+    if ui.available_width() < 400.0 {
+        ui.label(name);
+        ui.horizontal_wrapped(add);
+        return;
+    }
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(Vec2::new(170.0, 26.0), egui::Sense::hover());
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        ui.painter().text(
+            r.left_center(),
+            Align2::LEFT_CENTER,
+            name,
+            font,
+            ui.visuals().text_color(),
+        );
+        add(ui)
+    });
 }
 
 fn hint(ui: &mut egui::Ui, text: &str) {
-    ui.label(
-        RichText::new(text)
-            .font(theme::font(12.0))
-            .color(theme::muted()),
+    ui.add(
+        egui::Label::new(
+            RichText::new(text)
+                .font(theme::font(13.0))
+                .color(theme::muted()),
+        )
+        .wrap(),
     );
 }
 
-fn folder_row(ui: &mut egui::Ui, label: &str, value: &mut Option<PathBuf>, default: PathBuf) {
-    ui.label(RichText::new(label).font(theme::strong(13.0)));
+/// Every fixed key with its effect, one group per place.
+fn key_list(ui: &mut egui::Ui) {
+    for (place, keys) in FIXED {
+        group(ui, place, |ui| {
+            ui.spacing_mut().interact_size.y = 18.0;
+            egui::Grid::new(place)
+                .num_columns(2)
+                .min_col_width(110.0)
+                .spacing([16.0, 5.0])
+                .show(ui, |ui| {
+                    for (key, effect) in *keys {
+                        ui.label(RichText::new(*key).font(theme::strong(13.0)));
+                        ui.add(
+                            egui::Label::new(RichText::new(*effect).font(theme::font(13.0))).wrap(),
+                        );
+                        ui.end_row();
+                    }
+                });
+        });
+    }
+}
+
+fn folder_row(ui: &mut egui::Ui, value: &mut Option<PathBuf>, default: PathBuf) {
     ui.horizontal(|ui| {
         let shown = value.clone().unwrap_or_else(|| default.clone());
         // Browse and Default beside it take about 210
@@ -708,7 +899,6 @@ fn folder_row(ui: &mut egui::Ui, label: &str, value: &mut Option<PathBuf>, defau
             *value = None;
         }
     });
-    ui.add_space(6.0);
 }
 
 /// Whole-number field of fixed size (does not grow when clicked into).
@@ -797,5 +987,40 @@ mod look_tests {
             assert_eq!(s.look(&cfg).theme, cfg.theme, "{leave}");
             assert_eq!(s.look(&cfg).dark_mode, cfg.dark_mode, "{leave}");
         }
+    }
+
+    /// Up and Down go through the chapters and stop at both ends.
+    #[test]
+    fn arrow_keys_change_the_chapter() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let mut s = SettingsUi::default();
+        s.open_with(&Config::default());
+        let press = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        frame(&ctx, &mut s, vec![]);
+        assert_eq!(s.chapter, Chapter::ALL[0]);
+        for n in 1..=Chapter::ALL.len() {
+            frame(&ctx, &mut s, vec![press(egui::Key::ArrowDown)]);
+            assert_eq!(s.chapter, Chapter::ALL[n.min(Chapter::ALL.len() - 1)]);
+        }
+        frame(&ctx, &mut s, vec![press(egui::Key::ArrowUp)]);
+        assert_eq!(s.chapter, Chapter::ALL[Chapter::ALL.len() - 2]);
+    }
+
+    /// The same shortcut twice is named in every chapter, because Save is off then.
+    #[test]
+    fn conflict_is_found() {
+        let mut s = SettingsUi::default();
+        s.open_with(&Config::default());
+        assert!(s.conflict().is_none());
+        let d = s.draft.as_mut().unwrap();
+        d.hotkeys.fullscreen = d.hotkeys.region.clone();
+        assert!(s.conflict().is_some());
     }
 }
