@@ -2,8 +2,6 @@
 
 Windows 11, x64. Installer (`ScreenCraft-Setup-0.5.0.exe`, no administrator rights required) or ZIP. User interface in English.
 
-![Curly braces](../images/braces.png)
-
 ## New
 
 - **Curly brace tool** (key G): a large brace around an area, opening to the right, left, bottom or top. Options for curvature, filling strength, a fill that fades out towards the open side and shadow strength. Four red designs to start with.
