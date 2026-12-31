@@ -13,6 +13,7 @@ mod jobs;
 mod layout_audit;
 mod measure;
 mod overlay;
+mod palette;
 mod player_ui;
 mod recording;
 mod settings_ui;

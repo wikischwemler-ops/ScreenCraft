@@ -30,7 +30,7 @@
 ## Annotate like a pro
 
 <p align="center">
-  <img src="docs/images/drawing-options.png" alt="Drawing options next to a selected step marker" width="900">
+  <img src="docs/images/drawing-options.png" alt="Drawing options of the step markers" width="900">
 </p>
 
 Select any object and its options open right next to it:
@@ -79,7 +79,7 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 - Multi-select with a floating action bar: copy, save as PNG, JPEG, BMP, TIFF or WebP, rename, put images side by side or stack them, read QR codes, build an HTML guide.
 - **Drag images out** into a folder, the desktop, a mail or a web page (for example an image search). It is always a copy: the original stays in the library.
 - Drag & drop or paste images from the clipboard to add them; right-click a capture for more, such as *Show in Explorer*.
-- Light or dark look, switchable in the settings.
+- Light or dark look in six colour themes (Graphite, Instrument, Steel blue, Windows 11, Monochrome, Petrol) plus the orange ScreenCraft look, switchable in the settings. ScreenCraft starts light; it can also follow Windows.
 
 <p align="center">
   <img src="docs/images/library-selection.png" alt="Library with several captures selected and the action bar" width="900">

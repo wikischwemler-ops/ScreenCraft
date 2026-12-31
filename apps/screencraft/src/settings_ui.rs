@@ -405,8 +405,26 @@ impl SettingsUi {
         ui.add_space(14.0);
         heading(ui, "APPEARANCE");
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut d.dark_mode, false, "Light");
-            ui.selectable_value(&mut d.dark_mode, true, "Dark");
+            let now = (d.dark_mode, d.follow_windows);
+            for (name, dark, follow) in [
+                ("Light", false, false),
+                ("Dark", true, false),
+                ("Like Windows", now.0, true),
+            ] {
+                let on = follow == now.1 && (follow || dark == now.0);
+                if ui.selectable_label(on, name).clicked() {
+                    (d.dark_mode, d.follow_windows) = (dark, follow);
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            let own = (crate::theme::OWN_ID, "ScreenCraft");
+            let themes = crate::palette::ALL.iter().map(|p| (p.id, p.name));
+            for (id, name) in themes.chain([own]) {
+                if ui.selectable_label(d.theme == id, name).clicked() {
+                    d.theme = id.into();
+                }
+            }
         });
 
         ui.add_space(14.0);

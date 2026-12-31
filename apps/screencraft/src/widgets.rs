@@ -44,7 +44,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, enabled: bool, active: bo
     let color = if !enabled {
         theme::faint().gamma_multiply(0.6)
     } else if active {
-        Color32::WHITE
+        theme::on_accent()
     } else {
         theme::lerp_color(theme::muted(), theme::text(), hover)
     };
@@ -80,7 +80,7 @@ pub fn button_sized(
     };
     let galley = ui
         .painter()
-        .layout_no_wrap(text.to_owned(), font, theme::text());
+        .layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER);
     let icon_w = if icon.is_some() { icon_size + 6.0 } else { 0.0 };
     let natural = galley.size().x + icon_w + 2.0 * pad;
     let size = Vec2::new(natural.max(min_width), height);
@@ -100,7 +100,7 @@ pub fn button_sized(
     let p = ui.painter();
     let radius = theme::R_MD as f32;
     let (fg, alpha) = if enabled {
-        (Color32::WHITE, 1.0)
+        (theme::on_accent(), 1.0)
     } else {
         (theme::faint(), 0.45)
     };
@@ -198,7 +198,7 @@ pub fn capture_tile(
         );
     }
     let fg = if primary {
-        Color32::WHITE
+        theme::on_accent()
     } else {
         theme::text()
     };
@@ -400,9 +400,19 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let off_c = theme::surface_hi();
     let fill = theme::lerp_color(off_c, theme::accent(), t);
     ui.painter().rect_filled(track, size.y / 2.0, fill);
+    // the track of a switch that is off needs an edge on a light panel
+    let edge = theme::lerp_color(theme::border(), theme::accent(), t);
+    ui.painter().rect_stroke(
+        track,
+        size.y / 2.0,
+        Stroke::new(1.0_f32, edge),
+        StrokeKind::Inside,
+    );
     let x = egui::lerp(track.left() + 10.0..=track.right() - 10.0, t);
+    // white on the accent, readable on a switch that is off too
+    let knob = theme::lerp_color(theme::muted(), theme::on_accent(), t);
     ui.painter()
-        .circle_filled(egui::pos2(x, track.center().y), 7.5, egui::Color32::WHITE);
+        .circle_filled(egui::pos2(x, track.center().y), 7.5, knob);
     ui.painter().galley(
         egui::pos2(
             track.right() + 10.0,

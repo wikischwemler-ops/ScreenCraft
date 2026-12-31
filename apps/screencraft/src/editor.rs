@@ -760,7 +760,13 @@ impl Editor {
                 ui.horizontal_centered(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
                     theme::gradient_rect(ui.painter(), r, 8.0, theme::accent(), theme::accent_2());
-                    icons::paint_at(ui.painter(), r.center(), 18.0, Icon::Edit, Color32::WHITE);
+                    icons::paint_at(
+                        ui.painter(),
+                        r.center(),
+                        18.0,
+                        Icon::Edit,
+                        theme::on_accent(),
+                    );
                     if !compact {
                         ui.vertical(|ui| {
                             ui.add_space(-2.0);
@@ -2082,7 +2088,7 @@ impl Editor {
                             apply = ui
                                 .add(
                                     egui::Button::new(
-                                        RichText::new("✂ Crop").color(Color32::WHITE),
+                                        RichText::new("✂ Crop").color(theme::on_accent()),
                                     )
                                     .fill(theme::accent()),
                                 )
