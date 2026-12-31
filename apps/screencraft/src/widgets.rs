@@ -30,7 +30,10 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, enabled: bool, active: bo
         .ctx()
         .animate_bool(resp.id.with("h"), enabled && resp.hovered());
     let p = ui.painter();
-    if active {
+    let tinted = active && theme::is_apple();
+    if tinted {
+        p.rect_filled(rect, theme::R_MD, theme::accent().gamma_multiply(0.16));
+    } else if active {
         theme::gradient_rect(
             p,
             rect,
@@ -43,6 +46,8 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, tip: &str, enabled: bool, active: bo
     }
     let color = if !enabled {
         theme::faint().gamma_multiply(0.6)
+    } else if tinted {
+        theme::accent()
     } else if active {
         theme::on_accent()
     } else {
@@ -98,7 +103,7 @@ pub fn button_sized(
     let press = enabled && resp.is_pointer_button_down_on();
     let r = if press { rect.shrink(1.0) } else { rect };
     let p = ui.painter();
-    let radius = theme::R_MD as f32;
+    let radius = theme::button_radius(height);
     let (fg, alpha) = if enabled {
         (theme::on_accent(), 1.0)
     } else {
@@ -107,11 +112,10 @@ pub fn button_sized(
     match kind {
         Kind::Primary => {
             if enabled && !small {
-                theme::shadow(p, r, theme::R_MD, 0.2 + hover * 0.5);
+                theme::shadow(p, r, radius as u8, 0.2 + hover * 0.5);
             }
             // one calm accent colour, a little lighter on hover
-            let fill = theme::lerp_color(theme::accent(), theme::accent_2(), hover * 0.6)
-                .gamma_multiply(alpha);
+            let fill = theme::accent_fill_hover(hover).gamma_multiply(alpha);
             p.rect_filled(r, radius, fill);
         }
         Kind::Secondary => {
@@ -186,7 +190,13 @@ pub fn capture_tile(
     let r = rect.translate(Vec2::new(0.0, -2.0 * hover));
     if primary {
         theme::shadow(p, r, theme::R_LG, 0.35 + 0.4 * hover);
-        theme::gradient_rect(p, r, theme::R_LG as f32, theme::accent(), theme::accent_2());
+        theme::gradient_rect(
+            p,
+            r,
+            theme::R_LG as f32,
+            theme::accent_fill(),
+            theme::accent_fill_2(),
+        );
     } else {
         let fill = theme::lerp_color(theme::surface(), theme::surface_hi(), hover);
         p.rect(
@@ -397,11 +407,18 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     let t = ui.ctx().animate_bool(resp.id, *on);
     let track =
         egui::Rect::from_min_size(rect.min + egui::vec2(0.0, (total.y - size.y) / 2.0), size);
-    let off_c = theme::surface_hi();
-    let fill = theme::lerp_color(off_c, theme::accent(), t);
+    // the Apple style has a white knob, so the track that is off must be darker
+    let apple = theme::is_apple();
+    let off_c = match (apple, theme::is_dark()) {
+        (true, true) => Color32::from_rgb(124, 124, 128),
+        (true, false) => Color32::from_rgb(133, 133, 139),
+        _ => theme::surface_hi(),
+    };
+    let on_c = theme::accent_fill();
+    let fill = theme::lerp_color(off_c, on_c, t);
     ui.painter().rect_filled(track, size.y / 2.0, fill);
     // the track of a switch that is off needs an edge on a light panel
-    let edge = theme::lerp_color(theme::border(), theme::accent(), t);
+    let edge = theme::lerp_color(if apple { off_c } else { theme::border() }, on_c, t);
     ui.painter().rect_stroke(
         track,
         size.y / 2.0,
@@ -410,7 +427,15 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     );
     let x = egui::lerp(track.left() + 10.0..=track.right() - 10.0, t);
     // white on the accent, readable on a switch that is off too
-    let knob = theme::lerp_color(theme::muted(), theme::on_accent(), t);
+    let knob = theme::lerp_color(
+        if apple {
+            Color32::WHITE
+        } else {
+            theme::muted()
+        },
+        theme::on_accent(),
+        t,
+    );
     ui.painter()
         .circle_filled(egui::pos2(x, track.center().y), 7.5, knob);
     ui.painter().galley(
