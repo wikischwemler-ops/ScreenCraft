@@ -4,7 +4,7 @@ Windows 11, x64. Installer (`ScreenCraft-Setup-0.6.22.exe`, no administrator rig
 
 ## New
 
-- **Three more looks:** One Dark Pro, GitHub and Islands, each light and dark. Choose them in *Settings*, *Appearance*.
+- **Three more looks:** One Dark Pro, Harbor and Islands, each light and dark. Choose them in *Settings*, *Appearance*.
 - **The shortcuts follow the theme:** after *Save*, the ScreenCraft icon in the Start menu, on the desktop and on the taskbar takes the colour of the theme. An icon you chose yourself stays.
 
 ## Changed

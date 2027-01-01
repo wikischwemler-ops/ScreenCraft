@@ -10,7 +10,7 @@ Flow, a look that moves softly, and six looks from GitCraft.
 
 0.6.22 2026-12-31
 Three more looks to choose, and the shortcuts on the desktop and in the Start menu take the colour of your theme.
-+ One Dark Pro, GitHub and Islands
++ One Dark Pro, Harbor and Islands
 + Shortcuts follow the theme
 ~ Clearer marks in dark looks
 
