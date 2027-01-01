@@ -27,6 +27,8 @@ pub struct ShowResult {
     pub saved: bool,
     /// Open the previous (-1) or next (+1) image of the library in this window.
     pub navigate: Option<i32>,
+    /// F12: the next design of the program.
+    pub next_design: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -626,6 +628,8 @@ impl Editor {
             keep: true,
             saved: false,
             navigate: None,
+            next_design: ctx
+                .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F12)),
         };
         if std::mem::take(&mut self.focus) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -2388,7 +2392,7 @@ impl Editor {
             .and_then(|i| group_of_shape(&i.shape));
         if let Some(g) = sel_group {
             ui.separator();
-            ui.menu_button("Design", |ui| {
+            ui.menu_button("Shape design", |ui| {
                 let n = Self::group_designs(&designs(), g).len();
                 for k in 0..n {
                     if ui.button(format!("Design {}", k + 1)).clicked() {
