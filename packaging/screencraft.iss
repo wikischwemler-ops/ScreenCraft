@@ -75,6 +75,7 @@ de.HowSub=Fünf Schritte - ScreenCraft bleibt im Hintergrund, bis Sie es brauche
 Source: "howto\frame-*.bmp"; Flags: dontcopy
 Source: "..\target\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\installer\screencraft.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "wikihub.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
