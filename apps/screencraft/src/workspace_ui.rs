@@ -50,6 +50,8 @@ pub enum UiAction {
     Document(Vec<PathBuf>, String),
     Import(Vec<PathBuf>),
     OpenSettings,
+    /// Menu "Design" or F12: shown and saved at once.
+    SetDesign(crate::design::Design),
     OpenAbout,
     /// Drag these files out of the library (always as a copy).
     DragOut(Vec<PathBuf>),
@@ -135,6 +137,8 @@ pub struct WorkspaceUi {
     window_changed: Option<std::time::Instant>,
     /// Mirror of the setting "open the main window after a capture".
     pub auto_open: bool,
+    /// The saved design, for the menu.
+    pub design: crate::design::Design,
     /// The docked window had the focus since it was shown (closes when it loses it).
     had_focus: bool,
     shown_at: Option<std::time::Instant>,
@@ -234,6 +238,7 @@ impl WorkspaceUi {
             window_saved: WindowState::default(),
             window_changed: None,
             auto_open: false,
+            design: crate::design::Design::of(&Default::default()),
             had_focus: false,
             shown_at: None,
             last_snap: None,
@@ -573,7 +578,8 @@ impl WorkspaceUi {
             || self.rename.is_some()
             || self.doc_title.is_some()
             || self.large.is_some()
-            || self.qr.is_some();
+            || self.qr.is_some()
+            || ctx.memory(|m| m.any_popup_open());
         // A text field that had the focus last frame counts too: Escape removes the
         // focus before this check, and then closed the whole window.
         let focused_now = ctx.memory(|m| m.focused().is_some());
@@ -585,6 +591,9 @@ impl WorkspaceUi {
         let width = ctx.screen_rect().width();
         let compact = width < 860.0;
 
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F12)) {
+            actions.push(UiAction::SetDesign(self.design.next()));
+        }
         self.sidebar(ctx, actions, compact);
         self.gallery(ctx, actions, compact);
         self.selection_bar(ctx, actions);
@@ -871,6 +880,9 @@ impl WorkspaceUi {
                 .clicked()
                 {
                     actions.push(UiAction::OpenFolder);
+                }
+                if let Some(d) = crate::design::button(ui, &self.design, compact) {
+                    actions.push(UiAction::SetDesign(d));
                 }
                 if row(
                     ui,

@@ -650,6 +650,14 @@ impl ScreenCraftApp {
                     self.ws.set_status(format!("Opening failed: {e}"), true);
                 }
             }
+            UiAction::SetDesign(d) => {
+                d.put(&mut self.config);
+                self.ws.settings.take_design(&d);
+                if let Err(e) = config::save(&self.config_path, &self.config) {
+                    self.ws.set_status(format!("Design not saved: {e}"), true);
+                }
+                ctx.request_repaint();
+            }
             UiAction::OpenSettings => self.ws.settings.open_with(&self.config),
             UiAction::OpenAbout => self.ws.about.open(),
             UiAction::DragOut(paths) => match sc_platform::dragout::drag_files(&paths) {
@@ -764,6 +772,7 @@ impl eframe::App for ScreenCraftApp {
             &self.config
         };
         let saved_look = std::ptr::eq(look, &self.config);
+        self.ws.design = crate::design::Design::of(&self.config);
         if crate::theme::follow(ctx, look) {
             sc_platform::style::style_own_windows(crate::theme::is_dark());
         }
@@ -875,14 +884,20 @@ impl eframe::App for ScreenCraftApp {
 
         let mut saved = false;
         let mut browse = Vec::new();
+        let mut next_design = false;
         self.editors.retain_mut(|e| {
             let r = e.show(ctx);
             saved |= r.saved;
+            next_design |= r.next_design;
             if let (Some(dir), true) = (r.navigate, r.keep) {
                 browse.push((e.path.clone(), dir));
             }
             r.keep
         });
+        if next_design {
+            let d = self.ws.design.next();
+            self.handle_ui(ctx, crate::workspace_ui::UiAction::SetDesign(d));
+        }
         if saved {
             self.ws.refresh();
         }

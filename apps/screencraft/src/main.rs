@@ -3,6 +3,7 @@
 
 mod about_ui;
 mod app;
+mod design;
 mod editor;
 mod editor_place;
 mod icon;

@@ -5,6 +5,7 @@
 Every version, newest first. The version number opens its release notes. [Download the latest version](https://github.com/wikischwemler-ops/ScreenCraft/releases/latest)
 
 <table>
+<tr><td align="right" valign="top" nowrap><b><a href="release/release-notes-0.6.24.md">v0.6.24</a></b><br><sub>Jan 1, 2027</sub></td><td>One menu, Design, for light, dark and all colours, the same in every program.<br><b>New:</b> Menu Design in the main window · F12 for the next design</td></tr>
 <tr><td align="right" valign="top" nowrap><b><a href="release/release-notes-0.6.23.md">v0.6.23</a></b><br><sub>Jan 1, 2027</sub></td><td>Flow, a look that moves softly, and six looks from GitCraft.<br><b>New:</b> Look Flow · Mint, Blue, Gold, Coral, Plum and Nova</td></tr>
 <tr><td align="right" valign="top" nowrap><b><a href="release/release-notes-0.6.22.md">v0.6.22</a></b><br><sub>Dec 31, 2026</sub></td><td>Three more looks to choose, and the shortcuts on the desktop and in the Start menu take the colour of your theme.<br><b>New:</b> One Dark Pro, Harbor and Islands · Shortcuts follow the theme<br><b>Changed:</b> Clearer marks in dark looks</td></tr>
 <tr><td align="right" valign="top" nowrap><b><a href="release/release-notes-0.6.21.md">v0.6.21</a></b><br><sub>Dec 31, 2026</sub></td><td>Settings with clear chapters: the list on the left, only the chosen chapter on the right.<br><b>Changed:</b> Chapters in the settings · Clear switches · Key list · Shortcut conflicts in every chapter</td></tr>

@@ -78,15 +78,18 @@ Click **Record video** in the main window, choose *Record video …* in the tray
   <img src="images/window-library-arctic.png" alt="Library in the Arctic theme" width="700">
 </p>
 
+![The menu Design](images/window-design.png)
+*Light or dark and the colours in one menu, the same in all programs.*
+
 - All captures in one gallery, grouped by day, newest first, with search (wildcards supported).
 - Multi-select with a floating action bar: copy, save as PNG, JPEG, BMP, TIFF or WebP, rename, put images side by side or stack them, read QR codes, build an HTML guide.
 - **Drag images out** into a folder, the desktop, a mail or a web page (for example an image search). It is always a copy: the original stays in the library.
 - Drag & drop or paste images from the clipboard to add them; right-click a capture for more, such as *Show in Explorer*.
-- Light or dark look in six colour themes (Graphite, Instrument, Steel blue, Windows 11, Monochrome, Petrol) plus the orange ScreenCraft look, switchable in the settings.
+- Light or dark look in six colour themes (Graphite, Instrument, Steel blue, Windows 11, Monochrome, Petrol) plus the orange ScreenCraft look. Choose them with **Design** in the main window: a click shows and keeps the choice, `F12` takes the next one. They are in the settings too.
 - Three looks as in known editors: **One Dark Pro**, **Harbor** and **Islands**, each light and dark.
 - **Flow**: cool, calm grounds and a clear blue. The mark in the list of chapters glides to its new place, a chapter fades in, and switches and cards move softly. When animation effects are off in Windows, everything is at its place at once.
 - Six looks from GitCraft: **Mint**, **Blue**, **Gold**, **Coral**, **Plum** and **Nova**, each light and dark.
-- **Arctic**: a flat look with round buttons, plain switches and system blue, light and dark. Choose it in the settings under Appearance; it is not the default.
+- **Arctic**: a flat look with round buttons, plain switches and system blue, light and dark. It is not the default.
 - ScreenCraft starts light; it can also follow Windows. A look you pick in the settings shows at once; *Save* keeps it, closing without saving brings the old one back.
 - The program icon in windows, taskbar and notification area takes the colour of the theme. After *Save* the shortcuts in the Start menu, on the desktop and on the taskbar follow as well.
 

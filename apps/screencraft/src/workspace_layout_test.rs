@@ -2,7 +2,7 @@
 use super::*;
 use egui::{Event, Modifiers, MouseWheelUnit, PointerButton, RawInput, Shape};
 
-const ENTRIES: [&str; 4] = ["Paste image", "Open folder", "Settings", "About"];
+const ENTRIES: [&str; 5] = ["Paste image", "Open folder", "Design", "Settings", "About"];
 
 struct Rig {
     ctx: egui::Context,
@@ -117,6 +117,17 @@ fn every_entry_is_reachable_in_every_height() {
             }
             let r = seen.unwrap_or_else(|| panic!("{entry} not reachable, height {h}"));
             let got = rig.click(r.center());
+            if entry == "Design" {
+                // the menu opens and fits also into a low window; a click chooses
+                for name in ["Like Windows", "Graphite", "ScreenCraft", "Next design"] {
+                    assert!(rig.whole(name).is_some(), "{name} is cut off, height {h}");
+                }
+                let gold = rig.whole("Gold").unwrap();
+                let got = rig.click(gold.center());
+                let ok = |a: &UiAction| matches!(a, UiAction::SetDesign(d) if d.theme == "gold");
+                assert!(got.iter().any(ok), "Gold does not react, height {h}");
+                continue;
+            }
             let ok = got.iter().any(|a| {
                 matches!(
                     (entry, a),
@@ -294,6 +305,9 @@ type Prepare<'a> = &'a dyn Fn(&mut WorkspaceUi);
 fn shot(dir: &std::path::Path, name: &str, w: f32, h: f32, wheel: usize, prepare: Prepare) {
     let (ctx, mut ws) = window(dir);
     prepare(&mut ws);
+    if name.starts_with("design") {
+        ctx.memory_mut(|m| m.open_popup(egui::Id::new("design-menu")));
+    }
     let at = if name.starts_with("side") {
         Pos2::new(40.0, h - 60.0)
     } else {
@@ -344,6 +358,8 @@ fn pictures() {
     shot("side-end", 958.0, 589.0, 12, &|_| {});
     shot("side-tall", 1280.0, 860.0, 0, &|_| {});
     shot("side-small", 560.0, 420.0, 0, &|_| {});
+    shot("design-menu", 958.0, 589.0, 0, &|_| {});
+    shot("design-menu-small", 560.0, 420.0, 0, &|_| {});
     shot("select", 560.0, 420.0, 0, &|ws| {
         ws.selected = vec![ws.entries[0].path.clone()];
     });

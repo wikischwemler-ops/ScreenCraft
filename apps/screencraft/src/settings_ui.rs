@@ -174,6 +174,13 @@ impl SettingsUi {
         self.draft.as_ref().filter(|_| self.open).unwrap_or(saved)
     }
 
+    /// The menu "Design" saved a look while this window is open: closing keeps it.
+    pub fn take_design(&mut self, design: &crate::design::Design) {
+        if let Some(d) = &mut self.draft {
+            design.put(d);
+        }
+    }
+
     /// Closes without saving; the saved look comes back.
     pub fn close(&mut self) {
         if self.recording.take().is_some() {
@@ -585,9 +592,7 @@ impl SettingsUi {
         });
         group(ui, "Colours", |ui| {
             ui.horizontal_wrapped(|ui| {
-                let own = (crate::theme::OWN_ID, "ScreenCraft");
-                let themes = crate::palette::ALL.iter().map(|p| (p.id, p.name));
-                for (id, name) in themes.chain([own]) {
+                for (id, name) in crate::design::all() {
                     if ui.selectable_label(d.theme == id, name).clicked() {
                         d.theme = id.into();
                     }
@@ -995,6 +1000,22 @@ mod look_tests {
             assert_eq!(s.look(&cfg).theme, cfg.theme, "{leave}");
             assert_eq!(s.look(&cfg).dark_mode, cfg.dark_mode, "{leave}");
         }
+    }
+
+    /// A look from the menu "Design" is saved already; the open settings do not undo it.
+    #[test]
+    fn design_from_the_menu_stays_after_closing() {
+        let mut cfg = Config::default();
+        let mut s = SettingsUi::default();
+        s.open_with(&cfg);
+        s.draft.as_mut().unwrap().delay_seconds = 9;
+        let new = crate::design::Design::of(&cfg).next();
+        new.put(&mut cfg);
+        s.take_design(&new);
+        assert_eq!(crate::design::Design::of(s.look(&cfg)), new);
+        assert_eq!(s.draft.as_ref().unwrap().delay_seconds, 9);
+        s.close();
+        assert_eq!(crate::design::Design::of(s.look(&cfg)), new);
     }
 
     /// Up and Down go through the chapters and stop at both ends.

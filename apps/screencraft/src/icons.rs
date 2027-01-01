@@ -47,6 +47,7 @@ pub enum Icon {
     Images,
     Spark,
     Gear,
+    Design,
     RoundRect,
     Callout,
     Magnify,
@@ -122,6 +123,14 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             }
             v
         }
+        // a palette with three colours
+        Icon::Design => vec![
+            circle(12.0, 12.0, 9.0),
+            circle(8.5, 9.5, 1.6),
+            circle(14.5, 8.5, 1.6),
+            circle(9.5, 15.0, 1.6),
+            line(&[(20.0, 16.0), (15.5, 14.5), (14.0, 20.5)]),
+        ],
         Icon::Timer => vec![
             circle(12.0, 13.0, 8.0),
             line(&[(12.0, 9.0), (12.0, 13.0), (15.0, 15.0)]),
