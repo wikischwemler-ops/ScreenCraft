@@ -67,7 +67,7 @@ impl Updater {
             *l = Some(now);
         }
         ctx.request_repaint_after(std::time::Duration::from_secs(3600));
-        if !matches!(self.state(), State::Idle | State::UpToDate) {
+        if crate::wikihub::updates_us() || !matches!(self.state(), State::Idle | State::UpToDate) {
             return;
         }
         let last = std::fs::read_to_string(stamp_path())

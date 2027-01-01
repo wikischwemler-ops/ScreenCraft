@@ -23,12 +23,16 @@ mod theme;
 mod updater;
 mod video_setup;
 mod widgets;
+mod wikihub;
 mod workspace_ui;
 
 pub use eframe::egui;
 use sc_platform::instance::{acquire, Instance};
 
 fn main() -> eframe::Result<()> {
+    if wikihub::say_version() {
+        return Ok(());
+    }
     // Helper call for the installer build: write the program icon as .ico.
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--write-icon") {
