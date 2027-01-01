@@ -83,7 +83,7 @@ Click **Record video** in the main window, choose *Record video …* in the tray
 - **Drag images out** into a folder, the desktop, a mail or a web page (for example an image search). It is always a copy: the original stays in the library.
 - Drag & drop or paste images from the clipboard to add them; right-click a capture for more, such as *Show in Explorer*.
 - Light or dark look in six colour themes (Graphite, Instrument, Steel blue, Windows 11, Monochrome, Petrol) plus the orange ScreenCraft look, switchable in the settings.
-- The looks of three known editors: **One Dark Pro**, **GitHub** and **Islands**, each light and dark.
+- Three looks as in known editors: **One Dark Pro**, **Harbor** and **Islands**, each light and dark.
 - **Flow**: cool, calm grounds and a clear blue. The mark in the list of chapters glides to its new place, a chapter fades in, and switches and cards move softly. When animation effects are off in Windows, everything is at its place at once.
 - Six looks from GitCraft: **Mint**, **Blue**, **Gold**, **Coral**, **Plum** and **Nova**, each light and dark.
 - **Arctic**: a flat look with round buttons, plain switches and system blue, light and dark. Choose it in the settings under Appearance; it is not the default.
