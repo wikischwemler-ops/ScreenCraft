@@ -149,7 +149,7 @@ dark_mode = false
 follow_windows = false
 
 # Colours: graphit, messgeraet, stahlblau, windows11, monochrom, petrol, arctic,
-# onedarkpro, github, islands, flow, mint, blue, gold, coral, plum, nova or screencraft
+# onedarkpro, harbor, islands, flow, mint, blue, gold, coral, plum, nova or screencraft
 theme = "petrol"
 
 # Keep only the newest N captures, move older ones to the Recycle Bin. 0 = keep all
@@ -312,6 +312,8 @@ pub fn parse(text: &str) -> Loaded {
         match v.as_str() {
             // id of version 0.6.19
             Some("apple") => cfg.theme = "arctic".into(),
+            // id of version 0.6.22
+            Some("github") => cfg.theme = "harbor".into(),
             Some(s) => cfg.theme = s.into(),
             None => warn("theme", "text expected"),
         }
@@ -838,6 +840,15 @@ mod tests {
         assert_eq!(l.config.keep_last, 5);
         assert_eq!(l.config.hotkeys.region, "PrintScreen");
         assert_eq!(l.warnings.len(), 2, "{:?}", l.warnings);
+    }
+
+    #[test]
+    fn former_ids_of_looks_are_understood() {
+        for (old, now) in [("apple", "arctic"), ("github", "harbor"), ("islands", "islands")] {
+            let l = parse(&format!("theme = \"{old}\"\n"));
+            assert!(l.warnings.is_empty());
+            assert_eq!(l.config.theme, now);
+        }
     }
 
     #[test]
