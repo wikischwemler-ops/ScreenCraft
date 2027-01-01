@@ -844,7 +844,11 @@ mod tests {
 
     #[test]
     fn former_ids_of_looks_are_understood() {
-        for (old, now) in [("apple", "arctic"), ("github", "harbor"), ("islands", "islands")] {
+        for (old, now) in [
+            ("apple", "arctic"),
+            ("github", "harbor"),
+            ("islands", "islands"),
+        ] {
             let l = parse(&format!("theme = \"{old}\"\n"));
             assert!(l.warnings.is_empty());
             assert_eq!(l.config.theme, now);
