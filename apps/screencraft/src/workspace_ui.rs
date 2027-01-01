@@ -1098,11 +1098,13 @@ impl WorkspaceUi {
         // pointer over the card, also over its quick buttons (those take the hover
         // from the card; using resp.hovered() made the card drop and the bar vanish)
         let over = ui.rect_contains_pointer(rect) && ui.ctx().dragged_id().is_none();
-        let hover = ui.ctx().animate_bool_with_time(id.with("h"), over, 0.12);
+        let hover = crate::motion::soft(ui.ctx().animate_bool_with_time(id.with("h"), over, 0.12));
         let selected = self.selected.contains(&e.path);
-        let sel_t = ui
-            .ctx()
-            .animate_bool_with_time(id.with("s"), selected, 0.12);
+        let sel_t = crate::motion::soft(ui.ctx().animate_bool_with_time(
+            id.with("s"),
+            selected,
+            0.12,
+        ));
         let r = rect.translate(Vec2::new(0.0, -3.0 * hover));
         let painter = ui.painter_at(rect.expand(30.0));
 

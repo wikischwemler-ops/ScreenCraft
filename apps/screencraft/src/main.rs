@@ -12,6 +12,7 @@ mod jobs;
 #[cfg(test)]
 mod layout_audit;
 mod measure;
+mod motion;
 mod overlay;
 mod palette;
 mod player_ui;

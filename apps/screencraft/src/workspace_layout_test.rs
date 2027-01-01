@@ -313,7 +313,7 @@ fn pictures_of_editor_looks() {
     let shot = |name: &str, w: f32, h: f32, wheel: usize, prepare: Prepare| {
         self::shot(&dir, name, w, h, wheel, prepare);
     };
-    for (look, dark) in ["onedarkpro", "github", "islands"]
+    for (look, dark) in ["onedarkpro", "github", "islands", "flow", "mint", "nova"]
         .into_iter()
         .flat_map(|look| [(look, false), (look, true)])
     {

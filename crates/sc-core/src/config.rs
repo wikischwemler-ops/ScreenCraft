@@ -149,7 +149,7 @@ dark_mode = false
 follow_windows = false
 
 # Colours: graphit, messgeraet, stahlblau, windows11, monochrom, petrol, arctic,
-# onedarkpro, github, islands or screencraft
+# onedarkpro, github, islands, flow, mint, blue, gold, coral, plum, nova or screencraft
 theme = "petrol"
 
 # Keep only the newest N captures, move older ones to the Recycle Bin. 0 = keep all
